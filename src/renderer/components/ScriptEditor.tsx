@@ -2340,7 +2340,9 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                   ? 'bg-indigo-500 text-white'
                   : 'bg-slate-800 text-slate-300 hover:bg-indigo-600 hover:text-white'
               }`}
-              title={t('editor.playFromHere')}
+              // マウスを乗せたときの「ここから連続再生」の吹き出しは出さない。
+              // 読み上げソフト向けの名前だけ残す
+              aria-label={t('editor.playFromHere').replace(/\s*▶\s*$/, '')}
             >
               {isSynthesizing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
