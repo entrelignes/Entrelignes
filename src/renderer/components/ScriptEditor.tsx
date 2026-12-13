@@ -408,13 +408,28 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   // オール再生中に本文をホイールで動かしたら一時停止する。
   // 再生中の行へ自動で戻されて、読み返したい場所を見られなくなるのを防ぐため。
   // ホイールは一度に何回も届くので、一時停止を取り消してしまわないよう
-  // 直後の分は無視する（一時停止ボタンは押すたびに停止・再開が切り替わるため）。
-  const wheelPauseAtRef = useRef(0);
-  const pauseOnWheel = () => {
-    if (!isContinuousPlaying || isPaused) return;
-    const now = Date.now();
-    if (now - wheelPauseAtRef.current < 1000) return;
-    wheelPauseAtRef.current = now;
+  // 一時停止の反映待ちの間は無視する（一時停止ボタンは押すたびに停止・再開が切り替わるため）。
+  // 反映されたら（または念のため1.5秒たったら）待ちを解く。時間だけで区切ると、
+  // 一時停止→すぐ再開→すぐホイール、のときに止まらなくなるため。
+  // Ctrl+ホイール（画面の拡大縮小）は本文を動かす操作ではないので止めない。
+  const wheelPausePendingRef = useRef(false);
+  const wheelPauseTimerRef = useRef<number | null>(null);
+  const clearWheelPausePending = React.useCallback(() => {
+    wheelPausePendingRef.current = false;
+    if (wheelPauseTimerRef.current !== null) {
+      window.clearTimeout(wheelPauseTimerRef.current);
+      wheelPauseTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => {
+    clearWheelPausePending();
+  }, [isPaused, isContinuousPlaying, clearWheelPausePending]);
+  useEffect(() => clearWheelPausePending, [clearWheelPausePending]);
+  const pauseOnWheel = (e: React.WheelEvent) => {
+    if (e.ctrlKey || e.metaKey) return;
+    if (!isContinuousPlaying || isPaused || wheelPausePendingRef.current) return;
+    wheelPausePendingRef.current = true;
+    wheelPauseTimerRef.current = window.setTimeout(clearWheelPausePending, 1500);
     onTogglePause();
   };
 
@@ -2027,7 +2042,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
           <div
             ref={setVerticalContainer}
             onWheel={(e) => {
-              pauseOnWheel();
+              pauseOnWheel(e);
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && verticalContainerRef.current) {
                 verticalContainerRef.current.scrollLeft -= e.deltaY;
               }
