@@ -405,6 +405,19 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   }, []);
   const isVerticalLayout = displaySettings.writingMode === 'vertical';
 
+  // オール再生中に本文をホイールで動かしたら一時停止する。
+  // 再生中の行へ自動で戻されて、読み返したい場所を見られなくなるのを防ぐため。
+  // ホイールは一度に何回も届くので、一時停止を取り消してしまわないよう
+  // 直後の分は無視する（一時停止ボタンは押すたびに停止・再開が切り替わるため）。
+  const wheelPauseAtRef = useRef(0);
+  const pauseOnWheel = () => {
+    if (!isContinuousPlaying || isPaused) return;
+    const now = Date.now();
+    if (now - wheelPauseAtRef.current < 1000) return;
+    wheelPauseAtRef.current = now;
+    onTogglePause();
+  };
+
   useEffect(() => {
     if (!scrollRoot || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
@@ -2014,6 +2027,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
           <div
             ref={setVerticalContainer}
             onWheel={(e) => {
+              pauseOnWheel();
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && verticalContainerRef.current) {
                 verticalContainerRef.current.scrollLeft -= e.deltaY;
               }
@@ -2092,7 +2106,11 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
           </div>
         </div>
       ) : (
-        <div ref={setHorizontalContainer} className="flex-1 overflow-y-auto px-6 py-4">
+        <div
+          ref={setHorizontalContainer}
+          onWheel={pauseOnWheel}
+          className="flex-1 overflow-y-auto px-6 py-4"
+        >
         <div
           className="mx-auto max-w-4xl space-y-2.5"
           style={
