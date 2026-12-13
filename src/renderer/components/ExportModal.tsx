@@ -36,6 +36,7 @@ import type {
   TtsVoiceSettings,
 } from '@shared/types';
 import { useI18n } from '../i18n';
+import { oneOf, usePersistedState } from '../persistedState';
 
 interface ExportModalProps {
   open: boolean;
@@ -92,30 +93,32 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const { locale, t } = useI18n();
   // 新しい文言は日本語と英語のみ。それ以外の言語では英語で表示する
   const tl = (ja: string, en: string) => (locale === 'ja' ? ja : en);
-  const [exportTab, setExportTab] = useState<'audio' | 'book'>('audio');
-  const [outputDir, setOutputDir] = useState('');
-  const [format, setFormat] = useState<AudiobookFormat>('m4b');
-  const [speechSource, setSpeechSource] = useState<'original' | 'translation'>('original');
-  const [splitByChapter, setSplitByChapter] = useState(false);
-  const [normalizeLoudness, setNormalizeLoudness] = useState(true);
-  const [exportSrt, setExportSrt] = useState(true);
-  const [srtIncludeSpeaker, setSrtIncludeSpeaker] = useState(true);
-  const [srtMaxCharsPerLine, setSrtMaxCharsPerLine] = useState(24);
-  const [srtMode, setSrtMode] = useState<SubtitleMode>('original');
-  const [srtApplyFont, setSrtApplyFont] = useState(true);
-  const [exportCredits, setExportCredits] = useState(true);
+  const [exportTab, setExportTab] = usePersistedState<'audio' | 'book'>('aozora-voice:export-tab', 'audio', oneOf('audio', 'book'));
+  const [outputDir, setOutputDir] = usePersistedState('aozora-voice:export-output-dir', '');
+  const [format, setFormat] = usePersistedState<AudiobookFormat>('aozora-voice:export-format', 'm4b', oneOf('mp3', 'm4b', 'flac', 'wav'));
+  const [speechSource, setSpeechSource] = usePersistedState<'original' | 'translation'>('aozora-voice:export-speech-source', 'original', oneOf('original', 'translation'));
+  const [splitByChapter, setSplitByChapter] = usePersistedState('aozora-voice:export-split-by-chapter', false);
+  const [normalizeLoudness, setNormalizeLoudness] = usePersistedState('aozora-voice:export-normalize-loudness', true);
+  const [exportSrt, setExportSrt] = usePersistedState('aozora-voice:export-srt', true);
+  const [srtIncludeSpeaker, setSrtIncludeSpeaker] = usePersistedState('aozora-voice:export-srt-speaker', true);
+  const [srtMaxCharsPerLine, setSrtMaxCharsPerLine] = usePersistedState('aozora-voice:export-srt-max-chars', 24);
+  const [srtMode, setSrtMode] = usePersistedState<SubtitleMode>('aozora-voice:export-srt-mode', 'original', oneOf('original', 'translation', 'bilingual'));
+  const [srtApplyFont, setSrtApplyFont] = usePersistedState('aozora-voice:export-srt-font', true);
+  const [exportCredits, setExportCredits] = usePersistedState('aozora-voice:export-credits', true);
 
   // 翻訳本書き出し用ステート
-  const [bookFormat, setBookFormat] = useState<BookExportFormat>('html');
-  const [bookContentMode, setBookContentMode] = useState<BookExportContentMode>('bilingual');
-  const [bookRubyMode, setBookRubyMode] = useState<BookExportRubyMode>(() =>
+  const [bookFormat, setBookFormat] = usePersistedState<BookExportFormat>('aozora-voice:export-book-format', 'html', oneOf('html', 'md', 'txt'));
+  const [bookContentMode, setBookContentMode] = usePersistedState<BookExportContentMode>('aozora-voice:export-book-content', 'bilingual', oneOf('translation', 'bilingual', 'original'));
+  const [bookRubyMode, setBookRubyMode] = usePersistedState<BookExportRubyMode>(
+    'aozora-voice:export-book-ruby',
     displaySettings.readingMode === 'romaji-ruby'
       ? 'romaji'
       : displaySettings.readingMode === 'furigana'
         ? 'furigana'
         : 'none',
+    oneOf('none', 'furigana', 'romaji'),
   );
-  const [includeColophon, setIncludeColophon] = useState(true);
+  const [includeColophon, setIncludeColophon] = usePersistedState('aozora-voice:export-book-colophon', true);
   const [bookResult, setBookResult] = useState<ExportBookResult | null>(null);
 
   const [exporting, setExporting] = useState(false);

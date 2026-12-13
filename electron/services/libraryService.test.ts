@@ -8,6 +8,7 @@ import {
   listLibraryBooks,
   loadLibraryBook,
   saveLibraryBook,
+  updateLibraryBookPosition,
 } from './libraryService';
 
 describe('libraryService', () => {
@@ -69,5 +70,37 @@ describe('libraryService', () => {
 
     await deleteLibraryBook(dir, 'book-melos');
     expect(await listLibraryBooks(dir)).toHaveLength(0);
+  });
+
+  it('再生位置だけを更新でき、本の中身は壊れない', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'aozora-lib-test-'));
+    tempDirs.push(dir);
+    const project: SavedBookProject = {
+      id: 'book-pos',
+      savedAt: new Date().toISOString(),
+      document: {
+        id: 'book-pos',
+        title: '走れメロス',
+        author: '太宰 治',
+        sourceType: 'sample',
+        chapters: [],
+        lines: [],
+      },
+      characters: [],
+      characterVoiceMap: {},
+      dictionary: [],
+      engine: 'voicevox',
+      voiceId: '3',
+      lastLineIndex: 3,
+    };
+    await saveLibraryBook(dir, project);
+    await updateLibraryBookPosition(dir, 'book-pos', 42);
+    const loaded = await loadLibraryBook(dir, 'book-pos');
+    expect(loaded.lastLineIndex).toBe(42);
+    expect(loaded.document.title).toBe('走れメロス');
+    // 無い本・不正な位置では何も起きない
+    await updateLibraryBookPosition(dir, 'no-such-book', 1);
+    await updateLibraryBookPosition(dir, 'book-pos', -1);
+    expect((await loadLibraryBook(dir, 'book-pos')).lastLineIndex).toBe(42);
   });
 });

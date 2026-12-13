@@ -12,6 +12,13 @@ import {
 } from './extraMorphemeEngines';
 import { applyNumericReadingsToTokens } from './japaneseNumberReading';
 import {
+  computeMorphemeCacheSaveDelayMs,
+  loadMorphemeCacheSync,
+  MAX_MORPHEME_CACHE_ENTRIES,
+  MORPHEME_CACHE_SAVE_MAX_WAIT_MS,
+  saveMorphemeCacheSync,
+} from './morphemeCacheStore';
+import {
   analyzeBatchWithSudachi,
   analyzeWithSudachi,
   getSudachiStatus,
@@ -27,10 +34,185 @@ let morphemeEngineSetting: MorphemeEngineSetting = 'auto';
 // 切り替え前に始まった解析の結果を、切り替え後のキャッシュに混ぜないために使う。
 let cacheGeneration = 0;
 
+// 解析結果の永続化（userData/morpheme-cache.json）。
+// アプリを閉じても解析内容が残り、次回起動時に再解析なしで表示できるようにする。
+// 解析のたびに書き出すと重いので、変更後しばらくしてからまとめて保存し、
+// 終了時（before-quit / ウィンドウ close）は flushMorphemeCacheSync で確実に書き出す。
+// ただしデバウンスだけだと解析が続く間一度も書かれず、強制終了で全部失われるため、
+// 最初の未保存変更から最大待ち（30秒）が過ぎたら解析中でも強制保存する。
+let cachePersistDir: string | null = null;
+let cacheDirty = false;
+// 最初の未保存変更が出た時刻（最大待ちの起点）。保存成功で null に戻す
+let cacheDirtySinceMs: number | null = null;
+let cacheSaveTimer: NodeJS.Timeout | null = null;
+// 診断ログの記録先（main 側が app-diagnostic.log への書き込みを渡す）
+let morphemeLogger: ((message: string) => void) | null = null;
+
+function armCacheSaveTimer(delayMs: number) {
+  if (cacheSaveTimer) clearTimeout(cacheSaveTimer);
+  cacheSaveTimer = setTimeout(() => {
+    cacheSaveTimer = null;
+    flushMorphemeCacheSync();
+  }, delayMs);
+  // 保存待ちタイマーだけでプロセスを生かし続けない
+  cacheSaveTimer.unref?.();
+}
+
+function scheduleCacheSave() {
+  cacheDirty = true;
+  const now = Date.now();
+  if (cacheDirtySinceMs === null) cacheDirtySinceMs = now;
+  if (!cachePersistDir) return;
+  armCacheSaveTimer(computeMorphemeCacheSaveDelayMs(cacheDirtySinceMs, now));
+}
+
+/**
+ * 起動時に保存済み解析キャッシュを読み込み、以降の変更を保存対象にする。
+ * エンジン設定を流し込んだあとに呼ぶこと（設定が違う保存分は読み捨てられる）。
+ */
+export function initMorphemeCachePersistence(
+  userDataDir: string,
+  onLog?: (message: string) => void,
+) {
+  cachePersistDir = userDataDir;
+  morphemeLogger = onLog ?? null;
+  const loaded = loadMorphemeCacheSync(userDataDir, morphemeEngineSetting);
+  // 初期化前に解析済みだった分（保存分に無い・内容が違うもの）だけ未保存として残す。
+  // エンジン設定の流し込みだけで立った未保存フラグは、ここで落とす
+  // （落とさないと、キャッシュヒットだけの起動でも終了時に毎回書き直してしまう）。
+  let hasUnsaved = false;
+  for (const [text, tokens] of analysisCache) {
+    if (loaded.get(text) !== tokens) hasUnsaved = true;
+  }
+  for (const [text, tokens] of loaded) {
+    if (!analysisCache.has(text)) analysisCache.set(text, tokens);
+  }
+  cacheDirty = hasUnsaved;
+  cacheDirtySinceMs = hasUnsaved ? Date.now() : null;
+  morphemeLogger?.(
+    `morpheme cache loaded: ${loaded.size} entries engine=${morphemeEngineSetting}`,
+  );
+}
+
+/**
+ * 保存済みキャッシュにある分だけを返し、無い分を missing として返す（解析はしない）。
+ * レンダラーが「キャッシュ済みは一括取得・未解析だけ進捗表示」に分けるために使う。
+ */
+export function getCachedMorphemes(texts: string[]): {
+  cached: Record<string, MorphemeToken[]>;
+  missing: string[];
+} {
+  const uniqueTexts = Array.from(new Set(texts.filter((t) => t.trim().length > 0)));
+  const cached: Record<string, MorphemeToken[]> = Object.create(null);
+  const missing: string[] = [];
+  for (const text of uniqueTexts) {
+    const hit = cacheGet(text);
+    if (hit) {
+      cached[text] = hit;
+    } else {
+      missing.push(text);
+    }
+  }
+  // 未解析分はこのあと解析側で数えるので、ここではヒット分だけ記録する
+  recordMorphemeStats(0, uniqueTexts.length - missing.length);
+  return { cached, missing };
+}
+
+/** 未保存の解析キャッシュを今すぐ書き出す（終了時に呼ぶ） */
+export function flushMorphemeCacheSync() {
+  if (cacheSaveTimer) {
+    clearTimeout(cacheSaveTimer);
+    cacheSaveTimer = null;
+  }
+  if (!cachePersistDir || !cacheDirty) return;
+  try {
+    saveMorphemeCacheSync(cachePersistDir, analysisCache, morphemeEngineSetting);
+    cacheDirty = false;
+    cacheDirtySinceMs = null;
+  } catch (error) {
+    // 保存に失敗しても解析自体は再計算で復旧できるので、終了は妨げない。
+    // ただし黙って握りつぶすと「保存されない」原因が追えないため記録し、
+    // 未保存のままにして、しばらく後に再試行する（終了時ならタイマーは
+    // unref 済みなのでプロセス終了を妨げない）。
+    morphemeLogger?.(
+      `morpheme cache save failed: ${error instanceof Error ? error.stack : String(error)}`,
+    );
+    cacheDirtySinceMs = Date.now();
+    armCacheSaveTimer(MORPHEME_CACHE_SAVE_MAX_WAIT_MS);
+  }
+}
+
+// 解析行数とキャッシュヒット行数の集計（診断ログ用）。
+// 「表示を消しただけで裏では解析しているのでは」という疑いを数字で切り分けられるよう、
+// 実際にエンジンで解析した行数と、キャッシュから返した行数を数えて記録する。
+// チャンクごとに大量に出さないよう、最後の記録から2秒静かになった時点で
+// まとめて1行だけ出す（解析が長く続く場合は最初の記録から30秒で途中経過を出す）。
+// 数えるのは重複を除いた行数（同じ文が複数行あっても1行分）。
+let pendingAnalyzedLines = 0;
+let pendingCacheHitLines = 0;
+let sessionAnalyzedLines = 0;
+let sessionCacheHitLines = 0;
+let statsPendingSinceMs: number | null = null;
+let statsLogTimer: NodeJS.Timeout | null = null;
+const MORPHEME_STATS_LOG_DEBOUNCE_MS = 2000;
+const MORPHEME_STATS_LOG_MAX_WAIT_MS = 30000;
+
+/** 集計中の解析行数・ヒット行数を診断ログへ1行で書き出す（終了時にも呼ぶ） */
+export function flushMorphemeAnalysisStatsLog() {
+  if (statsLogTimer) {
+    clearTimeout(statsLogTimer);
+    statsLogTimer = null;
+  }
+  if (pendingAnalyzedLines === 0 && pendingCacheHitLines === 0) return;
+  morphemeLogger?.(
+    `morpheme analysis: analyzed=${pendingAnalyzedLines} cacheHits=${pendingCacheHitLines}` +
+      ` (session: analyzed=${sessionAnalyzedLines} cacheHits=${sessionCacheHitLines})`,
+  );
+  pendingAnalyzedLines = 0;
+  pendingCacheHitLines = 0;
+  statsPendingSinceMs = null;
+}
+
+function recordMorphemeStats(analyzedLines: number, cacheHitLines: number) {
+  if (analyzedLines === 0 && cacheHitLines === 0) return;
+  pendingAnalyzedLines += analyzedLines;
+  pendingCacheHitLines += cacheHitLines;
+  sessionAnalyzedLines += analyzedLines;
+  sessionCacheHitLines += cacheHitLines;
+  const now = Date.now();
+  if (statsPendingSinceMs === null) statsPendingSinceMs = now;
+  const maxWaitRemainingMs = MORPHEME_STATS_LOG_MAX_WAIT_MS - (now - statsPendingSinceMs);
+  if (statsLogTimer) clearTimeout(statsLogTimer);
+  statsLogTimer = setTimeout(
+    flushMorphemeAnalysisStatsLog,
+    Math.max(0, Math.min(MORPHEME_STATS_LOG_DEBOUNCE_MS, maxWaitRemainingMs)),
+  );
+  // 集計ログのタイマーだけでプロセスを生かし続けない
+  statsLogTimer.unref?.();
+}
+
+function cacheGet(text: string): MorphemeToken[] | undefined {
+  const cached = analysisCache.get(text);
+  if (cached) {
+    // 最近使った文として末尾へ移し、上限の間引きで消されにくくする（LRU）
+    analysisCache.delete(text);
+    analysisCache.set(text, cached);
+  }
+  return cached;
+}
+
 function cacheSet(generation: number, text: string, tokens: MorphemeToken[]) {
   if (generation !== cacheGeneration) return;
-  if (analysisCache.size > 10000) analysisCache.clear();
+  // 上限を超えたら古いものから間引く（以前は全消しだったが、永続化後は
+  // 全消しすると保存分まで失われるため、少しずつ捨てる）
+  while (analysisCache.size >= MAX_MORPHEME_CACHE_ENTRIES) {
+    const oldest = analysisCache.keys().next().value;
+    if (oldest === undefined) break;
+    analysisCache.delete(oldest);
+  }
+  analysisCache.delete(text);
   analysisCache.set(text, tokens);
+  scheduleCacheSave();
 }
 
 export function getMorphemeEngineSetting(): MorphemeEngineSetting {
@@ -42,6 +224,9 @@ export function setMorphemeEngineSetting(setting: MorphemeEngineSetting) {
     morphemeEngineSetting = setting;
     analysisCache.clear();
     cacheGeneration++;
+    // 別エンジンの解析結果を次回起動に持ち越さないよう、保存分も消す
+    scheduleCacheSave();
+    flushMorphemeCacheSync();
   }
 }
 
@@ -90,6 +275,9 @@ function isMorphemeEngineAvailable(engine: MorphemeEnginePreference): boolean {
 export function clearMorphemeCache() {
   analysisCache.clear();
   cacheGeneration++;
+  // 辞書導入などで解析結果が古くなった場合、保存分も一緒に消す
+  scheduleCacheSave();
+  flushMorphemeCacheSync();
 }
 
 const KANJI_REGEX = /[\u4E00-\u9FFF\u3400-\u4DBF々ヶ〇]/;
@@ -436,8 +624,11 @@ async function analyzeBatchWithResidentEngine(
  * 設定が「自動」なら利用可能な常駐エンジンを精度順に、手動指定ならそのエンジンを優先使用し、最後は kuromoji へ自動フォールバック
  */
 export async function analyzeMorphemes(text: string): Promise<MorphemeToken[]> {
-  const cached = analysisCache.get(text);
-  if (cached) return cached;
+  const cached = cacheGet(text);
+  if (cached) {
+    recordMorphemeStats(0, 1);
+    return cached;
+  }
   const generation = cacheGeneration;
 
   // 1. 常駐エンジン（Sudachi / Vibrato / Lindera / GiNZA）を設定の試行順に試す
@@ -447,6 +638,7 @@ export async function analyzeMorphemes(text: string): Promise<MorphemeToken[]> {
     const tokens = await analyzeWithResidentEngine(engine, text);
     if (tokens) {
       cacheSet(generation, text, tokens);
+      recordMorphemeStats(1, 0);
       return tokens;
     }
   }
@@ -456,6 +648,7 @@ export async function analyzeMorphemes(text: string): Promise<MorphemeToken[]> {
   const mergedTokens = kuromojiTokensToMorphemes(tokenizer.tokenize(text));
   // メモリ肥大防止（最大10000文キャッシュ）
   cacheSet(generation, text, mergedTokens);
+  recordMorphemeStats(1, 0);
   return mergedTokens;
 }
 
@@ -468,7 +661,7 @@ export async function analyzeMorphemesBatch(
   const uncached: string[] = [];
 
   for (const text of uniqueTexts) {
-    const cached = analysisCache.get(text);
+    const cached = cacheGet(text);
     if (cached) {
       result[text] = cached;
     } else {
@@ -476,6 +669,7 @@ export async function analyzeMorphemesBatch(
     }
   }
 
+  recordMorphemeStats(0, uniqueTexts.length - uncached.length);
   if (uncached.length === 0) {
     return result;
   }
@@ -490,13 +684,17 @@ export async function analyzeMorphemesBatch(
     if (targets.length === 0) break;
     const batch = await analyzeBatchWithResidentEngine(engine, targets);
     if (!batch) continue;
+    let analyzedByEngine = 0;
     for (let i = 0; i < targets.length; i++) {
       const tokens = batch[i] ?? [];
       // 空の結果になった行は、あとで次のエンジン／内蔵 kuromoji で補う
+      // （集計は最終結果になった行だけ数え、二重に数えない）
       if (tokens.length === 0) continue;
       cacheSet(generation, targets[i], tokens);
       result[targets[i]] = tokens;
+      analyzedByEngine++;
     }
+    recordMorphemeStats(analyzedByEngine, 0);
   }
 
   // 選択中のエンジンで1行も解析できなかったときは全行、一部だけ空だったときはその行だけを kuromoji で解析する
@@ -515,5 +713,6 @@ export async function analyzeMorphemesBatch(
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
+  recordMorphemeStats(kuromojiTargets.length, 0);
   return result;
 }

@@ -44,7 +44,24 @@ export function buildLibrarySummary(project: SavedBookProject): LibraryBookSumma
   };
 }
 
+// 保存（全体）と再生位置だけの更新が同じファイルを同時に書き換えて
+// 互いの変更を消し合わないよう、ライブラリへの書き込みを直列化する
+let libraryWriteChain: Promise<unknown> = Promise.resolve();
+function serializeLibraryWrite<T>(task: () => Promise<T>): Promise<T> {
+  const result = libraryWriteChain.then(task, task);
+  libraryWriteChain = result.catch(() => undefined);
+  return result;
+}
+
 export async function saveLibraryBook(
+  libraryDir: string,
+  project: SavedBookProject,
+  catalogCacheDir?: string,
+): Promise<LibraryBookSummary> {
+  return serializeLibraryWrite(() => saveLibraryBookSerialized(libraryDir, project, catalogCacheDir));
+}
+
+async function saveLibraryBookSerialized(
   libraryDir: string,
   project: SavedBookProject,
   catalogCacheDir?: string,
@@ -153,4 +170,33 @@ export async function deleteLibraryBook(libraryDir: string, id: string): Promise
   const safeId = sanitizeId(id);
   const targetPath = path.join(libraryDir, `${safeId}.json`);
   await fs.rm(targetPath, { force: true });
+}
+
+/**
+ * ライブラリに保存済みの本の再生位置（lastLineIndex）だけを更新する。
+ * 本全体の保存を待たずに、アプリを閉じても続きから読めるようにするため。
+ * 対象の本が無い・壊れている場合は何もしない（位置はしおり側にも残る）。
+ */
+export async function updateLibraryBookPosition(
+  libraryDir: string,
+  id: string,
+  lastLineIndex: number,
+): Promise<void> {
+  if (!Number.isInteger(lastLineIndex) || lastLineIndex < 0) return;
+  return serializeLibraryWrite(async () => {
+    const safeId = sanitizeId(id);
+    const targetPath = path.join(libraryDir, `${safeId}.json`);
+    let parsed: SavedBookProject;
+    try {
+      parsed = JSON.parse(await fs.readFile(targetPath, 'utf-8')) as SavedBookProject;
+    } catch {
+      return;
+    }
+    if (!parsed || typeof parsed !== 'object' || !parsed.document) return;
+    if (parsed.lastLineIndex === lastLineIndex) return;
+    const next: SavedBookProject = { ...parsed, lastLineIndex };
+    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmpPath, JSON.stringify(next, null, 2), 'utf-8');
+    await fs.rename(tmpPath, targetPath);
+  });
 }

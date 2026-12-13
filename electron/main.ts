@@ -72,6 +72,7 @@ import {
   listLibraryBooks,
   loadLibraryBook,
   saveLibraryBook,
+  updateLibraryBookPosition,
 } from './services/libraryService';
 import {
   cancelExtraMorphemeInstall,
@@ -83,8 +84,12 @@ import {
 } from './services/extraMorphemeEngines';
 import {
   analyzeMorphemesBatch,
+  getCachedMorphemes,
   clearMorphemeCache,
+  flushMorphemeAnalysisStatsLog,
+  flushMorphemeCacheSync,
   getMorphemeEngineSetting,
+  initMorphemeCachePersistence,
   resolveMorphemeEngineOrder,
   setMorphemeEngineSetting,
 } from './services/morphemeService';
@@ -118,6 +123,46 @@ const ZOOM_PRESETS = Array.from(
   { length: (MAX_ZOOM_PERCENT - MIN_ZOOM_PERCENT) / ZOOM_STEP_PERCENT + 1 },
   (_, i) => MIN_ZOOM_PERCENT + i * ZOOM_STEP_PERCENT,
 );
+
+// 起動直後に落ちる等の切り分け用に、終了経路を userData/app-diagnostic.log へ記録する
+function diagLog(message: string) {
+  try {
+    const logPath = path.join(app.getPath('userData'), 'app-diagnostic.log');
+    try {
+      if (fs.statSync(logPath).size > 1024 * 1024) fs.truncateSync(logPath, 0);
+    } catch {
+      // ファイルがなければそのまま追記で作る
+    }
+    fs.appendFileSync(logPath, `${new Date().toISOString()} ${message}\n`, 'utf8');
+  } catch {
+    // ログ書き込み失敗でアプリを落とさない
+  }
+}
+
+process.on('uncaughtException', (error) => {
+  diagLog(`uncaughtException: ${error?.stack ?? String(error)}`);
+  app.exit(1);
+});
+process.on('unhandledRejection', (reason) => {
+  diagLog(`unhandledRejection: ${reason instanceof Error ? reason.stack : String(reason)}`);
+});
+// dev 起動時の Ctrl+C（concurrently -k の kill 含む）や SIGTERM では
+// before-quit を通らずに終わるため、解析キャッシュを書き出してから終了する。
+// ハンドラを付けると既定の終了が止まるので、flush 後に明示的に exit する。
+let signalShutdownStarted = false;
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    if (signalShutdownStarted) return;
+    signalShutdownStarted = true;
+    diagLog(`${signal} received, flushing morpheme cache and exiting`);
+    flushMorphemeAnalysisStatsLog();
+    flushMorphemeCacheSync();
+    app.exit(0);
+  });
+}
+app.on('child-process-gone', (_event, details) => {
+  diagLog(`child-process-gone: ${JSON.stringify(details)}`);
+});
 
 let mainWindow: BrowserWindow | null = null;
 let hasUnsavedChanges = false;
@@ -414,6 +459,9 @@ function createWindow() {
       boundsSaveTimer = null;
     }
     persistWindowBounds();
+    // 形態素解析の内容も閉じる前に書き出す（次回起動で再解析しないため）
+    flushMorphemeAnalysisStatsLog();
+    flushMorphemeCacheSync();
   });
 
   // ファイルをウィンドウに落としたときなどに、アプリの画面がそのファイルに置き換わって
@@ -582,7 +630,14 @@ function createWindow() {
       });
   });
 
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    diagLog(`render-process-gone: ${JSON.stringify(details)}`);
+  });
+  mainWindow.on('close', () => {
+    diagLog('mainWindow close event');
+  });
   mainWindow.on('closed', () => {
+    diagLog('mainWindow closed');
     mainWindow = null;
   });
 }
@@ -625,6 +680,19 @@ function registerIpcHandlers() {
       return null;
     }
     return loadLocalAozoraFile(result.filePaths[0]);
+  });
+
+  // 前回開いていたローカルファイルの復元用。対応拡張子の通常ファイルだけを開く
+  ipcMain.handle('aozora:loadLocalFileByPath', async (_event, filePath: string) => {
+    const ext = typeof filePath === 'string' ? path.extname(filePath).toLowerCase() : '';
+    if (!['.txt', '.html', '.htm', '.xhtml', '.zip', '.epub'].includes(ext)) {
+      throw new Error('対応していないファイル形式です。');
+    }
+    const stat = await fs.promises.stat(filePath);
+    if (!stat.isFile()) {
+      throw new Error('ファイルが見つかりません。');
+    }
+    return loadLocalAozoraFile(filePath);
   });
 
   ipcMain.handle('aozora:loadDemo', async () => {
@@ -864,8 +932,21 @@ function registerIpcHandlers() {
     await deleteLibraryBook(getLibraryDir(), id);
   });
 
+  // 再生位置だけの更新（アプリを閉じても続きから読めるよう、再生に合わせて呼ばれる）
+  ipcMain.handle(
+    'library:updatePosition',
+    async (_event, id: string, lastLineIndex: number) => {
+      if (typeof id !== 'string' || !id) return;
+      await updateLibraryBookPosition(getLibraryDir(), id, lastLineIndex);
+    },
+  );
+
   ipcMain.handle('morpheme:analyzeBatch', async (_event, texts: string[]) => {
     return analyzeMorphemesBatch(texts);
+  });
+  // キャッシュ済み分だけを返す（解析しない）。未解析分はレンダラーが進捗付きで解析する
+  ipcMain.handle('morpheme:getCached', async (_event, texts: string[]) => {
+    return getCachedMorphemes(texts);
   });
 
   const VALID_MORPHEME_ENGINE_SETTINGS = new Set<MorphemeEngineSetting>([
@@ -1306,6 +1387,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
+  diagLog(`whenReady packaged=${app.isPackaged} version=${app.getVersion()}`);
   // 2つ目の起動では、終了処理中にウィンドウや常駐プロセスを作らない
   if (!gotSingleInstanceLock) return;
   const userDataDir = app.getPath('userData');
@@ -1323,6 +1405,8 @@ app.whenReady().then(() => {
   ) {
     setMorphemeEngineSetting(savedPrefs.morphemeEngine);
   }
+  // 保存済みの形態素解析キャッシュを読み込み、以降の解析結果も保存する
+  initMorphemeCachePersistence(userDataDir, (message) => diagLog(message));
   currentZoomPercent = loadSavedZoomPercent();
   setupApplicationMenu();
   registerIpcHandlers();
@@ -1348,6 +1432,10 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  diagLog('before-quit');
+  // 形態素解析の内容を終了前に確実に書き出す
+  flushMorphemeAnalysisStatsLog();
+  flushMorphemeCacheSync();
   globalShortcut.unregisterAll();
   // 書き出し・AI処理・ダウンロードの途中で終了しても、裏で処理が残り続けないよう止める
   cancelCurrentExport();

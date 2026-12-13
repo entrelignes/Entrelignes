@@ -78,6 +78,9 @@ export interface DisplaySettings {
   /** ホバー読みの吹き出しに学習者辞書の意味も表示する（未設定なら表示する） */
   showHoverGloss?: boolean;
   displayToolbarCollapsed?: boolean;
+  /** フローティング操作ウィンドウの位置（px。未設定なら右下に表示） */
+  floatingControlsX?: number;
+  floatingControlsY?: number;
 }
 
 export interface ChapterInfo {
@@ -640,6 +643,8 @@ export interface SudachiDownloadProgress {
 export interface AozoraApi {
   loadFromUrl: (url: string) => Promise<AozoraDocument>;
   loadLocalFile: () => Promise<AozoraDocument | null>;
+  /** 前回開いていたローカルファイルをパス指定で開き直す（起動時の復元用） */
+  loadLocalFileByPath: (filePath: string) => Promise<AozoraDocument>;
   loadBuiltInDemo: () => Promise<AozoraDocument>;
   getAozoraCatalogStatus: () => Promise<AozoraCatalogStatus>;
   syncAozoraCatalog: (forceRefresh?: boolean) => Promise<AozoraCatalogStatus>;
@@ -686,7 +691,12 @@ export interface AozoraApi {
   saveLibraryBook: (project: SavedBookProject) => Promise<LibraryBookSummary>;
   loadLibraryBook: (id: string) => Promise<SavedBookProject>;
   deleteLibraryBook: (id: string) => Promise<void>;
+  /** 保存済みの本の再生位置だけを更新する（閉じても続きから読めるように） */
+  updateLibraryBookPosition: (id: string, lastLineIndex: number) => Promise<void>;
   analyzeMorphemesBatch: (texts: string[]) => Promise<Record<string, MorphemeToken[]>>;
+  getCachedMorphemes: (
+    texts: string[],
+  ) => Promise<{ cached: Record<string, MorphemeToken[]>; missing: string[] }>;
   setUnsavedState: (hasUnsaved: boolean, title?: string) => void;
   onRequestSaveBeforeClose: (listener: () => Promise<void> | void) => () => void;
   notifySaveBeforeCloseDone: (success: boolean) => void;

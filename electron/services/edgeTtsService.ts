@@ -187,7 +187,34 @@ export async function checkEdgeTts(): Promise<{ connected: boolean; version?: st
   }
 }
 
-export async function synthesizeEdgeTts(req: SynthesizeRequest): Promise<SynthesizeResponse> {
+// Microsoft の Edge TTS エンドポイントは、同時接続が多いと途中で接続を切ることがある
+// （"Stream closed before the synthesis completed (no turn.end received)"）。
+// 本文再生の先読み合成と単語読み上げなどが重なると起きやすいため、
+// Edge TTS の合成は直列に実行し、接続が切れた場合は間をあけて再試行する。
+let edgeSynthesisQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueEdgeSynthesis<T>(task: () => Promise<T>): Promise<T> {
+  const run = edgeSynthesisQueue.then(task, task);
+  // 失敗しても次の合成が止まらないよう、キューの尾は常に解決済みに保つ
+  edgeSynthesisQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+export function isTransientEdgeTtsError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /stream closed|turn\.end|socket hang up|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|network|timed? ?out|空の音声/i.test(
+    message,
+  );
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function synthesizeEdgeTtsOnce(req: SynthesizeRequest): Promise<SynthesizeResponse> {
   const voiceName = req.voiceId || 'en-US-AndrewMultilingualNeural';
   const tts = new MsEdgeTTS({
     connectionTimeoutMs: 12000,
@@ -223,4 +250,29 @@ export async function synthesizeEdgeTts(req: SynthesizeRequest): Promise<Synthes
   } finally {
     tts.close();
   }
+}
+
+export async function synthesizeEdgeTts(req: SynthesizeRequest): Promise<SynthesizeResponse> {
+  return enqueueEdgeSynthesis(async () => {
+    const retryDelaysMs = [600, 1500];
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+      try {
+        return await synthesizeEdgeTtsOnce(req);
+      } catch (err) {
+        lastError = err;
+        if (attempt >= retryDelaysMs.length || !isTransientEdgeTtsError(err)) {
+          break;
+        }
+        await delay(retryDelaysMs[attempt]);
+      }
+    }
+    const detail = lastError instanceof Error ? lastError.message : String(lastError);
+    if (isTransientEdgeTtsError(lastError)) {
+      throw new Error(
+        `Edge TTS の音声合成に失敗しました（サーバーとの接続が途中で切れました）。もう一度お試しください。: ${detail}`,
+      );
+    }
+    throw lastError instanceof Error ? lastError : new Error(detail);
+  });
 }

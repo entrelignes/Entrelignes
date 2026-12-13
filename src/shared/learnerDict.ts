@@ -33,6 +33,8 @@ function toHiragana(text: string): string {
   return text.replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
 }
 
+const KANJI_REGEX = /[\u4E00-\u9FFF\u3400-\u4DBF々ヶ〇]/;
+
 interface Indexes {
   bySurfaceReading: Map<string, LearnerRow>;
   bySurface: Map<string, LearnerRow>;
@@ -67,11 +69,6 @@ function toInfo(row: LearnerRow): LearnerWordInfo {
 }
 
 /**
- * 表記（と読み）から学習者辞書を引く。
- * 読みはカタカナでもよい（ひらがなに直して照合する）。
- * (表記+読み) → 表記のみ → 読みのみ、の順に探し、無ければ null。
- */
-/**
  * 表記から代表的な読み（ひらがな）を返す。辞書フォームの読み自動補完用。
  * 表記のみの索引で最初に採用された行の読みを返し、無ければ null。
  */
@@ -83,6 +80,14 @@ export function lookupLearnerReading(surface: string): string | null {
   return hit ? hit[1] : null;
 }
 
+/**
+ * 表記（と読み）から学習者辞書を引く。
+ * 読みはカタカナでもよい（ひらがなに直して照合する）。
+ * (表記+読み) → 表記のみ → 読みのみ、の順に探し、無ければ null。
+ * ただし読みのみの照合は、表記に漢字を含まない語（かな表記の語）に限る。
+ * 漢字の語を読みだけで引くと、佐藤（さとう）に砂糖の意味・アクセントが
+ * 付くような別語への誤マッチになるため。
+ */
 export function lookupLearnerWord(surface: string, reading?: string): LearnerWordInfo | null {
   const idx = buildIndexes();
   const surf = surface.trim();
@@ -95,7 +100,7 @@ export function lookupLearnerWord(surface: string, reading?: string): LearnerWor
     const hit = idx.bySurface.get(surf);
     if (hit) return toInfo(hit);
   }
-  if (hira) {
+  if (hira && !KANJI_REGEX.test(surf)) {
     const hit = idx.byReading.get(hira);
     if (hit) return toInfo(hit);
   }
@@ -120,6 +125,73 @@ export function lookupLearnerWordForToken(token: LearnerTokenRef): LearnerWordIn
   const base = token.baseForm?.trim() ?? '';
   if (base && base !== token.surface.trim()) {
     return lookupLearnerWord(base, token.baseReading || undefined);
+  }
+  return null;
+}
+
+export interface LearnerPitch {
+  /** アクセントが付いている見出しの表記（辞書形で引いた場合は辞書形） */
+  surface: string;
+  /** その見出しの読み（ひらがな）。グラフの拍はこの読みで描く */
+  reading: string;
+  /** ピッチアクセント型（0=平板, 1=頭高, 2以上=その拍の直後で下がる） */
+  pitch: number;
+}
+
+/**
+ * 形態素トークンのピッチアクセントを、誤マッチしない引き方だけで探す。
+ * ホバーの抑揚グラフ用。見つからなければ null（推測で埋めない）。
+ *
+ * - 出現形（表記+読み）の完全一致
+ * - 辞書形（baseForm+baseReading）の完全一致
+ * - 辞書形の表記のみ一致。ただし辞書の読みと出現形の読みが語幹を
+ *   共有している場合だけ（渡って→渡る は可、行か（ゆか）→行く（いく）は不可。
+ *   同じ表記で読み違いの語のアクセントを付けないため）
+ *
+ * 読みだけの照合はしない（佐藤に砂糖のアクセントが付くのを防ぐ）。
+ * 完全一致した行にアクセントが無い場合は、読み違いの行で代用しない。
+ */
+export function lookupLearnerPitchForToken(token: LearnerTokenRef): LearnerPitch | null {
+  const idx = buildIndexes();
+  const exact = (surface: string, reading: string): LearnerPitch | null | undefined => {
+    const row = idx.bySurfaceReading.get(`${surface}\u0001${reading}`);
+    if (!row) return undefined; // 行そのものが無い
+    return row[3] != null ? { surface: row[0], reading: row[1], pitch: row[3] } : null;
+  };
+
+  const surf = token.surface.trim();
+  const hira = token.hiragana ? toHiragana(token.hiragana.trim()) : '';
+  if (surf && hira) {
+    const hit = exact(surf, hira);
+    if (hit) return hit;
+    if (hit === null && !token.baseForm) return null;
+  }
+
+  const base = token.baseForm?.trim() ?? '';
+  if (base && base !== surf) {
+    const baseHira = token.baseReading ? toHiragana(token.baseReading.trim()) : '';
+    if (baseHira) {
+      const hit = exact(base, baseHira);
+      if (hit !== undefined) return hit;
+    }
+    const row = idx.bySurface.get(base);
+    if (row && row[3] != null && hira) {
+      // 語幹の共有確認：辞書の読みと出現形の読みの共通接頭辞が
+      // 1拍以上あり、辞書の読みの残り（活用語尾）が2拍以内であること
+      const dictMorae = splitMorae(row[1]);
+      const tokenMorae = splitMorae(hira);
+      let common = 0;
+      while (
+        common < dictMorae.length &&
+        common < tokenMorae.length &&
+        dictMorae[common] === tokenMorae[common]
+      ) {
+        common += 1;
+      }
+      if (common >= 1 && dictMorae.length - common <= 2) {
+        return { surface: row[0], reading: row[1], pitch: row[3] };
+      }
+    }
   }
   return null;
 }

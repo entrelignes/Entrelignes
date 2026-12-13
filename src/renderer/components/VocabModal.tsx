@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { BookMarked, Download, Loader2, Trash2, Volume2, X } from 'lucide-react';
 import type { VocabEntry } from '@shared/types';
-import { lookupLearnerWord, pitchHeights, splitMorae } from '@shared/learnerDict';
+import { lookupLearnerWord } from '@shared/learnerDict';
+import { PitchAccentView } from './PitchAccentView';
 import { useI18n } from '../i18n';
+import { usePersistedState } from '../persistedState';
 
 interface VocabModalProps {
   open: boolean;
@@ -14,32 +16,6 @@ interface VocabModalProps {
   onPlaySentence: (entry: VocabEntry) => Promise<void>;
   onExportAnki: (withAudio: boolean) => Promise<string | null>;
 }
-
-/** 読みの拍ごとに高低を示す小さなピッチアクセント図 */
-const PitchAccentView: React.FC<{ reading: string; pitch: number }> = ({ reading, pitch }) => {
-  const morae = splitMorae(reading);
-  const heights = pitchHeights(reading, pitch);
-  if (morae.length === 0) return null;
-  const step = 15;
-  const points = heights.map((h, i) => `${i * step + step / 2},${h ? 2 : 9}`).join(' ');
-  return (
-    <span className="inline-flex flex-col">
-      <svg width={morae.length * step} height={11} className="text-sky-300" aria-hidden="true">
-        <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" />
-        {heights.map((h, i) => (
-          <circle key={i} cx={i * step + step / 2} cy={h ? 2 : 9} r="1.7" fill="currentColor" />
-        ))}
-      </svg>
-      <span className="flex text-[10px] leading-tight text-slate-300">
-        {morae.map((m, i) => (
-          <span key={i} className="text-center" style={{ width: step }}>
-            {m}
-          </span>
-        ))}
-      </span>
-    </span>
-  );
-};
 
 /**
  * 学習者向けの単語帳。本文の右クリック「単語帳に追加」で集めた語を見直し、
@@ -57,7 +33,7 @@ export const VocabModal: React.FC<VocabModalProps> = ({
 }) => {
   const { locale, t } = useI18n();
   const tl = (ja: string, en: string) => (locale === 'ja' ? ja : en);
-  const [withAudio, setWithAudio] = useState(true);
+  const [withAudio, setWithAudio] = usePersistedState('aozora-voice:vocab-export-audio', true);
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -206,7 +182,7 @@ export const VocabModal: React.FC<VocabModalProps> = ({
                     )}
                     {entry.pitch != null && entry.reading && (
                       <span className="inline-flex items-end gap-1.5">
-                        <PitchAccentView reading={entry.reading} pitch={entry.pitch} />
+                        <PitchAccentView reading={entry.reading} pitch={entry.pitch} className="text-[10px]" />
                         <span className="text-[10px] text-slate-500">
                           {t('vocab.pitchLabel')} {entry.pitch}
                         </span>

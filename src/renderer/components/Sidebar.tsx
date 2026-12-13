@@ -57,6 +57,7 @@ import type {
 import { AiCastPanel } from './AiCastPanel';
 import { AozoraCatalogSearch } from './AozoraCatalogSearch';
 import { useI18n } from '../i18n';
+import { oneOf, usePersistedState } from '../persistedState';
 
 interface SidebarProps {
   engineUrls: Record<TtsEngineId, string>;
@@ -172,15 +173,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { locale, t } = useI18n();
   const showRomaji = locale !== 'ja';
-  const [urlInput, setUrlInput] = useState('');
+  const [urlInput, setUrlInput] = usePersistedState('aozora-voice:url-input', '');
   const [dictSurface, setDictSurface] = useState('');
   const [dictReading, setDictReading] = useState('');
   const [dictRomaji, setDictRomaji] = useState('');
-  const [dictScope, setDictScope] = useState<'book' | 'global'>('book');
+  const [dictScope, setDictScope] = usePersistedState<'book' | 'global'>(
+    'aozora-voice:dict-scope',
+    'book',
+    oneOf('book', 'global'),
+  );
   const [dictIoError, setDictIoError] = useState<string | null>(null);
   const dictFileInputRef = useRef<HTMLInputElement | null>(null);
   const [aivisHubInput, setAivisHubInput] = useState('');
-  const [activeTab, setActiveTab] = useState<'source' | 'voice' | 'ai' | 'dict'>('source');
+  const [activeTab, setActiveTab] = usePersistedState<'source' | 'voice' | 'ai' | 'dict'>(
+    'aozora-voice:sidebar-tab',
+    'source',
+    oneOf('source', 'voice', 'ai', 'dict'),
+  );
   const dictReadingInputRef = useRef<HTMLInputElement | null>(null);
   // ローマ字欄を手で触ったかどうか（触っている間は読みからの自動導出で上書きしない）
   const dictRomajiTouchedRef = useRef(false);

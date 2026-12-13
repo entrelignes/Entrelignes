@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Database, Loader2, RefreshCw, Search } from 'lucide-react';
 import type { AozoraCatalogItem, AozoraCatalogStatus } from '@shared/types';
 import { useI18n } from '../i18n';
+import { usePersistedState } from '../persistedState';
 
 interface AozoraCatalogSearchProps {
   onSelectUrl: (url: string) => void;
@@ -18,9 +19,15 @@ export const AozoraCatalogSearch: React.FC<AozoraCatalogSearchProps> = ({
     loaded: false,
     totalWorks: 0,
   });
-  const [keyword, setKeyword] = useState('');
-  const [onlyModernKana, setOnlyModernKana] = useState(true);
-  const [onlyPublicDomain, setOnlyPublicDomain] = useState(true);
+  const [keyword, setKeyword] = usePersistedState('aozora-voice:catalog-keyword', '');
+  const [onlyModernKana, setOnlyModernKana] = usePersistedState(
+    'aozora-voice:catalog-only-modern-kana',
+    true,
+  );
+  const [onlyPublicDomain, setOnlyPublicDomain] = usePersistedState(
+    'aozora-voice:catalog-only-public-domain',
+    true,
+  );
   const [syncing, setSyncing] = useState(false);
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<AozoraCatalogItem[]>([]);

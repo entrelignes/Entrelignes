@@ -22,6 +22,7 @@ import type {
 const api: AozoraApi = {
   loadFromUrl: (url: string) => ipcRenderer.invoke('aozora:loadUrl', url),
   loadLocalFile: () => ipcRenderer.invoke('aozora:loadLocalFile'),
+  loadLocalFileByPath: (filePath: string) => ipcRenderer.invoke('aozora:loadLocalFileByPath', filePath),
   loadBuiltInDemo: () => ipcRenderer.invoke('aozora:loadDemo'),
   getAozoraCatalogStatus: () => ipcRenderer.invoke('aozora:catalogStatus'),
   syncAozoraCatalog: (forceRefresh?: boolean) =>
@@ -101,7 +102,10 @@ const api: AozoraApi = {
   saveLibraryBook: (project: SavedBookProject) => ipcRenderer.invoke('library:save', project),
   loadLibraryBook: (id: string) => ipcRenderer.invoke('library:load', id),
   deleteLibraryBook: (id: string) => ipcRenderer.invoke('library:delete', id),
+  updateLibraryBookPosition: (id: string, lastLineIndex: number) =>
+    ipcRenderer.invoke('library:updatePosition', id, lastLineIndex),
   analyzeMorphemesBatch: (texts: string[]) => ipcRenderer.invoke('morpheme:analyzeBatch', texts),
+  getCachedMorphemes: (texts: string[]) => ipcRenderer.invoke('morpheme:getCached', texts),
   setUnsavedState: (hasUnsaved: boolean, title?: string) =>
     ipcRenderer.send('app:unsavedState', { hasUnsaved, title }),
   onRequestSaveBeforeClose: (listener: () => Promise<void> | void) => {

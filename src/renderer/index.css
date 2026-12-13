@@ -183,7 +183,9 @@ html[data-theme='pink'] ::-webkit-scrollbar-thumb:hover {
   animation: aozora-indeterminate 1.2s ease-in-out infinite;
 }
 
-/* 本文の語にマウスを乗せると読みを表示する（学習者向け） */
+/* 本文の語にマウスを乗せると読みを表示する（学習者向け）。
+   吹き出しは従来の約2倍で、文字・余白・最大幅は本文フォントサイズに
+   emで追従する（本文を大きくすると吹き出しも大きくなる） */
 .aozora-hover-word {
   position: relative;
   border-bottom: 1px dotted rgb(129 140 248 / 0.45);
@@ -193,31 +195,106 @@ html[data-theme='pink'] ::-webkit-scrollbar-thumb:hover {
   background-color: rgb(99 102 241 / 0.18);
   border-radius: 2px;
 }
-.aozora-hover-word:hover::after {
-  content: attr(data-reading);
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 4px);
-  transform: translateX(-50%);
-  z-index: 30;
-  white-space: nowrap;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: rgb(15 23 42 / 0.96);
-  border: 1px solid rgb(99 102 241 / 0.6);
-  color: rgb(224 231 255);
-  font-size: 12px;
+.aozora-hover-tip {
+  /* body直下にポータルで出し、position:fixedで最前面に置く。
+     カード内absoluteだとスクロール領域の上端でクリップされて
+     ツールバーの下に隠れたり、カードのcontent-visibilityによる
+     スタッキング文脈に閉じ込められたりするため。
+     モーダル（z-50 / z-[70]）よりは下に置く */
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 40;
+  /* 語から吹き出しへマウスを移す途中でhoverが切れないよう、
+     下側の余白（padding-bottom）で橋渡しする */
+  padding-bottom: 8px;
+  width: max-content;
+  max-width: min(92vw, 24em);
+  /* 本文フォント（既定14px・130%で18px）に対して約1.25倍（18〜30px）。
+     ポータル先では本文フォントを継承できないため、実際の値は
+     HoverWordがpxでインライン指定する。これはその予備値 */
+  font-size: 22px;
   font-weight: 500;
   line-height: 1.5;
   writing-mode: horizontal-tb;
-  pointer-events: none;
+  cursor: default;
 }
-
-/* 意味（学習者辞書）を持つ語は、読みの下に意味の行も出す */
-.aozora-hover-word[data-gloss]:hover::after {
-  content: attr(data-reading) "\A" attr(data-gloss);
-  white-space: pre-line;
-  width: max-content;
-  max-width: 260px;
+/* 画面上端近くでは語の下側に出す（橋渡しの余白も上側へ） */
+.aozora-hover-tip-below {
+  transform: translate(-50%, 0);
+  padding-top: 8px;
+  padding-bottom: 0;
+}
+.aozora-hover-tip-main {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  white-space: nowrap;
+  padding: 0.35em 0.6em;
+  border-radius: 0.45em;
+  background: rgb(15 23 42 / 0.96);
+  border: 1px solid rgb(99 102 241 / 0.6);
+  color: rgb(224 231 255);
+  box-shadow: 0 0.4em 1.2em rgb(0 0 0 / 0.45);
+}
+.aozora-hover-tip:has(.aozora-hover-tip-gloss) .aozora-hover-tip-main,
+.aozora-hover-tip:has(.aozora-hover-tip-pitch) .aozora-hover-tip-main {
+  border-radius: 0.45em 0.45em 0 0;
+  border-bottom: none;
+}
+.aozora-hover-tip-pitch {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  white-space: nowrap;
+  padding: 0.15em 0.75em 0.45em;
+  border-radius: 0 0 0.55em 0.55em;
+  background: rgb(15 23 42 / 0.96);
+  border: 1px solid rgb(99 102 241 / 0.6);
+  border-top: none;
+  color: rgb(199 210 254);
+  box-shadow: 0 0.5em 1.5em rgb(0 0 0 / 0.45);
+}
+.aozora-hover-tip:has(.aozora-hover-tip-gloss) .aozora-hover-tip-pitch {
+  border-radius: 0;
+  border-bottom: none;
+  padding-bottom: 0.1em;
+  box-shadow: none;
+}
+.aozora-hover-tip-pitch-label {
+  font-size: 0.62em;
+  color: rgb(165 180 252);
+}
+.aozora-hover-tip-gloss {
+  display: block;
+  max-width: 22em;
+  white-space: normal;
+  padding: 0 0.75em 0.45em;
+  border-radius: 0 0 0.55em 0.55em;
+  background: rgb(15 23 42 / 0.96);
+  border: 1px solid rgb(99 102 241 / 0.6);
+  border-top: none;
+  color: rgb(199 210 254);
+  font-size: 0.8em;
+  line-height: 1.45;
   text-align: left;
+  box-shadow: 0 0.5em 1.5em rgb(0 0 0 / 0.45);
+}
+.aozora-hover-tip-speak {
+  flex: none;
+  width: 1.7em;
+  height: 1.7em;
+  padding: 0;
+  border-radius: 0.4em;
+  border: 1px solid rgb(129 140 248 / 0.55);
+  background: rgb(49 46 129 / 0.55);
+  font-size: 0.85em;
+  line-height: 1;
+  cursor: pointer;
+}
+.aozora-hover-tip-speak:hover:not(:disabled) {
+  background: rgb(67 56 202 / 0.75);
+}
+.aozora-hover-tip-speak:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }

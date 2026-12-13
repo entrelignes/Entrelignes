@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bookmark,
   ChevronDown,
@@ -7,6 +8,7 @@ import {
   Edit3,
   Eye,
   Globe,
+  GripVertical,
   HelpCircle,
   Languages,
   ListMusic,
@@ -29,7 +31,9 @@ import {
   SlidersHorizontal,
   Square,
   Type,
+  Volume1,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { applyPreparedDictionaryKeepingRuby, prepareDictionary } from '@shared/aozoraParser';
@@ -44,7 +48,13 @@ import {
 } from '@shared/fonts';
 import { getLocalizedCharacterName } from '@shared/ttsEngineLocales';
 import { computeVocabLevel } from '@shared/vocabLevel';
-import { lookupLearnerWordForToken, trimGlossSenses } from '@shared/learnerDict';
+import {
+  lookupLearnerPitchForToken,
+  lookupLearnerWordForToken,
+  trimGlossSenses,
+  type LearnerPitch,
+} from '@shared/learnerDict';
+import { PitchAccentView, pitchPatternLabel } from './PitchAccentView';
 import {
   computeTextDifficulty,
   isFuriganaLevel,
@@ -67,6 +77,7 @@ import type {
   WorkLevelInfo,
 } from '@shared/types';
 import { UI_LOCALES, useI18n, type UiLocale } from '../i18n';
+import { usePersistedState } from '../persistedState';
 
 interface ScriptEditorProps {
   document: AozoraDocument | null;
@@ -84,9 +95,14 @@ interface ScriptEditorProps {
   repeatSingleLine: boolean;
   onToggleRepeatSingleLine: () => void;
   onPlaySingleLine: (index: number) => void;
+  /** カードの数字ボタン: その行だけを count 回、間をあけて繰り返し再生する */
+  onPlayLineRepeat: (index: number, count: number) => void;
   onStartContinuous: (startIndex: number) => void;
   onTogglePause: () => void;
   onStop: () => void;
+  /** 再生音量（0〜1） */
+  playbackVolume: number;
+  onPlaybackVolumeChange: (volume: number) => void;
   sleepTimerMode: SleepTimerMode;
   sleepRemainingSec: number | null;
   onSleepTimerChange: (mode: SleepTimerMode) => void;
@@ -94,6 +110,8 @@ interface ScriptEditorProps {
   onToggleCompactMode: () => void;
   practiceMode: PracticeMode;
   onPracticeModeChange: (mode: PracticeMode) => void;
+  /** リピーティング練習で再生中の行の残り回数（現在の回を含む）。再生中でなければ null */
+  practiceRemaining: number | null;
   onUpdateLineReading: (lineId: string, customReading: string | undefined) => void;
   onUpdateLineTranslation: (lineId: string, lang: string, text: string) => void;
   onUpdateLineCharacter: (lineId: string, character: string) => void;
@@ -107,7 +125,17 @@ interface ScriptEditorProps {
   vocabCount: number;
   onOpenVocab: () => void;
   onOpenExternalUrl?: (url: string) => void;
+  /** ホバーした単語の読み上げ（読み仮名の短文を渡す） */
+  onSpeakWord?: (speechText: string) => Promise<void>;
 }
+
+/**
+ * ホバー単語の読み上げコールバック。本文カードのmemo比較を崩さないよう、
+ * propsのバケツリレーではなくcontextでRubyTokensまで届ける
+ */
+const SpeakWordContext = React.createContext<
+  ((speechText: string) => Promise<void>) | undefined
+>(undefined);
 
 /**
  * 解析結果の表から、その行の結果だけを取り出す。
@@ -167,9 +195,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   repeatSingleLine,
   onToggleRepeatSingleLine,
   onPlaySingleLine,
+  onPlayLineRepeat,
   onStartContinuous,
   onTogglePause,
   onStop,
+  playbackVolume,
+  onPlaybackVolumeChange,
   sleepTimerMode,
   sleepRemainingSec,
   onSleepTimerChange,
@@ -177,6 +208,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onToggleCompactMode,
   practiceMode,
   onPracticeModeChange,
+  practiceRemaining,
   onUpdateLineReading,
   onUpdateLineTranslation,
   onUpdateLineCharacter,
@@ -190,6 +222,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   vocabCount,
   onOpenVocab,
   onOpenExternalUrl,
+  onSpeakWord,
 }) => {
   const { locale, setLocale, t } = useI18n();
   // 学習者向けの新しい文言は日本語と英語のみ。それ以外の言語では英語で表示する
@@ -210,6 +243,114 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   );
   const [systemFonts, setSystemFonts] = useState<string[]>([]);
 
+  // フローティング操作ウィンドウ（オールプレイ/一時停止/停止/左パネル/表示設定バー）。
+  // ヘッダーを畳んだ状態でも再生操作ができるよう常時表示し、掴んで移動できる。
+  // 位置は表示設定に保存する（未設定なら右下に表示）。
+  const [floatPos, setFloatPos] = useState<{ x: number; y: number } | null>(() =>
+    typeof displaySettings.floatingControlsX === 'number' &&
+    typeof displaySettings.floatingControlsY === 'number'
+      ? { x: displaySettings.floatingControlsX, y: displaySettings.floatingControlsY }
+      : null,
+  );
+  const floatRef = useRef<HTMLDivElement | null>(null);
+  const floatDragRef = useRef<{
+    pointerId: number;
+    offsetX: number;
+    offsetY: number;
+    width: number;
+    height: number;
+    moved: boolean;
+  } | null>(null);
+  const [floatDragging, setFloatDragging] = useState(false);
+  // フロートウィンドウの音量スライダー（縦）の開閉
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const volumeWrapRef = useRef<HTMLDivElement | null>(null);
+
+  // 音量スライダーは外側クリックと Esc で閉じる
+  useEffect(() => {
+    if (!volumeOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!volumeWrapRef.current?.contains(e.target as Node)) {
+        setVolumeOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setVolumeOpen(false);
+    };
+    window.document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [volumeOpen]);
+
+  const clampFloatPos = (x: number, y: number, width: number, height: number) => ({
+    x: Math.min(Math.max(0, x), Math.max(0, window.innerWidth - width)),
+    y: Math.min(Math.max(0, y), Math.max(0, window.innerHeight - height)),
+  });
+
+  // ウィンドウが小さくなったときに画面外へ残らないよう寄せる
+  useEffect(() => {
+    const onResize = () => {
+      setFloatPos((prev) => {
+        if (!prev) return prev;
+        const rect = floatRef.current?.getBoundingClientRect();
+        return clampFloatPos(prev.x, prev.y, rect?.width ?? 280, rect?.height ?? 52);
+      });
+    };
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleFloatPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // ボタン・スライダー上ではドラッグを始めない（クリック・音量調整を優先する）
+    if ((e.target as HTMLElement).closest('button, input, [data-float-no-drag]')) return;
+    const rect = floatRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    floatDragRef.current = {
+      pointerId: e.pointerId,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top,
+      width: rect.width,
+      height: rect.height,
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setFloatDragging(true);
+  };
+
+  const handleFloatPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = floatDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    drag.moved = true;
+    setFloatPos(
+      clampFloatPos(e.clientX - drag.offsetX, e.clientY - drag.offsetY, drag.width, drag.height),
+    );
+  };
+
+  const handleFloatPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = floatDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    floatDragRef.current = null;
+    setFloatDragging(false);
+    if (!drag.moved) return;
+    const pos = clampFloatPos(
+      e.clientX - drag.offsetX,
+      e.clientY - drag.offsetY,
+      drag.width,
+      drag.height,
+    );
+    setFloatPos(pos);
+    onDisplaySettingsChange({
+      ...displaySettings,
+      floatingControlsX: Math.round(pos.x),
+      floatingControlsY: Math.round(pos.y),
+    });
+  };
+
   useEffect(() => {
     void window.aozoraApi?.listSystemFonts?.().then((fonts) => {
       if (Array.isArray(fonts) && fonts.length > 0) {
@@ -220,15 +361,112 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   // Ctrl+F 作品内検索
   const [findOpen, setFindOpen] = useState(false);
-  const [findQuery, setFindQuery] = useState('');
+  const [findQuery, setFindQuery] = usePersistedState('aozora-voice:find-query', '');
   const [findCursor, setFindCursor] = useState(0);
   const findInputRef = useRef<HTMLInputElement | null>(null);
 
+  // 長い作品を軽くするため、画面の近くにある行だけ本格的に描く（ルビ・吹き出し・
+  // 読み・翻訳など）。遠い行は本文だけの簡易表示にし、近づいたら切り替える。
+  // 一度描いた行の大きさは覚えておき、簡易表示でも同じ大きさにして
+  // スクロール位置がずれないようにする。
+  const [nearLines, setNearLines] = useState<ReadonlySet<number>>(() => new Set());
+  const lineSizesRef = useRef<Map<number, number>>(new Map());
+  const lineObserverRef = useRef<IntersectionObserver | null>(null);
+  const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
+
   const lineRefs = useRef<Record<number, HTMLElement | null>>({});
   const registerLineRef = React.useCallback((index: number, el: HTMLElement | null) => {
+    const prevEl = lineRefs.current[index];
+    if (prevEl && prevEl !== el) lineObserverRef.current?.unobserve(prevEl);
     lineRefs.current[index] = el;
+    if (el && el !== prevEl) lineObserverRef.current?.observe(el);
   }, []);
+  // 縦書きの行用に、行ごとに変わらない ref 関数を使い回す
+  // （描き直すたびに監視の外し・付け直しが起きないように）
+  const verticalLineRefCallbacks = useRef<Map<number, (el: HTMLElement | null) => void>>(new Map());
+  const getVerticalLineRef = React.useCallback(
+    (index: number) => {
+      let cb = verticalLineRefCallbacks.current.get(index);
+      if (!cb) {
+        cb = (el: HTMLElement | null) => registerLineRef(index, el);
+        verticalLineRefCallbacks.current.set(index, cb);
+      }
+      return cb;
+    },
+    [registerLineRef],
+  );
   const verticalContainerRef = useRef<HTMLDivElement | null>(null);
+  const setVerticalContainer = React.useCallback((el: HTMLDivElement | null) => {
+    verticalContainerRef.current = el;
+    if (el) setScrollRoot(el);
+  }, []);
+  const setHorizontalContainer = React.useCallback((el: HTMLDivElement | null) => {
+    if (el) setScrollRoot(el);
+  }, []);
+  const isVerticalLayout = displaySettings.writingMode === 'vertical';
+
+  useEffect(() => {
+    if (!scrollRoot || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entering: number[] = [];
+        const leaving: number[] = [];
+        for (const entry of entries) {
+          const idx = Number((entry.target as HTMLElement).dataset.lineIndex);
+          if (!Number.isInteger(idx)) continue;
+          if (entry.isIntersecting) {
+            entering.push(idx);
+          } else {
+            leaving.push(idx);
+          }
+        }
+        setNearLines((prev) => {
+          let next: Set<number> | null = null;
+          for (const idx of entering) {
+            if (!prev.has(idx)) {
+              next ??= new Set(prev);
+              next.add(idx);
+            }
+          }
+          for (const idx of leaving) {
+            if (prev.has(idx)) {
+              next ??= new Set(prev);
+              next.delete(idx);
+            }
+          }
+          return next ?? prev;
+        });
+        // 本格表示のまま画面から離れた行の大きさを覚える（簡易表示に切り替わる前の値）
+        for (const entry of entries) {
+          if (entry.isIntersecting) continue;
+          const el = entry.target as HTMLElement;
+          if (el.dataset.lite === 'true') continue;
+          const idx = Number(el.dataset.lineIndex);
+          const r = entry.boundingClientRect;
+          const size = isVerticalLayout ? r.width : r.height;
+          if (Number.isInteger(idx) && size > 0) lineSizesRef.current.set(idx, size);
+        }
+      },
+      // 画面の前後それぞれ約1500pxを「近い」とみなし、見える前に描き終える
+      { root: scrollRoot, rootMargin: isVerticalLayout ? '0px 1500px' : '1500px 0px' },
+    );
+    lineObserverRef.current = observer;
+    for (const el of Object.values(lineRefs.current)) {
+      if (el) observer.observe(el);
+    }
+    return () => {
+      observer.disconnect();
+      if (lineObserverRef.current === observer) lineObserverRef.current = null;
+    };
+  }, [scrollRoot, isVerticalLayout, document?.id]);
+
+  // 表示設定（縦横・文字の大きさ・読みや翻訳の表示など）が変わると行の大きさも変わるので、
+  // 覚えた値は捨てる。描く前に捨てないと古い大きさで一度描いてしまうため、描画中に確かめる
+  const lineSizesSettingsRef = useRef(displaySettings);
+  if (lineSizesSettingsRef.current !== displaySettings) {
+    lineSizesSettingsRef.current = displaySettings;
+    lineSizesRef.current.clear();
+  }
 
   // 作品内検索の一致行インデックス一覧（本文・読み・翻訳を対象）
   const matchedLineIndices = React.useMemo(() => {
@@ -279,6 +517,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     setFindCursor(0);
     morphemeMapRef.current = {};
     setMorphemeMap({});
+    lineSizesRef.current.clear();
+    setNearLines(new Set());
     // 編集中の読み・翻訳ドラフトも破棄する。行IDは作品ごとに同じ採番
     // （line-連番）のため、残すと別作品の同番号行に前の作品のドラフトが
     // 表示され、そのまま保存できてしまう
@@ -409,7 +649,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
     let cancelled = false;
     setAnalyzingMorphemes(true);
-    setMorphemeProgress({ done: 0, total: targets.length });
+    // 進捗バーは未解析分が確定してから出す（キャッシュ済みだけなら出さない）
+    setMorphemeProgress(null);
 
     const yieldToBrowser = () =>
       new Promise<void>((resolve) => {
@@ -420,11 +661,26 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
     void (async () => {
       try {
+        // 保存済みキャッシュにある分は一括で受け取り、進捗バーなしで即描画する。
+        // 起動のたびに全行を解析しているように見えるのを防ぐため。
+        let pending = targets;
+        try {
+          const { cached, missing } = await window.aozoraApi.getCachedMorphemes(targets);
+          if (cancelled) return;
+          if (cached && Object.keys(cached).length > 0) {
+            setMorphemeMap((prev) => ({ ...prev, ...cached }));
+          }
+          pending = missing ?? targets;
+        } catch {
+          pending = targets;
+        }
+        if (pending.length === 0) return;
+        setMorphemeProgress({ done: 0, total: pending.length });
         let offset = 0;
         let chunkSize = 30;
-        while (offset < targets.length) {
+        while (offset < pending.length) {
           if (cancelled) break;
-          const chunk = targets.slice(offset, offset + chunkSize);
+          const chunk = pending.slice(offset, offset + chunkSize);
           offset += chunk.length;
           chunkSize = 60;
           let analyzed: Record<string, MorphemeToken[]> | null = null;
@@ -439,8 +695,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             const result = analyzed;
             setMorphemeMap((prev) => ({ ...prev, ...result }));
           }
-          setMorphemeProgress({ done: Math.min(offset, targets.length), total: targets.length });
-          if (offset < targets.length) {
+          setMorphemeProgress({ done: Math.min(offset, pending.length), total: pending.length });
+          if (offset < pending.length) {
             await yieldToBrowser();
           }
         }
@@ -515,6 +771,22 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       });
     }
   }, [playingIndex]);
+
+  // 作品を開いたとき、前回の再生位置（しおりの行）までスクロールを戻す。
+  // 閉じる前に保存された位置からそのまま読み続けられるようにするため。
+  // 同じ作品では1回だけ（再生でしおりが進んでも勝手にスクロールしない）。
+  const scrollRestoredDocIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!document || bookmarkIndex === null) return;
+    if (scrollRestoredDocIdRef.current === document.id) return;
+    scrollRestoredDocIdRef.current = document.id;
+    if (bookmarkIndex <= 0) return;
+    const target = bookmarkIndex;
+    const timer = window.setTimeout(() => {
+      lineRefs.current[target]?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [document, bookmarkIndex]);
 
   const bodyCssFont = resolveBodyCssFontFamily(displaySettings);
   const translationCssFont = resolveTranslationCssFontFamily(displaySettings);
@@ -812,32 +1084,178 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     );
   }
 
+  // フローティング操作ウィンドウ。ヘッダーを畳んでも再生・停止・パネル切替ができる。
+  // ミニプレイヤー（compactMode）ではそちらに同じ操作があるため表示しない。
+  const renderFloatingControls = () => {
+    const isActivePlayback = isContinuousPlaying || playingIndex !== null;
+    const floatButtonClass =
+      'shrink-0 rounded-lg border p-2 transition disabled:cursor-not-allowed disabled:opacity-40';
+    return (
+      <div
+        ref={floatRef}
+        onPointerDown={handleFloatPointerDown}
+        onPointerMove={handleFloatPointerMove}
+        onPointerUp={handleFloatPointerUp}
+        onPointerCancel={handleFloatPointerUp}
+        className={`fixed z-40 flex touch-none items-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-900/90 px-2 py-1.5 shadow-xl backdrop-blur select-none ${
+          floatDragging ? 'cursor-grabbing' : 'cursor-grab'
+        }`}
+        style={
+          floatPos
+            ? { left: floatPos.x, top: floatPos.y }
+            : { right: 24, bottom: 24 }
+        }
+        title={tl('ドラッグで移動できます', 'Drag to move')}
+      >
+        <GripVertical className="h-4 w-4 shrink-0 text-slate-500" />
+        <button
+          type="button"
+          disabled={isActivePlayback && !isPaused}
+          onClick={() =>
+            isPaused
+              ? onTogglePause()
+              : onStartContinuous(playingIndex ?? bookmarkIndex ?? 0)
+          }
+          className={`${floatButtonClass} border-indigo-500/50 bg-indigo-600 text-white shadow-sm hover:bg-indigo-500`}
+          title={
+            isPaused
+              ? t('editor.resume')
+              : bookmarkIndex !== null && bookmarkIndex > 0
+                ? t('editor.playContinue')
+                : t('editor.playFromStart')
+          }
+          aria-label={
+            isPaused
+              ? t('editor.resume')
+              : bookmarkIndex !== null && bookmarkIndex > 0
+                ? t('editor.playContinue')
+                : t('editor.playFromStart')
+          }
+        >
+          <Play className="h-4 w-4 fill-current" />
+        </button>
+        <button
+          type="button"
+          disabled={!isActivePlayback}
+          onClick={onTogglePause}
+          className={`${floatButtonClass} ${
+            isPaused
+              ? 'border-amber-400/60 bg-amber-500/30 text-amber-200'
+              : 'border-amber-500/40 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+          }`}
+          title={isPaused ? t('editor.resume') : t('editor.pause')}
+          aria-label={isPaused ? t('editor.resume') : t('editor.pause')}
+        >
+          <Pause className="h-4 w-4 fill-current" />
+        </button>
+        <button
+          type="button"
+          disabled={!isActivePlayback}
+          onClick={onStop}
+          className={`${floatButtonClass} border-rose-500/30 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25`}
+          title={t('editor.stop')}
+          aria-label={t('editor.stop')}
+        >
+          <Square className="h-4 w-4 fill-current" />
+        </button>
+        <div ref={volumeWrapRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setVolumeOpen((prev) => !prev)}
+            className={`${floatButtonClass} ${
+              volumeOpen
+                ? 'border-indigo-500/50 bg-indigo-600/20 text-indigo-200 hover:bg-indigo-600/30'
+                : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+            }`}
+            title={`${tl('音量', 'Volume')} ${Math.round(playbackVolume * 100)}%`}
+            aria-label={`${tl('音量', 'Volume')} ${Math.round(playbackVolume * 100)}%`}
+            aria-expanded={volumeOpen}
+            aria-haspopup="true"
+          >
+            {playbackVolume <= 0 ? (
+              <VolumeX className="h-4 w-4" />
+            ) : playbackVolume < 0.5 ? (
+              <Volume1 className="h-4 w-4" />
+            ) : (
+              <Volume2 className="h-4 w-4" />
+            )}
+          </button>
+          {volumeOpen && (
+            <div
+              data-float-no-drag
+              className={`absolute left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-900/95 px-2 py-2.5 shadow-xl backdrop-blur ${
+                floatPos && floatPos.y < 220 ? 'top-full mt-2' : 'bottom-full mb-2'
+              }`}
+            >
+              <span className="text-[11px] font-semibold text-slate-300 tabular-nums">
+                {Math.round(playbackVolume * 100)}%
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={Math.round(playbackVolume * 100)}
+                onChange={(e) => onPlaybackVolumeChange(Number(e.target.value) / 100)}
+                className="h-28 w-6 cursor-pointer accent-indigo-500"
+                style={{ writingMode: 'vertical-lr', direction: 'rtl' }}
+                aria-label={tl('音量', 'Volume')}
+              />
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            onDisplaySettingsChange({
+              ...displaySettings,
+              sidebarCollapsed: !displaySettings.sidebarCollapsed,
+            })
+          }
+          className={`${floatButtonClass} ${
+            displaySettings.sidebarCollapsed
+              ? 'border-indigo-500/50 bg-indigo-600/20 text-indigo-200 hover:bg-indigo-600/30'
+              : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+          }`}
+          title="Toggle Sidebar / 左パネル表示切替"
+          aria-label="Toggle Sidebar / 左パネル表示切替"
+          aria-pressed={displaySettings.sidebarCollapsed}
+        >
+          {displaySettings.sidebarCollapsed ? (
+            <PanelLeftOpen className="h-4 w-4" />
+          ) : (
+            <PanelLeftClose className="h-4 w-4" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onDisplaySettingsChange({
+              ...displaySettings,
+              displayToolbarCollapsed: !displaySettings.displayToolbarCollapsed,
+            })
+          }
+          className={`${floatButtonClass} ${
+            displaySettings.displayToolbarCollapsed
+              ? 'border-indigo-500/50 bg-indigo-600/20 text-indigo-200 hover:bg-indigo-600/30'
+              : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+          }`}
+          title="Toggle Display Bar / 表示設定バー切替"
+          aria-label="Toggle Display Bar / 表示設定バー切替"
+          aria-pressed={displaySettings.displayToolbarCollapsed}
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+        </button>
+      </div>
+    );
+  };
+
   return (
+    <SpeakWordContext.Provider value={onSpeakWord}>
     <main className="flex flex-1 flex-col overflow-hidden bg-slate-950">
       {/* 作品ヘッダ＆プレイヤーバー */}
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 bg-slate-900/60 px-6 py-3.5">
         <div className="flex min-w-0 items-center gap-3">
-          <button
-            type="button"
-            onClick={() =>
-              onDisplaySettingsChange({
-                ...displaySettings,
-                sidebarCollapsed: !displaySettings.sidebarCollapsed,
-              })
-            }
-            className={`shrink-0 rounded-lg border p-2 transition ${
-              displaySettings.sidebarCollapsed
-                ? 'border-indigo-500/50 bg-indigo-600/20 text-indigo-200 hover:bg-indigo-600/30'
-                : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-100'
-            }`}
-            title="Toggle Sidebar / 左パネル表示切替"
-          >
-            {displaySettings.sidebarCollapsed ? (
-              <PanelLeftOpen className="h-4 w-4" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" />
-            )}
-          </button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2
@@ -866,6 +1284,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 {document.author}
               </span>
             </div>
+          {!displaySettings.displayToolbarCollapsed && (
           <div className="mt-0.5 flex items-center gap-3 text-xs text-slate-400">
             {difficulty && (
               <span
@@ -962,10 +1381,12 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
               )
             )}
           </div>
+          )}
           </div>
         </div>
 
-        {/* 再生・書き出しコントロール＆JA/EN切替 */}
+        {/* 再生・書き出しコントロール＆JA/EN切替（表示設定バー切替で題名・作者以外を畳む） */}
+        {!displaySettings.displayToolbarCollapsed && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex overflow-hidden rounded-lg border border-slate-700 bg-slate-900 text-[11px]">
             <button
@@ -991,48 +1412,6 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
               {t('editor.playTranslation', { lang: displaySettings.translationLang.toUpperCase() })}
             </button>
           </div>
-
-          {!isContinuousPlaying && playingIndex === null ? (
-            <button
-              type="button"
-              onClick={() => onStartContinuous(playingIndex ?? bookmarkIndex ?? 0)}
-              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500"
-              title="Space"
-            >
-              <Play className="h-3.5 w-3.5 fill-current" />
-              {bookmarkIndex !== null && bookmarkIndex > 0
-                ? t('editor.playContinue')
-                : t('editor.playFromStart')}
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={onTogglePause}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-2 text-xs font-semibold text-amber-300 ring-1 ring-amber-500/40 transition hover:bg-amber-500/30"
-              >
-                {isPaused ? (
-                  <>
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    {t('editor.resume')}
-                  </>
-                ) : (
-                  <>
-                    <Pause className="h-3.5 w-3.5 fill-current" />
-                    {t('editor.pause')}
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={onStop}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-300 ring-1 ring-rose-500/30 transition hover:bg-rose-500/25"
-              >
-                <Square className="h-3.5 w-3.5 fill-current" />
-                {t('editor.stop')}
-              </button>
-            </>
-          )}
 
           {/* リピーティング練習（読み上げのあとに、まねして声に出す間をあける） */}
           <div
@@ -1117,24 +1496,6 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
 
           <button
             type="button"
-            onClick={() =>
-              onDisplaySettingsChange({
-                ...displaySettings,
-                displayToolbarCollapsed: !displaySettings.displayToolbarCollapsed,
-              })
-            }
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
-              !displaySettings.displayToolbarCollapsed
-                ? 'bg-indigo-600/25 text-indigo-200 ring-1 ring-indigo-500/40'
-                : 'border border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-            }`}
-            title="Toggle Display Bar / 表示設定バー切替"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
             disabled={savingLibrary}
             onClick={onSaveToLibrary}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
@@ -1207,6 +1568,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             {t('help.button')}
           </button>
         </div>
+        )}
       </header>
 
       {/* 表示設定バー（フォント・文字サイズ・3段カード表示切替） */}
@@ -1650,7 +2012,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             {t('editor.verticalHint')}
           </div>
           <div
-            ref={verticalContainerRef}
+            ref={setVerticalContainer}
             onWheel={(e) => {
               if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && verticalContainerRef.current) {
                 verticalContainerRef.current.scrollLeft -= e.deltaY;
@@ -1673,11 +2035,16 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 const isPlaying = playingIndex === line.index;
                 const isFindActive = activeFindLineIndex === line.index;
                 const isFindMatched = findOpen && matchedLineSet.has(line.index);
-                const tokens = applyRubyHintsAndDictionary(
-                  lookupTokens(morphemeMap, line.displayText),
-                  line.rubyHints,
-                  dictionary,
-                );
+                // 画面から遠い行はルビなしの本文だけにして軽くする
+                const lite = !nearLines.has(line.index) && !isPlaying && !isFindActive;
+                const liteSize = lite ? lineSizesRef.current.get(line.index) : undefined;
+                const tokens = lite
+                  ? undefined
+                  : applyRubyHintsAndDictionary(
+                      lookupTokens(morphemeMap, line.displayText),
+                      line.rubyHints,
+                      dictionary,
+                    );
                 const useFurigana =
                   displaySettings.readingMode === 'furigana' && Boolean(tokens);
 
@@ -1685,9 +2052,9 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                   <p
                     key={line.id}
                     data-line-index={line.index}
-                    ref={(el) => {
-                      lineRefs.current[line.index] = el;
-                    }}
+                    data-lite={lite ? 'true' : undefined}
+                    style={liteSize ? { width: `${liteSize}px` } : undefined}
+                    ref={getVerticalLineRef(line.index)}
                     onClick={() => onStartContinuous(line.index)}
                     className={`cursor-pointer rounded-md px-1.5 py-1 transition ${
                       line.type === 'chapter'
@@ -1725,7 +2092,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto px-6 py-4">
+        <div ref={setHorizontalContainer} className="flex-1 overflow-y-auto px-6 py-4">
         <div
           className="mx-auto max-w-4xl space-y-2.5"
           style={
@@ -1738,9 +2105,21 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
           {document.lines.map((line) => {
             const isEditingReading = editingReadingId === line.id;
             const isEditingTranslation = editingTranslationId === line.id;
+            const isPlayingLine = playingIndex === line.index;
+            const isFindActiveLine = activeFindLineIndex === line.index;
+            // 画面から遠い行は簡易表示（再生中・検索中・編集中・合成中の行は常に本格表示）
+            const lite =
+              !nearLines.has(line.index) &&
+              !isPlayingLine &&
+              !isFindActiveLine &&
+              !isEditingReading &&
+              !isEditingTranslation &&
+              synthesizingIndex !== line.index;
             return (
               <ScriptLineCard
                 key={line.id}
+                lite={lite}
+                liteSize={lite ? lineSizesRef.current.get(line.index) : undefined}
                 line={line}
                 dictionary={dictionary}
                 preparedDictionary={preparedDictionary}
@@ -1751,6 +2130,9 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 fontPx={fontPx}
                 translationCssFont={translationCssFont}
                 isPlaying={playingIndex === line.index}
+                practiceMode={practiceMode}
+                practiceRemaining={playingIndex === line.index ? practiceRemaining : null}
+                onPlayLineRepeat={onPlayLineRepeat}
                 isSynthesizing={synthesizingIndex === line.index}
                 isFindActive={activeFindLineIndex === line.index}
                 isFindMatched={findOpen && matchedLineSet.has(line.index)}
@@ -1759,7 +2141,6 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 isEditingTranslation={isEditingTranslation}
                 translationDraft={isEditingTranslation ? translationDraft : ''}
                 registerLineRef={registerLineRef}
-                onPlaySingleLine={onPlaySingleLine}
                 onStartContinuous={onStartContinuous}
                 onUpdateLineCharacter={onUpdateLineCharacter}
                 onUpdateLineReading={onUpdateLineReading}
@@ -1777,11 +2158,17 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
         </div>
       </div>
       )}
+      {createPortal(renderFloatingControls(), window.document.body)}
     </main>
+    </SpeakWordContext.Provider>
   );
 };
 
 interface ScriptLineCardProps {
+  /** 画面から遠い行の簡易表示（本文だけ。ルビ・読み・翻訳・操作ボタンは描かない） */
+  lite: boolean;
+  /** 簡易表示のときの高さ（本格表示だったときに測った値。無ければ自然な高さ） */
+  liteSize?: number;
   line: ScriptLine;
   dictionary: DictionaryEntry[];
   preparedDictionary: DictionaryEntry[];
@@ -1792,6 +2179,11 @@ interface ScriptLineCardProps {
   fontPx: FontPxSizes;
   translationCssFont: string;
   isPlaying: boolean;
+  practiceMode: PracticeMode;
+  /** 再生中カードだけに渡るリピーティング残り回数（現在の回を含む） */
+  practiceRemaining: number | null;
+  /** 数字ボタン: その行だけを count 回、間をあけて繰り返し再生する */
+  onPlayLineRepeat: (index: number, count: number) => void;
   isSynthesizing: boolean;
   isFindActive: boolean;
   isFindMatched: boolean;
@@ -1800,7 +2192,6 @@ interface ScriptLineCardProps {
   isEditingTranslation: boolean;
   translationDraft: string;
   registerLineRef: (index: number, el: HTMLElement | null) => void;
-  onPlaySingleLine: (index: number) => void;
   onStartContinuous: (index: number) => void;
   onUpdateLineCharacter: (lineId: string, character: string) => void;
   onUpdateLineReading: (lineId: string, customReading: string | undefined) => void;
@@ -1816,6 +2207,8 @@ interface ScriptLineCardProps {
 
 const ScriptLineCard = React.memo<ScriptLineCardProps>(
   ({
+    lite,
+    liteSize,
     line,
     dictionary,
     preparedDictionary,
@@ -1826,6 +2219,9 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     fontPx,
     translationCssFont,
     isPlaying,
+    practiceMode,
+    practiceRemaining,
+    onPlayLineRepeat,
     isSynthesizing,
     isFindActive,
     isFindMatched,
@@ -1834,7 +2230,6 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     isEditingTranslation,
     translationDraft,
     registerLineRef,
-    onPlaySingleLine,
     onStartContinuous,
     onUpdateLineCharacter,
     onUpdateLineReading,
@@ -1848,6 +2243,53 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     onCancelTranslationEdit,
   }) => {
     const { locale, t } = useI18n();
+    const setCardRef = React.useCallback(
+      (el: HTMLDivElement | null) => registerLineRef(line.index, el),
+      [registerLineRef, line.index],
+    );
+    const cardClassName = `aozora-script-card group rounded-xl border p-3.5 transition ${
+      isPlaying
+        ? 'border-indigo-500 bg-indigo-950/40 shadow-md shadow-indigo-950/40'
+        : isFindActive
+          ? 'border-amber-400 bg-amber-950/30 ring-1 ring-amber-400/60'
+          : isFindMatched
+            ? 'border-amber-500/40 bg-amber-950/15'
+            : line.type === 'chapter'
+              ? 'border-slate-700/80 bg-slate-900/80'
+              : 'border-slate-800/80 bg-slate-900/40 hover:border-slate-700'
+    }`;
+
+    if (lite) {
+      // 外側の箱は本格表示と同じ要素のまま（切り替えても位置の監視が途切れないように）
+      return (
+        <div
+          ref={setCardRef}
+          data-line-index={line.index}
+          data-lite="true"
+          className={`${cardClassName} overflow-hidden`}
+          style={liteSize ? { height: `${liteSize}px` } : undefined}
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex min-w-8 flex-col items-center pt-0.5 font-sans">
+              <span className="font-mono text-xl font-bold leading-none tabular-nums text-slate-400">
+                {line.index + 1}
+              </span>
+            </div>
+            <p
+              style={{
+                fontSize: `${line.type === 'chapter' ? fontPx.chapter : fontPx.body}px`,
+              }}
+              className={`min-w-0 flex-1 pt-8 leading-relaxed ${
+                line.type === 'chapter' ? 'font-bold text-indigo-200' : 'text-slate-100'
+              }`}
+            >
+              {line.displayText}
+            </p>
+          </div>
+        </div>
+      );
+    }
+
     const baseReading = line.customReadingText ?? line.readingText;
     const effectiveReading = applyPreparedDictionaryKeepingRuby(
       baseReading,
@@ -1860,34 +2302,27 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     const translationText = line.translations?.[displaySettings.translationLang] ?? '';
 
     return (
-      <div
-        ref={(el) => registerLineRef(line.index, el)}
-        data-line-index={line.index}
-        className={`aozora-script-card group rounded-xl border p-3.5 transition ${
-          isPlaying
-            ? 'border-indigo-500 bg-indigo-950/40 shadow-md shadow-indigo-950/40'
-            : isFindActive
-              ? 'border-amber-400 bg-amber-950/30 ring-1 ring-amber-400/60'
-              : isFindMatched
-                ? 'border-amber-500/40 bg-amber-950/15'
-                : line.type === 'chapter'
-                  ? 'border-slate-700/80 bg-slate-900/80'
-                  : 'border-slate-800/80 bg-slate-900/40 hover:border-slate-700'
-        }`}
-      >
+      <div ref={setCardRef} data-line-index={line.index} className={cardClassName}>
         <div className="flex items-start gap-3">
-          {/* 再生ボタン列 */}
-          <div className="flex flex-col items-center gap-1 pt-0.5 font-sans">
+          {/* 行番号・再生ボタン列 */}
+          <div className="flex min-w-8 flex-col items-center gap-1.5 pt-0.5 font-sans">
+            <span
+              className={`font-mono text-xl font-bold leading-none tabular-nums ${
+                isPlaying ? 'text-indigo-300' : 'text-slate-400'
+              }`}
+            >
+              {line.index + 1}
+            </span>
             <button
               type="button"
-              onClick={() => onPlaySingleLine(line.index)}
+              onClick={() => onStartContinuous(line.index)}
               disabled={isSynthesizing}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 isPlaying
                   ? 'bg-indigo-500 text-white'
                   : 'bg-slate-800 text-slate-300 hover:bg-indigo-600 hover:text-white'
               }`}
-              title="この1行だけ試し聞き"
+              title={t('editor.playFromHere')}
             >
               {isSynthesizing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1897,7 +2332,40 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                 <Play className="h-3.5 w-3.5 fill-current" />
               )}
             </button>
-            <span className="font-mono text-[10px] text-slate-500">{line.index + 1}</span>
+            {/* リピートアフター残り回数。再生中は残り、それ以外は設定回数（オフは0）。
+                押すと、その行だけを数字の回数分（0のときは1回）間をあけて
+                繰り返し再生し、再生中は数字が減っていく */}
+            {(() => {
+              const settingRepeats =
+                practiceMode === 'gap3' ? 3 : practiceMode === 'gap2' ? 2 : practiceMode === 'gap1' ? 1 : 0;
+              const shown = isPlaying && practiceRemaining !== null ? practiceRemaining : settingRepeats;
+              const playCount = shown > 0 ? shown : 1;
+              return (
+                <button
+                  type="button"
+                  onClick={() => onPlayLineRepeat(line.index, playCount)}
+                  aria-label={
+                    locale === 'ja'
+                      ? `リピートアフター残り${shown}回。クリックでこの行を${playCount}回再生`
+                      : `Repeat after: ${shown} left. Click to play this line ${playCount} time${playCount === 1 ? '' : 's'}`
+                  }
+                  title={
+                    locale === 'ja'
+                      ? `クリックでこの行を${playCount}回再生（間をあけて繰り返し）`
+                      : `Click to play this line ${playCount} time${playCount === 1 ? '' : 's'} with a gap to repeat aloud`
+                  }
+                  className={`flex h-6 w-8 items-center justify-center rounded-md border font-mono text-sm font-bold leading-none tabular-nums transition ${
+                    isPlaying && practiceRemaining !== null
+                      ? 'border-emerald-500/60 bg-emerald-600/25 text-emerald-200'
+                      : settingRepeats > 0
+                        ? 'border-emerald-500/40 bg-slate-800 text-emerald-300 hover:bg-emerald-600/25'
+                        : 'border-slate-700/60 bg-slate-800/60 text-slate-500 hover:text-slate-300'
+                  }`}
+                >
+                  {shown}
+                </button>
+              );
+            })()}
           </div>
 
           {/* 本文・読み・翻訳（3段カード） */}
@@ -2137,6 +2605,8 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     );
   },
   (prev, next) =>
+    prev.lite === next.lite &&
+    prev.liteSize === next.liteSize &&
     prev.line === next.line &&
     prev.dictionary === next.dictionary &&
     prev.preparedDictionary === next.preparedDictionary &&
@@ -2266,10 +2736,18 @@ const RubyTokens = React.memo<{
               gloss = info.jlpt != null ? `N${info.jlpt} · ${meaning}` : meaning;
             }
           }
+          // 抑揚グラフは読みの情報なので、意味表示（hoverGloss）とは独立に出す。
+          // 辞書にアクセントが無い語では出さない
+          const pitch = lookupLearnerPitchForToken(tok) ?? undefined;
           return (
-            <span key={key} className="aozora-hover-word" data-reading={tip} data-gloss={gloss}>
-              {tok.surface}
-            </span>
+            <HoverWord
+              key={key}
+              surface={tok.surface}
+              reading={tok.hiragana}
+              tip={tip}
+              gloss={gloss}
+              pitch={pitch}
+            />
           );
         }
         return <React.Fragment key={key}>{tok.surface}</React.Fragment>;
@@ -2277,6 +2755,163 @@ const RubyTokens = React.memo<{
     </>
   );
 });
+
+/**
+ * 読みのある語。マウスを乗せると読み（と抑揚グラフ・意味）の吹き出しを出し、
+ * 🔊ボタンでその単語だけを読み上げる。吹き出しの大きさと文字は
+ * 本文のフォントサイズにemで追従する（index.cssの.aozora-hover-tip）
+ */
+const HoverWord: React.FC<{
+  surface: string;
+  reading: string;
+  tip: string;
+  gloss?: string;
+  pitch?: LearnerPitch;
+}> = ({ surface, reading, tip, gloss, pitch }) => {
+  const { locale } = useI18n();
+  const speakWord = React.useContext(SpeakWordContext);
+  const [speaking, setSpeaking] = useState(false);
+  const wordRef = useRef<HTMLSpanElement>(null);
+  const tipRef = useRef<HTMLSpanElement>(null);
+  const closeTimerRef = useRef<number | undefined>(undefined);
+  // 吹き出しはbody直下にポータルで出し、fixed配置で最前面に置く。
+  // カード内absoluteだとスクロール領域の上端でクリップされて
+  // ツールバーの下に隠れるため（index.cssの.aozora-hover-tip参照）
+  const [tipPos, setTipPos] = useState<{
+    left: number;
+    top: number;
+    below: boolean;
+    fontPx: number;
+  } | null>(null);
+
+  const cancelClose = () => {
+    if (closeTimerRef.current !== undefined) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = undefined;
+    }
+  };
+  const scheduleClose = () => {
+    cancelClose();
+    // 語⇄吹き出しの移動で一瞬どちらからも外れるので、少し待って閉じる
+    closeTimerRef.current = window.setTimeout(() => setTipPos(null), 150);
+  };
+
+  const openTip = () => {
+    cancelClose();
+    const el = wordRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    // 本文フォントサイズに追従させる（ポータル先では継承が切れるためpxで渡す）
+    const bodyPx = parseFloat(window.getComputedStyle(el).fontSize) || 16;
+    const fontPx = Math.min(30, Math.max(18, bodyPx * 1.25));
+    // 上に出す余地がなければ語の下側に出す（吹き出しは最大で約6em高）
+    const below = rect.top < fontPx * 6.5;
+    setTipPos({
+      left: rect.left + rect.width / 2,
+      top: below ? rect.bottom : rect.top,
+      below,
+      fontPx,
+    });
+  };
+
+  // 左右端ではみ出したら画面内に収まるよう寄せる
+  useEffect(() => {
+    if (!tipPos || !tipRef.current) return;
+    const rect = tipRef.current.getBoundingClientRect();
+    const margin = 8;
+    let dx = 0;
+    if (rect.left < margin) dx = margin - rect.left;
+    else if (rect.right > window.innerWidth - margin) {
+      dx = window.innerWidth - margin - rect.right;
+    }
+    if (dx !== 0) {
+      setTipPos((prev) => (prev ? { ...prev, left: prev.left + dx } : prev));
+    }
+  }, [tipPos]);
+
+  // スクロール・リサイズで語から離れたら閉じる（fixedなので追従しない）
+  useEffect(() => {
+    if (!tipPos) return;
+    const close = () => setTipPos(null);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [tipPos]);
+
+  useEffect(() => cancelClose, []);
+
+  const handleSpeak = async (e: React.MouseEvent) => {
+    // 行クリック（連続再生の開始）に伝播させない
+    e.stopPropagation();
+    if (!speakWord || speaking) return;
+    setSpeaking(true);
+    try {
+      // 単語だけでは高低の型が聞き取りにくいので、最小の文にして読む
+      await speakWord(`${reading}です。`);
+    } finally {
+      setSpeaking(false);
+    }
+  };
+
+  return (
+    <span
+      ref={wordRef}
+      className="aozora-hover-word"
+      onMouseEnter={openTip}
+      onMouseLeave={scheduleClose}
+    >
+      {surface}
+      {tipPos &&
+        createPortal(
+          <span
+            ref={tipRef}
+            className={`aozora-hover-tip${tipPos.below ? ' aozora-hover-tip-below' : ''}`}
+            role="tooltip"
+            style={{ left: tipPos.left, top: tipPos.top, fontSize: tipPos.fontPx }}
+            onMouseEnter={cancelClose}
+            onMouseLeave={scheduleClose}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="aozora-hover-tip-main">
+              <span className="aozora-hover-tip-reading">{tip}</span>
+              {speakWord && (
+                <button
+                  type="button"
+                  className="aozora-hover-tip-speak"
+                  onClick={(e) => void handleSpeak(e)}
+                  disabled={speaking}
+                  title={locale === 'ja' ? 'この単語を読み上げる' : 'Pronounce this word'}
+                  aria-label={locale === 'ja' ? 'この単語を読み上げる' : 'Pronounce this word'}
+                >
+                  🔊
+                </button>
+              )}
+            </span>
+            {pitch && (
+              <span className="aozora-hover-tip-pitch">
+                <PitchAccentView
+                  reading={pitch.reading}
+                  pitch={pitch.pitch}
+                  style={{ fontSize: '0.62em' }}
+                />
+                <span className="aozora-hover-tip-pitch-label">
+                  {pitch.surface !== surface ? `${pitch.surface} · ` : ''}
+                  {locale === 'ja'
+                    ? `アクセント ${pitch.pitch}（${pitchPatternLabel(pitch.reading, pitch.pitch, locale)}）`
+                    : `Pitch ${pitch.pitch} (${pitchPatternLabel(pitch.reading, pitch.pitch, locale)})`}
+                </span>
+              </span>
+            )}
+            {gloss && <span className="aozora-hover-tip-gloss">{gloss}</span>}
+          </span>,
+          document.body,
+        )}
+    </span>
+  );
+};
 
 const TogglePill: React.FC<{ label: string; active: boolean; onClick: () => void }> = ({
   label,

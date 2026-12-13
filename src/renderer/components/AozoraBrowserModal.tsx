@@ -26,6 +26,7 @@ import type {
 } from '@shared/types';
 import { computeVocabLevel } from '@shared/vocabLevel';
 import { useI18n } from '../i18n';
+import { oneOf, usePersistedState } from '../persistedState';
 
 interface AozoraBrowserModalProps {
   open: boolean;
@@ -74,16 +75,16 @@ export const AozoraBrowserModal: React.FC<AozoraBrowserModalProps> = ({
 }) => {
   const { locale, t } = useI18n();
   const showRomaji = locale !== 'ja';
-  const [mode, setMode] = useState<'authors' | 'works'>('authors');
-  const [selectedInitial, setSelectedInitial] = useState<string>('た'); // 太宰治など定番が見やすい初期値
-  const [keyword, setKeyword] = useState('');
+  const [mode, setMode] = usePersistedState<'authors' | 'works'>('aozora-voice:browser-mode', 'authors', oneOf('authors', 'works'));
+  const [selectedInitial, setSelectedInitial] = usePersistedState('aozora-voice:browser-initial', 'た'); // 太宰治など定番が見やすい初期値
+  const [keyword, setKeyword] = usePersistedState('aozora-voice:browser-keyword', '');
   // 実際に検索に使う語（入力のたびではなく「検索」ボタン／Enter で確定したときだけ変わる）
   const [submittedKeyword, setSubmittedKeyword] = useState('');
   // 古い検索結果が後から届いて新しい結果を上書きしないための通し番号
   const listRequestSeqRef = useRef(0);
   const authorWorksRequestSeqRef = useRef(0);
-  const [onlyModernKana, setOnlyModernKana] = useState(true);
-  const [onlyPublicDomain, setOnlyPublicDomain] = useState(true);
+  const [onlyModernKana, setOnlyModernKana] = usePersistedState('aozora-voice:browser-only-modern-kana', true);
+  const [onlyPublicDomain, setOnlyPublicDomain] = usePersistedState('aozora-voice:browser-only-public-domain', true);
 
   const [catalogStatus, setCatalogStatus] = useState<AozoraCatalogStatus>({
     loaded: false,
@@ -105,7 +106,12 @@ export const AozoraBrowserModal: React.FC<AozoraBrowserModalProps> = ({
 
   // 語彙レベル判定（全冊バッチ・絞り込み・チップ表示）用
   const [workLevels, setWorkLevels] = useState<Record<string, WorkLevelInfo>>({});
-  const [levelFilter, setLevelFilter] = useState<number | null>(null);
+  const [levelFilter, setLevelFilter] = usePersistedState<number | null>(
+    'aozora-voice:browser-level-filter',
+    null,
+    (v): v is number | null =>
+      v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5),
+  );
   const [levelRunning, setLevelRunning] = useState(false);
   const [levelProgress, setLevelProgress] = useState<{
     done: number;
@@ -155,7 +161,11 @@ export const AozoraBrowserModal: React.FC<AozoraBrowserModalProps> = ({
 
   // 作家別モード用
   const [authors, setAuthors] = useState<AozoraAuthorSummary[]>([]);
-  const [selectedAuthor, setSelectedAuthor] = useState<string | null>(null);
+  const [selectedAuthor, setSelectedAuthor] = usePersistedState<string | null>(
+    'aozora-voice:browser-author',
+    null,
+    (v): v is string | null => v === null || typeof v === 'string',
+  );
   const [authorWorks, setAuthorWorks] = useState<AozoraCatalogItem[]>([]);
 
   // 作品別モード用
