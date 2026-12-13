@@ -1426,7 +1426,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             </button>
           </div>
 
-          {/* リピーティング練習（読み上げのあとに、まねして声に出す間をあける） */}
+          {/* リピーティング練習の回数（各行の数字ボタンで使う。オール再生には効かない） */}
           <div
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 ${
               practiceMode !== 'off'
@@ -1434,8 +1434,8 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 : 'border-slate-700 bg-slate-900'
             }`}
             title={tl(
-              '連続再生で1行読むごとに、同じ長さの「声に出してまねする間」をあけます',
-              'After each line, pause for as long as the line so you can repeat it aloud',
+              '各行の数字ボタンの回数です。数字ボタンを押すと、その行を回数分くり返し読み、読むたびに同じ長さの「声に出してまねする間」をあけます（オール再生は1行1回ずつ読みます）',
+              "Sets the count on each line's number button. Pressing it reads that line that many times, pausing after each for as long as the line so you can repeat it aloud (Play all reads each line once)",
             )}
           >
             <Mic
@@ -2429,13 +2429,6 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                   {t('editor.readingEdited')}
                 </span>
               )}
-              <button
-                type="button"
-                onClick={() => onStartContinuous(line.index)}
-                className="ml-auto text-[11px] text-slate-500 opacity-0 transition hover:text-indigo-300 group-hover:opacity-100"
-              >
-                {t('editor.playFromHere')}
-              </button>
             </div>
 
             {/* 1段目：本文（字幕・表示用） */}
@@ -2635,6 +2628,10 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     prev.fontPx === next.fontPx &&
     prev.translationCssFont === next.translationCssFont &&
     prev.isPlaying === next.isPlaying &&
+    // 数字ボタンの残り回数（カウントダウン）と回数設定の変更も描き直す
+    prev.practiceMode === next.practiceMode &&
+    prev.practiceRemaining === next.practiceRemaining &&
+    prev.onPlayLineRepeat === next.onPlayLineRepeat &&
     prev.isSynthesizing === next.isSynthesizing &&
     prev.isFindActive === next.isFindActive &&
     prev.isFindMatched === next.isFindMatched &&

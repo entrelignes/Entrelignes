@@ -1453,18 +1453,10 @@ export default function App() {
         setPlayingIndex(index);
         currentPassRef.current = pass;
         currentRepeatCountRef.current = repeatCount;
-        // カードの数字ボタン用に、リピーティングの残り回数（現在の回を含む）を出す。
-        // 数字ボタンでの単発N回再生ではその回数を数え、1行リピート中や
-        // 通常の単発再生ではリピーティングは働かないので出さない
-        const practiceRepeatsNow =
-          repeatCount > 0
-            ? repeatCount
-            : continuous && !repeatSingleLineRef.current
-              ? practiceRepeats(practiceModeRef.current)
-              : 0;
-        setPracticeRemaining(
-          practiceRepeatsNow > 0 ? Math.max(0, practiceRepeatsNow - pass + 1) : null,
-        );
+        // カードの数字ボタン用に、残り回数（現在の回を含む）を出す。
+        // 数えるのは数字ボタンでの単発N回再生のときだけ。オール再生は
+        // 1行1回ずつ読み進めるので、残り回数は出さない
+        setPracticeRemaining(repeatCount > 0 ? Math.max(0, repeatCount - pass + 1) : null);
         // 数字ボタンでの単発N回再生は練習用の寄り道なので、しおりは動かさない
         if (repeatCount === 0) {
           setBookmarkIndex(index);
@@ -1571,42 +1563,7 @@ export default function App() {
                 ? settings.pauseParagraphMs
                 : settings.pauseSentenceMs;
 
-          // リピーティング練習: 読み上げと同じ長さの間をあけ、指定回数だけ同じ行を読む
-          const practice = practiceModeRef.current;
-          if (practice !== 'off') {
-            const repeats = practiceRepeats(practice);
-            // 「間」のあいだも残り回数を表示する（読み終わった分を引く。
-            // 最後の回を読み終えたら 0 になり、次の行で設定回数に戻る）
-            setPracticeRemaining(Math.max(0, repeats - pass));
-            const spokenMs = Number.isFinite(audio.duration) ? audio.duration * 1000 : 0;
-            // 声に出す時間は「読み上げの長さ＋少しの余裕」。短すぎる行でも最低1秒はあける
-            const practiceGapMs = Math.max(1000, Math.round(spokenMs * 1.1) + 300);
-            if (pass < repeats) {
-              pendingNextIndexRef.current = index;
-              pendingContinuousRef.current = true;
-              pendingPassRef.current = pass + 1;
-              pendingRepeatCountRef.current = 0;
-              pauseTimerRef.current = window.setTimeout(() => {
-                pauseTimerRef.current = null;
-                pendingNextIndexRef.current = null;
-                if (sessionId !== playSessionRef.current) return;
-                void playLineCore(index, true, sessionId, pass + 1);
-              }, practiceGapMs);
-              return;
-            }
-            pendingNextIndexRef.current = index + 1;
-            pendingContinuousRef.current = true;
-            pendingPassRef.current = 1;
-            pendingRepeatCountRef.current = 0;
-            pauseTimerRef.current = window.setTimeout(() => {
-              pauseTimerRef.current = null;
-              pendingNextIndexRef.current = null;
-              if (sessionId !== playSessionRef.current) return;
-              void playLineCore(index + 1, true, sessionId);
-            }, Math.max(pauseMs, practiceGapMs));
-            return;
-          }
-
+          // オール再生は1行1回ずつ読み進める（同じ行を何回も読むのは数字ボタンの役目）
           pendingNextIndexRef.current = index + 1;
           pendingContinuousRef.current = true;
           pendingPassRef.current = 1;
