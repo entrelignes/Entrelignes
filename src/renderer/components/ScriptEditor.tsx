@@ -48,6 +48,7 @@ import {
 } from '@shared/fonts';
 import { getLocalizedCharacterName } from '@shared/ttsEngineLocales';
 import { computeVocabLevel } from '@shared/vocabLevel';
+import { isJapaneseBook } from '@shared/bookLanguage';
 import {
   lookupLearnerPitchForToken,
   lookupLearnerWordForToken,
@@ -226,6 +227,10 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onSpeakWord,
 }) => {
   const { locale, setLocale, t } = useI18n();
+  const japaneseBook = isJapaneseBook(document);
+  const effectiveReadingMode: ReadingDisplayMode = japaneseBook
+    ? displaySettings.readingMode
+    : 'plain';
   // 学習者向けの新しい文言は日本語と英語のみ。それ以外の言語では英語で表示する
   const tl = (ja: string, en: string) => (locale === 'ja' ? ja : en);
   const [editingReadingId, setEditingReadingId] = useState<string | null>(null);
@@ -580,14 +585,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   // 解析が済んだ行だけが対象なので、読み進めるにつれて精度が上がる）
   // 計算自体は全冊レベル判定バッチと共有の computeVocabLevel に委ねる
   const vocabLevel = React.useMemo(() => {
-    if (!document) return null;
+    if (!document || !japaneseBook) return null;
     const tokenLists: MorphemeToken[][] = [];
     for (const line of document.lines) {
       const tokens = lookupTokens(morphemeMap, line.displayText);
       if (tokens) tokenLists.push(tokens);
     }
     return computeVocabLevel(tokenLists);
-  }, [document?.lines, morphemeMap]);
+  }, [document?.lines, morphemeMap, japaneseBook]);
   const activeFindLineIndex =
     findOpen && matchedLineIndices.length > 0 ? matchedLineIndices[findCursor] : null;
 
@@ -625,6 +630,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   // 題名のローマ字ルビ用形態素解析（日本語UI以外のときのみ実行）
   useEffect(() => {
+    if (!japaneseBook) return;
     if (locale === 'ja') return;
     const title = document?.title?.trim();
     if (!title || lookupTokens(morphemeMapRef.current, document!.title)) {
@@ -642,13 +648,18 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [document?.id, document?.title, locale, morphemeRevision]);
+  }, [document?.id, document?.title, locale, morphemeRevision, japaneseBook]);
 
   // 形態素解析モードが選択されている場合、未解析の行をバックグラウンドで一括解析
   // （初回30行で先頭を即座に描画し、以降は60行ずつ解析＋毎チャンクUIへ描画・スクロール時間を譲る）
   useEffect(() => {
+    if (!japaneseBook) {
+      setAnalyzingMorphemes(false);
+      setMorphemeProgress(null);
+      return;
+    }
     const needMorphemes =
-      (displaySettings.readingMode !== 'plain' &&
+      (effectiveReadingMode !== 'plain' &&
         (displaySettings.showReadingText || displaySettings.writingMode === 'vertical')) ||
       // マウスを乗せて読みを出すには、本文の単語分割が必要
       (Boolean(displaySettings.showHoverReading) &&
@@ -742,7 +753,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     };
   }, [
     document,
-    displaySettings.readingMode,
+    japaneseBook,
+    effectiveReadingMode,
     displaySettings.showReadingText,
     displaySettings.writingMode,
     displaySettings.showHoverReading,
@@ -1742,81 +1754,92 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
 
           {/* 読み表示モード（通常 / 形態素ローマ字ルビ / 形態素ふりがなルビ / ローマ字文） */}
           <div className="flex items-center gap-1.5">
-            <select
-              value={displaySettings.readingMode}
-              onChange={(e) =>
-                onDisplaySettingsChange({
-                  ...displaySettings,
-                  readingMode: e.target.value as ReadingDisplayMode,
-                  showReadingText: true,
-                })
-              }
-              className="rounded-md border border-indigo-500/40 bg-slate-900 px-2 py-1 text-[11px] text-indigo-200 focus:border-indigo-400 focus:outline-none"
-            >
-              {READING_MODES.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {t(`editor.readingMode.${m.id}`)}
-                </option>
-              ))}
-            </select>
-            {(displaySettings.readingMode === 'romaji-ruby' ||
-              displaySettings.readingMode === 'furigana') && (
-              <div
-                className="inline-flex items-center overflow-hidden rounded-md border border-slate-700 bg-slate-900 text-[11px]"
-                title={locale === 'ja' ? '読みルビのサイズ調整' : 'Adjust ruby size'}
-              >
-                <span className="px-1.5 text-[10px] text-slate-400">
-                  {locale === 'ja' ? 'ルビ' : 'Ruby'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => adjustRubyScale(-0.05)}
-                  className="px-1.5 py-1 text-slate-300 transition hover:bg-slate-800 hover:text-white"
-                  title="-5%"
+            {japaneseBook && (
+              <>
+                <select
+                  value={displaySettings.readingMode}
+                  onChange={(e) =>
+                    onDisplaySettingsChange({
+                      ...displaySettings,
+                      readingMode: e.target.value as ReadingDisplayMode,
+                      showReadingText: true,
+                    })
+                  }
+                  className="rounded-md border border-indigo-500/40 bg-slate-900 px-2 py-1 text-[11px] text-indigo-200 focus:border-indigo-400 focus:outline-none"
                 >
-                  −
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDisplaySettingsChange({ ...displaySettings, rubyScale: 0.78 })}
-                  className="min-w-10 px-1 py-1 text-center font-mono text-[10px] text-indigo-200 hover:bg-slate-800"
-                  title={locale === 'ja' ? 'クリックで標準(78%)に戻す' : 'Reset to 78%'}
-                >
-                  {Math.round(rubyScale * 100)}%
-                </button>
-                <button
-                  type="button"
-                  onClick={() => adjustRubyScale(0.05)}
-                  className="px-1.5 py-1 text-slate-300 transition hover:bg-slate-800 hover:text-white"
-                  title="+5%"
-                >
-                  +
-                </button>
-              </div>
-            )}
-            {displaySettings.readingMode === 'furigana' && (
-              <select
-                value={furiganaLevel}
-                onChange={(e) =>
-                  onDisplaySettingsChange({
-                    ...displaySettings,
-                    furiganaLevel: e.target.value as FuriganaLevel,
-                  })
-                }
-                className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 focus:border-indigo-400 focus:outline-none"
-                title={tl(
-                  'ふりがなをつける漢字の範囲（難しい漢字だけにすると、漢字を読む練習になります）',
-                  'Which kanji get furigana (only difficult ones helps you practice reading)',
+                  {READING_MODES.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {t(`editor.readingMode.${m.id}`)}
+                    </option>
+                  ))}
+                </select>
+                {(effectiveReadingMode === 'romaji-ruby' ||
+                  effectiveReadingMode === 'furigana') && (
+                  <div
+                    className="inline-flex items-center overflow-hidden rounded-md border border-slate-700 bg-slate-900 text-[11px]"
+                    title={locale === 'ja' ? '読みルビのサイズ調整' : 'Adjust ruby size'}
+                  >
+                    <span className="px-1.5 text-[10px] text-slate-400">
+                      {locale === 'ja' ? 'ルビ' : 'Ruby'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => adjustRubyScale(-0.05)}
+                      className="px-1.5 py-1 text-slate-300 transition hover:bg-slate-800 hover:text-white"
+                      title="-5%"
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDisplaySettingsChange({ ...displaySettings, rubyScale: 0.78 })
+                      }
+                      className="min-w-10 px-1 py-1 text-center font-mono text-[10px] text-indigo-200 hover:bg-slate-800"
+                      title={locale === 'ja' ? 'クリックで標準(78%)に戻す' : 'Reset to 78%'}
+                    >
+                      {Math.round(rubyScale * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => adjustRubyScale(0.05)}
+                      className="px-1.5 py-1 text-slate-300 transition hover:bg-slate-800 hover:text-white"
+                      title="+5%"
+                    >
+                      +
+                    </button>
+                  </div>
                 )}
-              >
-                <option value="all">{tl('ふりがな：すべての漢字', 'Furigana: all kanji')}</option>
-                <option value="non-kyoiku">
-                  {tl('ふりがな：小学校で習わない漢字だけ', 'Furigana: beyond elementary school')}
-                </option>
-                <option value="non-joyo">
-                  {tl('ふりがな：常用漢字以外だけ', 'Furigana: non-Jōyō kanji only')}
-                </option>
-              </select>
+                {effectiveReadingMode === 'furigana' && (
+                  <select
+                    value={furiganaLevel}
+                    onChange={(e) =>
+                      onDisplaySettingsChange({
+                        ...displaySettings,
+                        furiganaLevel: e.target.value as FuriganaLevel,
+                      })
+                    }
+                    className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 focus:border-indigo-400 focus:outline-none"
+                    title={tl(
+                      'ふりがなをつける漢字の範囲（難しい漢字だけにすると、漢字を読む練習になります）',
+                      'Which kanji get furigana (only difficult ones helps you practice reading)',
+                    )}
+                  >
+                    <option value="all">
+                      {tl('ふりがな：すべての漢字', 'Furigana: all kanji')}
+                    </option>
+                    <option value="non-kyoiku">
+                      {tl(
+                        'ふりがな：小学校で習わない漢字だけ',
+                        'Furigana: beyond elementary school',
+                      )}
+                    </option>
+                    <option value="non-joyo">
+                      {tl('ふりがな：常用漢字以外だけ', 'Furigana: non-Jōyō kanji only')}
+                    </option>
+                  </select>
+                )}
+              </>
             )}
             {analyzingMorphemes && (
               <span title={t('editor.analyzing')} className="inline-flex">
@@ -2076,7 +2099,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                       dictionary,
                     );
                 const useFurigana =
-                  displaySettings.readingMode === 'furigana' && Boolean(tokens);
+                  effectiveReadingMode === 'furigana' && Boolean(tokens);
 
                 return (
                   <p
@@ -2161,6 +2184,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 characters={characters}
                 characterEntry={characterMap.get(line.character)}
                 displaySettings={displaySettings}
+                effectiveReadingMode={effectiveReadingMode}
                 fontPx={fontPx}
                 translationCssFont={translationCssFont}
                 isPlaying={playingIndex === line.index}
@@ -2210,6 +2234,7 @@ interface ScriptLineCardProps {
   characters: CastCharacter[];
   characterEntry?: CastCharacter;
   displaySettings: DisplaySettings;
+  effectiveReadingMode: ReadingDisplayMode;
   fontPx: FontPxSizes;
   translationCssFont: string;
   isPlaying: boolean;
@@ -2250,6 +2275,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     characters,
     characterEntry,
     displaySettings,
+    effectiveReadingMode,
     fontPx,
     translationCssFont,
     isPlaying,
@@ -2520,7 +2546,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
               ) : (
                 <div className="flex items-start justify-between gap-2 rounded-lg bg-slate-950/60 px-2.5 py-1.5">
                   <div className="min-w-0 flex-1">
-                    {displaySettings.readingMode === 'plain' ? (
+                    {effectiveReadingMode === 'plain' ? (
                       <p
                         className="leading-relaxed text-slate-400"
                         style={{ fontSize: `${fontPx.sub}px` }}
@@ -2540,7 +2566,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                             ? displaySettings.furiganaLevel
                             : 'all'
                         }
-                        mode={displaySettings.readingMode}
+                        mode={effectiveReadingMode}
                         tokens={effectiveTokens}
                         fallbackText={effectiveReading}
                         fontSizePx={fontPx.body}
