@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import type {
+  DictionaryEntry,
+  ScriptLine,
+  TtsVoiceOption,
+  TtsVoiceSettings,
+} from '@shared/types';
+import { buildSpeechRequest, resolveLineVoiceId, type SpeechRequestContext } from './speechRequest';
+
+const settings: TtsVoiceSettings = {
+  engine: 'edge-tts',
+  voiceId: 'ja-JP-NanamiNeural',
+  dialogueVoiceId: 'ja-JP-KeitaNeural',
+  characterVoiceMap: { 太郎: 'ja-JP-NanamiNeural', 花子: 'ja-JP-KeitaNeural' },
+  speedScale: 1.1,
+  pitchScale: 0.9,
+  intonationScale: 1.2,
+  volumeScale: 0.8,
+  styleWeight: 0.5,
+  pauseSentenceMs: 300,
+  pauseParagraphMs: 500,
+  pauseChapterMs: 1000,
+};
+
+const voices: TtsVoiceOption[] = [
+  {
+    id: 'en-US-AriaNeural',
+    speakerName: 'Aria',
+    styleName: 'default',
+    label: 'Aria',
+  },
+];
+
+function makeLine(overrides: Partial<ScriptLine> = {}): ScriptLine {
+  return {
+    id: 'line-1',
+    index: 0,
+    type: 'narration',
+    chapterIndex: 0,
+    character: '',
+    displayText: '吾輩は猫である',
+    readingText: '吾輩は猫である',
+    isParagraphEnd: true,
+    ...overrides,
+  };
+}
+
+function makeContext(overrides: Partial<SpeechRequestContext> = {}): SpeechRequestContext {
+  return {
+    settings,
+    baseUrl: 'http://edge.local',
+    useTranslation: false,
+    translationLang: 'en',
+    voices,
+    dictionary: [],
+    ...overrides,
+  };
+}
+
+describe('resolveLineVoiceId', () => {
+  it('applies override > character map > dialogue voice > settings voice', () => {
+    expect(
+      resolveLineVoiceId(
+        makeLine({
+          type: 'dialogue',
+          character: '太郎',
+          voiceIdOverride: 'override-voice',
+        }),
+        settings,
+      ),
+    ).toBe('override-voice');
+
+    expect(
+      resolveLineVoiceId(
+        makeLine({ type: 'dialogue', character: '太郎' }),
+        settings,
+      ),
+    ).toBe('ja-JP-NanamiNeural');
+
+    expect(
+      resolveLineVoiceId(
+        makeLine({ type: 'narration', character: '花子' }),
+        settings,
+      ),
+    ).toBe('ja-JP-KeitaNeural');
+
+    expect(
+      resolveLineVoiceId(
+        makeLine({ type: 'dialogue', character: '知らない人' }),
+        settings,
+      ),
+    ).toBe('ja-JP-KeitaNeural');
+
+    expect(resolveLineVoiceId(makeLine(), settings)).toBe('ja-JP-NanamiNeural');
+  });
+});
+
+describe('buildSpeechRequest', () => {
+  it('builds the original line request from custom reading with dictionary applied', () => {
+    const dictionary: DictionaryEntry[] = [
+      { id: 'd1', surface: '吾輩', reading: 'わがはい' },
+      { id: 'd2', surface: '猫', reading: 'ねこ' },
+    ];
+    const line = makeLine({
+      displayText: '吾輩は猫である',
+      readingText: '吾輩は猫である',
+      customReadingText: '吾輩は猫である',
+    });
+    const req = buildSpeechRequest(line, makeContext({ dictionary }));
+    expect(req).toEqual({
+      engine: 'edge-tts',
+      baseUrl: 'http://edge.local',
+      text: 'わがはいはねこである',
+      voiceId: 'ja-JP-NanamiNeural',
+      speedScale: 1.1,
+      pitchScale: 0.9,
+      intonationScale: 1.2,
+      volumeScale: 0.8,
+      styleWeight: 0.5,
+    });
+  });
+
+  it('prefers customReadingText over readingText', () => {
+    const line = makeLine({
+      readingText: 'たろう',
+      customReadingText: 'じろう',
+      displayText: '次郎',
+    });
+    expect(buildSpeechRequest(line, makeContext())?.text).toBe('じろう');
+  });
+
+  it('uses the translation and resolves the voice for the translation language', () => {
+    const line = makeLine({
+      translations: { en: '  Hello world  ' },
+      readingText: 'こんにちは世界',
+    });
+    const req = buildSpeechRequest(
+      line,
+      makeContext({ useTranslation: true, translationLang: 'en' }),
+    );
+    expect(req?.text).toBe('Hello world');
+    expect(req?.voiceId).toBe('en-US-AriaNeural');
+  });
+
+  it('returns null for a line containing only symbols', () => {
+    const line = makeLine({
+      displayText: '＊ ＊ ＊',
+      readingText: '……',
+      customReadingText: undefined,
+    });
+    expect(buildSpeechRequest(line, makeContext())).toBeNull();
+    const translated = makeLine({
+      displayText: '…',
+      readingText: '…',
+      translations: { en: '---' },
+    });
+    expect(
+      buildSpeechRequest(translated, makeContext({ useTranslation: true, translationLang: 'en' })),
+    ).toBeNull();
+  });
+
+  it('keeps dialogue voice precedence in the built request', () => {
+    const line = makeLine({ type: 'dialogue', character: '知らない人' });
+    expect(buildSpeechRequest(line, makeContext())?.voiceId).toBe('ja-JP-KeitaNeural');
+  });
+});

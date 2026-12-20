@@ -31,6 +31,7 @@ import type {
   ScriptLine,
   SleepTimerMode,
   SuggestedReadingEntry,
+  SynthesizeRequest,
   TtsEngineStatus,
   TtsVoiceOption,
   TtsVoiceSettings,
@@ -39,7 +40,7 @@ import type {
 import { AozoraBrowserModal } from './components/AozoraBrowserModal';
 import { ExportModal } from './components/ExportModal';
 import { HelpModal } from './components/HelpModal';
-import { ScriptEditor } from './components/ScriptEditor';
+import { ScriptEditor, type PrepareAudioState } from './components/ScriptEditor';
 import { Sidebar } from './components/Sidebar';
 import { UnsavedConfirmModal } from './components/UnsavedConfirmModal';
 import { VocabModal } from './components/VocabModal';
@@ -47,6 +48,12 @@ import { useI18n, type MessageKey } from './i18n';
 import { oneOf, usePersistedState } from './persistedState';
 import { hasSpeakableText } from '@shared/speakable';
 import { extractSentenceContaining } from '@shared/sentence';
+import {
+  buildSpeechRequest,
+  resolveLineVoiceId,
+  speechRequestKey,
+  type SpeechRequestContext,
+} from './speechRequest';
 import {
   lookupLearnerReading,
   lookupLearnerWord,
@@ -542,6 +549,9 @@ export default function App() {
   const [savingLibrary, setSavingLibrary] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => Promise<void> | void) | null>(null);
 
+  const [prepareAudio, setPrepareAudio] = useState<PrepareAudioState | null>(null);
+  const prepareAudioCancelRef = useRef(false);
+  const prepareAudioRunningRef = useRef(false);
   const [playingIndex, setPlayingIndex] = useState<number | null>(null);
   const [synthesizingIndex, setSynthesizingIndex] = useState<number | null>(null);
   const [isContinuousPlaying, setIsContinuousPlaying] = useState(false);
@@ -1302,58 +1312,24 @@ export default function App() {
   }, []);
 
   const resolveVoiceId = useCallback((line: ScriptLine, settings: TtsVoiceSettings): string => {
-    if (line.voiceIdOverride) return line.voiceIdOverride;
-    const charVoice = line.character ? settings.characterVoiceMap?.[line.character] : undefined;
-    if (charVoice) return charVoice;
-    if (line.type === 'dialogue' && settings.dialogueVoiceId) {
-      return settings.dialogueVoiceId;
-    }
-    return settings.voiceId;
+    return resolveLineVoiceId(line, settings);
   }, []);
 
   const getOrSynthesizeAudioUrl = useCallback(
     async (line: ScriptLine): Promise<string | null> => {
       const settings = voiceSettingsRef.current;
-      const baseUrl = engineUrlsRef.current[settings.engine];
-      const useTranslation = speechSourceRef.current === 'translation';
-      const translatedText = line.translations?.[translationLangRef.current]?.trim();
-      const rawVoiceId = resolveVoiceId(line, settings);
-      const voiceId =
-        useTranslation && translatedText
-          ? resolveVoiceForLanguage(
-              settings.engine,
-              rawVoiceId,
-              translationLangRef.current,
-              voicesRef.current,
-            )
-          : rawVoiceId;
-
-      const baseReading =
-        useTranslation && translatedText
-          ? translatedText
-          : (line.customReadingText ?? line.readingText);
-      const textToSpeak = useTranslation
-        ? baseReading
-        : applyPreparedDictionaryKeepingRuby(
-            baseReading,
-            prepareDictionary(dictionaryRef.current),
-            line.rubyHints,
-            line.displayText,
-          );
+      const request = buildSpeechRequest(line, {
+        settings,
+        baseUrl: engineUrlsRef.current[settings.engine],
+        useTranslation: speechSourceRef.current === 'translation',
+        translationLang: translationLangRef.current,
+        voices: voicesRef.current,
+        dictionary: dictionaryRef.current,
+      });
       // 記号だけの行（「＊ ＊ ＊」「……」など）は合成せず、無音の行として扱う
-      if (!hasSpeakableText(textToSpeak)) return null;
+      if (!request) return null;
 
-      const cacheKey = [
-        settings.engine,
-        baseUrl,
-        voiceId,
-        settings.speedScale,
-        settings.pitchScale,
-        settings.intonationScale,
-        settings.volumeScale,
-        settings.styleWeight,
-        textToSpeak,
-      ].join('|');
+      const cacheKey = speechRequestKey(request);
 
       const cached = audioCacheRef.current.get(cacheKey);
       if (cached) {
@@ -1367,17 +1343,7 @@ export default function App() {
       if (inFlight) return inFlight;
 
       const promise = (async () => {
-        const res = await window.aozoraApi.synthesizeSpeech({
-          engine: settings.engine,
-          baseUrl,
-          text: textToSpeak,
-          voiceId,
-          speedScale: settings.speedScale,
-          pitchScale: settings.pitchScale,
-          intonationScale: settings.intonationScale,
-          volumeScale: settings.volumeScale,
-          styleWeight: settings.styleWeight,
-        });
+        const res = await window.aozoraApi.synthesizeSpeech(request);
 
         const blobUrl = base64ToBlobUrl(res.audioBase64, res.mimeType);
         if (audioCacheRef.current.size >= MAX_AUDIO_CACHE_SIZE) {
@@ -1401,6 +1367,76 @@ export default function App() {
     },
     [resolveVoiceId],
   );
+
+  const handlePrepareAudio = useCallback(async () => {
+    if (prepareAudioRunningRef.current) return;
+    prepareAudioRunningRef.current = true;
+    prepareAudioCancelRef.current = false;
+
+    const settings = voiceSettingsRef.current;
+    const baseUrl = engineUrlsRef.current[settings.engine];
+    const ctx: SpeechRequestContext = {
+      settings,
+      baseUrl,
+      useTranslation: speechSourceRef.current === 'translation',
+      translationLang: translationLangRef.current,
+      voices: voicesRef.current,
+      dictionary: dictionaryRef.current,
+    };
+    const seen = new Set<string>();
+    const requests: SynthesizeRequest[] = [];
+    for (const line of documentRef.current?.lines ?? []) {
+      const req = buildSpeechRequest(line, ctx);
+      if (!req) continue;
+      const key = speechRequestKey(req);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      requests.push(req);
+    }
+
+    const total = requests.length;
+    let done = 0;
+    let cached = 0;
+    let errors = 0;
+    setPrepareAudio({ running: true, done, total, cached, errors });
+    const publish = (running: boolean) => {
+      setPrepareAudio({ running, done, total, cached, errors });
+    };
+
+    const concurrency = settings.engine === 'edge-tts' || settings.engine === 'openai-tts' ? 4 : 1;
+    let nextIndex = 0;
+    const worker = async () => {
+      for (;;) {
+        if (prepareAudioCancelRef.current) return;
+        const index = nextIndex++;
+        if (index >= requests.length) return;
+        const req = requests[index];
+        try {
+          if (await window.aozoraApi.hasCachedSpeech(req)) {
+            cached += 1;
+          } else {
+            await window.aozoraApi.synthesizeSpeech(req);
+          }
+        } catch {
+          errors += 1;
+        }
+        done += 1;
+        publish(true);
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, total)) }, worker));
+    } finally {
+      prepareAudioRunningRef.current = false;
+      publish(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleCancelPrepareAudio = useCallback(() => {
+    prepareAudioCancelRef.current = true;
+  }, []);
 
   const playLineCore = useCallback(
     async (
@@ -2720,6 +2756,9 @@ export default function App() {
           onUpdateLineTranslation={handleUpdateLineTranslation}
           onUpdateLineCharacter={handleUpdateLineCharacter}
           onOpenExportModal={() => setExportModalOpen(true)}
+          prepareAudio={prepareAudio}
+          onPrepareAudio={handlePrepareAudio}
+          onCancelPrepareAudio={handleCancelPrepareAudio}
           hasUnsavedChanges={hasUnsavedChanges}
           savingLibrary={savingLibrary}
           loadingDoc={loadingDoc}

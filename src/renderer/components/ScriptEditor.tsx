@@ -9,6 +9,7 @@ import {
   Eye,
   Globe,
   GripVertical,
+  Headphones,
   HelpCircle,
   Languages,
   ListMusic,
@@ -80,6 +81,14 @@ import type {
 import { UI_LOCALES, useI18n, type UiLocale } from '../i18n';
 import { usePersistedState } from '../persistedState';
 
+export interface PrepareAudioState {
+  running: boolean;
+  done: number;
+  total: number;
+  cached: number;
+  errors: number;
+}
+
 interface ScriptEditorProps {
   document: AozoraDocument | null;
   dictionary: DictionaryEntry[];
@@ -117,6 +126,9 @@ interface ScriptEditorProps {
   onUpdateLineTranslation: (lineId: string, lang: string, text: string) => void;
   onUpdateLineCharacter: (lineId: string, character: string) => void;
   onOpenExportModal: () => void;
+  prepareAudio: PrepareAudioState | null;
+  onPrepareAudio: () => void;
+  onCancelPrepareAudio: () => void;
   hasUnsavedChanges: boolean;
   savingLibrary: boolean;
   loadingDoc?: boolean;
@@ -215,6 +227,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onUpdateLineTranslation,
   onUpdateLineCharacter,
   onOpenExportModal,
+  prepareAudio,
+  onPrepareAudio,
+  onCancelPrepareAudio,
   hasUnsavedChanges,
   savingLibrary,
   loadingDoc = false,
@@ -1554,6 +1569,55 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
               : hasUnsavedChanges
                 ? t('editor.saveLibrary')
                 : t('editor.savedLibrary')}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (prepareAudio?.running) {
+                onCancelPrepareAudio();
+              } else {
+                void onPrepareAudio();
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              prepareAudio?.running
+                ? 'bg-indigo-600/30 text-indigo-100 ring-1 ring-indigo-500/50 hover:bg-indigo-600/40'
+                : 'border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+            }`}
+            title={
+              prepareAudio?.running
+                ? tl('クリックで中止', 'Click to cancel')
+                : tl(
+                    '本全体の音声を先に作成して保存します（再生が途切れず、オフラインでも再生できます）',
+                    'Generate and store the audio for the whole book in advance (no lag, works offline)',
+                  )
+            }
+          >
+            {prepareAudio?.running ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>
+                  {prepareAudio.done}/{prepareAudio.total}
+                </span>
+              </>
+            ) : prepareAudio ? (
+              <>
+                <Headphones className="h-3.5 w-3.5" />
+                <span>{tl('音声準備済み', 'Audio ready')}</span>
+                <span className="text-[10px] font-normal opacity-80">
+                  {prepareAudio.done}/{prepareAudio.total}
+                </span>
+                {prepareAudio.errors > 0 && (
+                  <span className="text-[10px] text-amber-300">⚠ {prepareAudio.errors}</span>
+                )}
+              </>
+            ) : (
+              <>
+                <Headphones className="h-3.5 w-3.5" />
+                {tl('音声を準備', 'Prepare audio')}
+              </>
+            )}
           </button>
 
           <button
