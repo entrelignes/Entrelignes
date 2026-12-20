@@ -507,12 +507,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     if (!document || !findQuery.trim()) return [];
     const q = findQuery.trim().toLowerCase();
     const lang = displaySettings.translationLang;
+    const lang2 = displaySettings.translationLang2;
     const hits: number[] = [];
     for (const line of document.lines) {
       const hay = [
         line.displayText,
         line.customReadingText ?? line.readingText,
         line.translations?.[lang] ?? '',
+        lang2 ? (line.translations?.[lang2] ?? '') : '',
       ]
         .join(' ')
         .toLowerCase();
@@ -521,7 +523,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       }
     }
     return hits;
-  }, [document, findQuery, displaySettings.translationLang]);
+  }, [document, findQuery, displaySettings.translationLang, displaySettings.translationLang2]);
 
   // Ctrl+F / Cmd+F で作品内検索を開く
   useEffect(() => {
@@ -1910,6 +1912,24 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                   </option>
                 ))}
               </select>
+              <select
+                value={displaySettings.translationLang2 ?? ''}
+                onChange={(e) =>
+                  onDisplaySettingsChange({
+                    ...displaySettings,
+                    translationLang2: e.target.value || undefined,
+                  })
+                }
+                title={tl('2つ目の翻訳言語', 'Second translation language')}
+                className="rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-sky-200 focus:border-sky-500 focus:outline-none"
+              >
+                <option value="">—</option>
+                {TRANSLATION_LANGS.filter((l) => l.code !== displaySettings.translationLang).map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
         </div>
@@ -2360,6 +2380,12 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     const effectiveTokens = applyRubyHintsAndDictionary(tokens, line.rubyHints, dictionary);
     const hasReadingDiff = effectiveReading !== line.displayText;
     const translationText = line.translations?.[displaySettings.translationLang] ?? '';
+    const lang2 =
+      displaySettings.translationLang2 &&
+      displaySettings.translationLang2 !== displaySettings.translationLang
+        ? displaySettings.translationLang2
+        : undefined;
+    const translationText2 = lang2 ? (line.translations?.[lang2] ?? '') : '';
 
     return (
       <div ref={setCardRef} data-line-index={line.index} className={cardClassName}>
@@ -2615,43 +2641,77 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                   </div>
                 </div>
               ) : (
-                <div className="flex items-start justify-between gap-2 rounded-lg border border-sky-500/15 bg-sky-950/20 px-2.5 py-1.5">
-                  <p
-                    style={{
-                      fontFamily: translationCssFont,
-                      fontSize: `${
-                        translationText
-                          ? line.type === 'chapter'
-                            ? fontPx.chapter
-                            : fontPx.body
-                          : fontPx.sub
-                      }px`,
-                    }}
-                    className={`leading-relaxed ${
-                      translationText && line.type === 'chapter' ? 'font-bold' : ''
-                    }`}
-                  >
-                    <span className="mr-1.5 font-sans text-[10px] font-semibold text-sky-400">
-                      {t('editor.translationPrefix', {
-                        lang: displaySettings.translationLang.toUpperCase(),
-                      })}
-                    </span>
-                    {translationText ? (
-                      <span className="text-sky-100">{translationText}</span>
-                    ) : (
-                      <span className="font-sans italic text-slate-500">
-                        {t('editor.untranslated')}
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-2 rounded-lg border border-sky-500/15 bg-sky-950/20 px-2.5 py-1.5">
+                    <p
+                      style={{
+                        fontFamily: translationCssFont,
+                        fontSize: `${
+                          translationText
+                            ? line.type === 'chapter'
+                              ? fontPx.chapter
+                              : fontPx.body
+                            : fontPx.sub
+                        }px`,
+                      }}
+                      className={`leading-relaxed ${
+                        translationText && line.type === 'chapter' ? 'font-bold' : ''
+                      }`}
+                    >
+                      <span className="mr-1.5 font-sans text-[10px] font-semibold text-sky-400">
+                        {t('editor.translationPrefix', {
+                          lang: displaySettings.translationLang.toUpperCase(),
+                        })}
                       </span>
-                    )}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onStartTranslationEdit(line)}
-                    className="shrink-0 rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-sky-200"
-                    title="この行の翻訳を編集"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                  </button>
+                      {translationText ? (
+                        <span className="text-sky-100">{translationText}</span>
+                      ) : (
+                        <span className="font-sans italic text-slate-500">
+                          {t('editor.untranslated')}
+                        </span>
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onStartTranslationEdit(line)}
+                      className="shrink-0 rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-sky-200"
+                      title="この行の翻訳を編集"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {lang2 && (
+                    <div className="flex items-start justify-between gap-2 rounded-lg border border-emerald-500/15 bg-emerald-950/20 px-2.5 py-1.5">
+                      <p
+                        style={{
+                          fontFamily: translationCssFont,
+                          fontSize: `${
+                            translationText2
+                              ? line.type === 'chapter'
+                                ? fontPx.chapter
+                                : fontPx.body
+                              : fontPx.sub
+                          }px`,
+                        }}
+                        className={`leading-relaxed ${
+                          translationText2 && line.type === 'chapter' ? 'font-bold' : ''
+                        }`}
+                      >
+                        <span className="mr-1.5 font-sans text-[10px] font-semibold text-emerald-400">
+                          {t('editor.translationPrefix', {
+                            lang: lang2.toUpperCase(),
+                          })}
+                        </span>
+                        {translationText2 ? (
+                          <span className="text-emerald-100">{translationText2}</span>
+                        ) : (
+                          <span className="font-sans italic text-slate-500">
+                            {t('editor.untranslated')}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  )}
                 </div>
               ))}
           </div>

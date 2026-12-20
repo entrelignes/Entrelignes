@@ -68,6 +68,8 @@ export interface DisplaySettings {
   showReadingText: boolean;
   showTranslation: boolean;
   translationLang: string;
+  /** Second translation language shown under the first ('' or absent = none) */
+  translationLang2?: string;
   showSamples?: boolean;
   theme?: ThemeId;
   sidebarCollapsed?: boolean;
