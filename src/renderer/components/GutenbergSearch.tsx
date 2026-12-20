@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Globe, Loader2, Search } from 'lucide-react';
-import type { GutenbergBook } from '@shared/types';
+import type { GutenbergBook, GutenbergSearchResult } from '@shared/types';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
 
@@ -25,6 +25,7 @@ export const GutenbergSearch: React.FC<GutenbergSearchProps> = ({
   const [query, setQuery] = useState('');
   const [books, setBooks] = useState<GutenbergBook[]>([]);
   const [next, setNext] = useState<string | null>(null);
+  const [source, setSource] = useState<GutenbergSearchResult['source'] | null>(null);
   const [page, setPage] = useState(1);
   const [hasSearched, setHasSearched] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -38,9 +39,11 @@ export const GutenbergSearch: React.FC<GutenbergSearchProps> = ({
         query,
         languages: language ? [language] : undefined,
         page: pageNumber,
+        next: append && next ? next : undefined,
       });
       setBooks((prev) => (append ? [...prev, ...res.books] : res.books));
       setNext(res.next);
+      setSource(res.source);
       setPage(pageNumber);
       setHasSearched(true);
     } catch (err) {
@@ -105,6 +108,14 @@ export const GutenbergSearch: React.FC<GutenbergSearchProps> = ({
 
       {error && <p className="text-[11px] text-rose-300">{error}</p>}
 
+      {source === 'catalog' && (
+        <p className="text-[10px] text-slate-500">
+          {locale === 'ja'
+            ? 'オフライン目録で検索（人気順ではありません）'
+            : 'Searched the offline catalogue (not sorted by popularity)'}
+        </p>
+      )}
+
       {hasSearched && (
         <div className="space-y-1.5">
           {books.length === 0 && !searching ? (
@@ -147,9 +158,11 @@ export const GutenbergSearch: React.FC<GutenbergSearchProps> = ({
                         {lang}
                       </span>
                     ))}
-                    <span className="ml-auto text-emerald-400">
-                      ↓ {book.downloadCount.toLocaleString()}
-                    </span>
+                    {source !== 'catalog' && (
+                      <span className="ml-auto text-emerald-400">
+                        ↓ {book.downloadCount.toLocaleString()}
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}

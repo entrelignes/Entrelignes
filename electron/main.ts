@@ -57,7 +57,7 @@ import {
   syncAozoraCatalog,
 } from './services/aozoraCatalogService';
 import { loadAozoraFromUrl, loadLocalAozoraFile, setBulkCacheDir } from './services/aozoraLoader';
-import { searchGutenberg } from './services/gutenbergService';
+import { searchGutenberg, setGutenbergCatalogDir } from './services/gutenbergService';
 import {
   cancelBulkDownload,
   clearBulkCache,
@@ -1462,6 +1462,7 @@ app.whenReady().then(() => {
   const userDataDir = app.getPath('userData');
   const resourcesDir = app.isPackaged ? process.resourcesPath : undefined;
   setQwenWorkDir(path.join(userDataDir, 'mlx-audio-server'));
+  setGutenbergCatalogDir(path.join(userDataDir, 'gutenberg-catalog'));
   initSudachiPaths(userDataDir, resourcesDir);
   initExtraMorphemeEngines(userDataDir, resourcesDir);
   const savedPrefs = loadUiPrefs();

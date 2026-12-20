@@ -346,12 +346,14 @@ export interface GutenbergSearchQuery {
   query: string;
   languages?: string[];
   page?: number;
+  next?: string;
 }
 
 export interface GutenbergSearchResult {
   count: number;
   next: string | null;
   books: GutenbergBook[];
+  source: 'gutendex' | 'catalog';
 }
 
 export interface AozoraSearchQuery {

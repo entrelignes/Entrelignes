@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  __setCatalogRowsForTest,
   gutenbergEpubUrl,
+  parseCatalogCsv,
   parseGutendexResponse,
+  searchCatalog,
   searchGutenberg,
 } from './gutenbergService';
 
@@ -74,6 +77,87 @@ describe('gutenbergEpubUrl', () => {
   });
 });
 
+const CATALOG_CSV = [
+  'Text#,Type,Issued,Title,Language,Authors,Subjects,LoCC,Bookshelves',
+  '11,Text,2004-02-01,"Les Misérables, Volume I\nPart One",fr; en,"Hugo, Victor, 1802-1885",Fiction,,',
+  '1342,Text,1998-07-01,Pride and Prejudice,en,"Austen, Jane, 1775-1817 [Translator]; Doe, John, 1900-",Fiction,,',
+  '20,Audio,2001-01-01,"Some, ""Quoted"" Title",en,"Smith, John, -1885",,,' ,
+].join('\r\n');
+
+describe('parseCatalogCsv', () => {
+  it('parses RFC-4180 quotes, newlines, languages and authors and drops non-Text rows', () => {
+    const rows = parseCatalogCsv(CATALOG_CSV);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toEqual({
+      id: 11,
+      title: 'Les Misérables, Volume I\nPart One',
+      authors: ['Victor Hugo'],
+      languages: ['fr', 'en'],
+    });
+    expect(rows[1]).toEqual({
+      id: 1342,
+      title: 'Pride and Prejudice',
+      authors: ['Jane Austen', 'John Doe'],
+      languages: ['en'],
+    });
+  });
+
+  it('parses an author with a trailing death-only date', () => {
+    const csv = [
+      'Text#,Type,Issued,Title,Language,Authors,Subjects,LoCC,Bookshelves',
+      '99,Text,2001-01-01,Solo,en,"Smith, John, -1885",,,',
+    ].join('\n');
+    expect(parseCatalogCsv(csv)[0].authors).toEqual(['John Smith']);
+  });
+});
+
+describe('searchCatalog', () => {
+  const rows = parseCatalogCsv(CATALOG_CSV);
+
+  it('matches accents-insensitively across title and authors', () => {
+    const result = searchCatalog(rows, { query: 'miserables', languages: ['fr'] });
+    expect(result.source).toBe('catalog');
+    expect(result.count).toBe(1);
+    expect(result.books[0]).toEqual({
+      id: 11,
+      title: 'Les Misérables, Volume I\nPart One',
+      authors: ['Victor Hugo'],
+      languages: ['fr', 'en'],
+      downloadCount: 0,
+      epubUrl: 'https://www.gutenberg.org/ebooks/11.epub3.images',
+    });
+    expect(result.next).toBeNull();
+  });
+
+  it('filters by language and returns empty queries in id order', () => {
+    expect(searchCatalog(rows, { query: 'austen', languages: ['fr'] }).books).toEqual([]);
+    const english = searchCatalog(rows, { query: '', languages: ['en'] });
+    expect(english.books.map((book) => book.id)).toEqual([11, 1342]);
+  });
+
+  it('ranks title-start matches first and produces catalog paging tokens', () => {
+    const many = Array.from({ length: 33 }, (_, index) => ({
+      id: index + 1,
+      title: index === 32 ? 'Zeta alpha' : 'Alpha book',
+      authors: ['Author'],
+      languages: ['en'],
+    }));
+    const first = searchCatalog(many, { query: 'alpha', page: 1 });
+    expect(first.count).toBe(33);
+    expect(first.books).toHaveLength(32);
+    expect(first.books[0].id).toBe(1);
+    expect(first.books[31].id).toBe(32);
+    expect(first.next).toBe('catalog:2');
+
+    const second = searchCatalog(many, { query: 'alpha', page: 2 });
+    expect(second.books.map((book) => book.id)).toEqual([33]);
+    expect(second.next).toBeNull();
+
+    const ranked = searchCatalog(rows, { query: 'pride' });
+    expect(ranked.books[0].title).toBe('Pride and Prejudice');
+  });
+});
+
 describe('searchGutenberg', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -94,5 +178,31 @@ describe('searchGutenberg', () => {
     const calledUrl = String(fetchMock.mock.calls[0][0]);
     expect(calledUrl).toContain('languages=fr');
     expect(calledUrl).toContain('search=hugo');
+  });
+
+  it('falls back to the offline catalog when Gutendex rejects', async () => {
+    __setCatalogRowsForTest([
+      {
+        id: 11,
+        title: 'Les Misérables',
+        authors: ['Victor Hugo'],
+        languages: ['fr', 'en'],
+      },
+    ]);
+    const fetchMock = vi.fn().mockRejectedValue(new Error('network down'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await searchGutenberg({ query: 'miserables', languages: ['fr'], page: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.source).toBe('catalog');
+    expect(result.books).toHaveLength(1);
+    expect(result.books[0]).toEqual({
+      id: 11,
+      title: 'Les Misérables',
+      authors: ['Victor Hugo'],
+      languages: ['fr', 'en'],
+      downloadCount: 0,
+      epubUrl: 'https://www.gutenberg.org/ebooks/11.epub3.images',
+    });
   });
 });
