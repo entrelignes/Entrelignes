@@ -51,6 +51,7 @@ function makeContext(overrides: Partial<SpeechRequestContext> = {}): SpeechReque
     baseUrl: 'http://edge.local',
     useTranslation: false,
     translationLang: 'en',
+    bookLanguage: 'ja',
     voices,
     dictionary: [],
     ...overrides,
@@ -110,6 +111,7 @@ describe('buildSpeechRequest', () => {
     expect(req).toEqual({
       engine: 'edge-tts',
       baseUrl: 'http://edge.local',
+      language: 'ja',
       text: 'わがはいはねこである',
       voiceId: 'ja-JP-NanamiNeural',
       speedScale: 1.1,
@@ -140,6 +142,25 @@ describe('buildSpeechRequest', () => {
     );
     expect(req?.text).toBe('Hello world');
     expect(req?.voiceId).toBe('en-US-AriaNeural');
+    expect(req?.language).toBe('en');
+  });
+
+  it('uses the book language when speaking original text', () => {
+    const line = makeLine({ translations: { fr: 'Bonjour le monde' } });
+    const req = buildSpeechRequest(
+      line,
+      makeContext({ bookLanguage: 'fr', useTranslation: false, translationLang: 'fr' }),
+    );
+    expect(req?.language).toBe('fr');
+  });
+
+  it('uses the book language when a translation is missing for the target language', () => {
+    const line = makeLine({ translations: { en: 'Hello' } });
+    const req = buildSpeechRequest(
+      line,
+      makeContext({ bookLanguage: 'de', useTranslation: true, translationLang: 'fr' }),
+    );
+    expect(req?.language).toBe('de');
   });
 
   it('returns null for a line containing only symbols', () => {

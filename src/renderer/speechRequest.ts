@@ -24,6 +24,7 @@ export interface SpeechRequestContext {
   baseUrl: string | undefined;
   useTranslation: boolean;
   translationLang: string;
+  bookLanguage: string;
   voices: TtsVoiceOption[];
   dictionary: DictionaryEntry[];
 }
@@ -34,16 +35,14 @@ export function buildSpeechRequest(
 ): SynthesizeRequest | null {
   const { settings, baseUrl, useTranslation, translationLang, voices } = ctx;
   const translatedText = line.translations?.[translationLang]?.trim();
+  const effectiveTranslation = useTranslation && translatedText ? translatedText : undefined;
+  const speakingTranslation = Boolean(effectiveTranslation);
   const rawVoiceId = resolveLineVoiceId(line, settings);
-  const voiceId =
-    useTranslation && translatedText
-      ? resolveVoiceForLanguage(settings.engine, rawVoiceId, translationLang, voices)
-      : rawVoiceId;
+  const voiceId = speakingTranslation
+    ? resolveVoiceForLanguage(settings.engine, rawVoiceId, translationLang, voices)
+    : rawVoiceId;
 
-  const baseReading =
-    useTranslation && translatedText
-      ? translatedText
-      : (line.customReadingText ?? line.readingText);
+  const baseReading = effectiveTranslation ?? (line.customReadingText ?? line.readingText);
   const textToSpeak = useTranslation
     ? baseReading
     : applyPreparedDictionaryKeepingRuby(
@@ -57,6 +56,7 @@ export function buildSpeechRequest(
   return {
     engine: settings.engine,
     baseUrl,
+    language: speakingTranslation ? translationLang : ctx.bookLanguage,
     text: textToSpeak,
     voiceId,
     speedScale: settings.speedScale,

@@ -113,8 +113,10 @@ import {
   getTtsVoices,
   installAivisHubModelByInput,
   installAivisLocalModelFile,
+  setQwenWorkDir,
   synthesizeSpeech,
 } from './services/ttsService';
+import { stopQwenServer } from './services/qwenLocalService';
 import { speechCacheKey, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
 
@@ -1453,6 +1455,7 @@ app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return;
   const userDataDir = app.getPath('userData');
   const resourcesDir = app.isPackaged ? process.resourcesPath : undefined;
+  setQwenWorkDir(path.join(userDataDir, 'mlx-audio-server'));
   initSudachiPaths(userDataDir, resourcesDir);
   initExtraMorphemeEngines(userDataDir, resourcesDir);
   const savedPrefs = loadUiPrefs();
@@ -1505,6 +1508,10 @@ app.on('before-quit', () => {
   cancelExtraMorphemeInstall();
   shutdownSudachi();
   shutdownExtraMorphemeEngines();
+});
+
+app.on('will-quit', () => {
+  stopQwenServer();
 });
 
 app.on('window-all-closed', () => {

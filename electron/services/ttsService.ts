@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_ENGINE_URLS, type TtsEngineId } from '../../src/shared/ttsEngines';
 import type {
@@ -11,6 +12,17 @@ import type {
 
 import { checkEdgeTts, getEdgeTtsVoices, synthesizeEdgeTts } from './edgeTtsService';
 import { checkGoogleTts, getGoogleTtsVoices, synthesizeGoogleTts } from './googleTtsService';
+import {
+  ensureQwenServer,
+  QWEN_SPEAKERS,
+  synthesizeQwenLocal,
+} from './qwenLocalService';
+
+let qwenWorkDir = path.join(os.tmpdir(), 'mlx-audio-server');
+
+export function setQwenWorkDir(dir: string): void {
+  qwenWorkDir = dir;
+}
 
 const VOICEGER_FALLBACK_VOICES: TtsVoiceOption[] = [
   { id: 'gpt::ja', speakerName: 'Voiceger', styleName: '日本語 (ja)', label: '[日本語] Voiceger (ja)' },
@@ -369,6 +381,24 @@ export async function checkTtsEngine(
     }
   }
 
+  if (engine === 'qwen-local') {
+    const res = await ensureQwenServer(target, qwenWorkDir);
+    if (res.ok) {
+      return {
+        engine,
+        connected: true,
+        version: 'Qwen3-TTS 1.7B (local)',
+        baseUrl: target,
+      };
+    }
+    return {
+      engine,
+      connected: false,
+      baseUrl: target,
+      error: res.error ?? 'Qwen3-TTS (local) サーバーに接続できませんでした。',
+    };
+  }
+
   if (engine === 'edge-tts') {
     const res = await checkEdgeTts();
     return {
@@ -527,6 +557,10 @@ export async function getTtsVoices(
     return KOKORO_FALLBACK_VOICES.map(formatKokoroVoiceOption);
   }
 
+  if (engine === 'qwen-local') {
+    return QWEN_SPEAKERS;
+  }
+
   if (engine === 'edge-tts') {
     return getEdgeTtsVoices();
   }
@@ -628,6 +662,10 @@ export async function synthesizeSpeech(
       audioBase64: Buffer.from(arrayBuffer).toString('base64'),
       mimeType: 'audio/wav',
     };
+  }
+
+  if (req.engine === 'qwen-local') {
+    return synthesizeQwenLocal(req, target, qwenWorkDir);
   }
 
   if (req.engine === 'edge-tts') {

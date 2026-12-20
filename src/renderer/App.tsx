@@ -1336,6 +1336,7 @@ export default function App() {
         baseUrl: engineUrlsRef.current[settings.engine],
         useTranslation: speechSourceRef.current === 'translation',
         translationLang: translationLangRef.current,
+        bookLanguage: bookLanguage(documentRef.current),
         voices: voicesRef.current,
         dictionary: dictionaryRef.current,
       });
@@ -1393,6 +1394,7 @@ export default function App() {
       baseUrl,
       useTranslation: speechSourceRef.current === 'translation',
       translationLang: translationLangRef.current,
+      bookLanguage: bookLanguage(documentRef.current),
       voices: voicesRef.current,
       dictionary: dictionaryRef.current,
     };
@@ -2481,6 +2483,7 @@ export default function App() {
         baseUrl: engineUrlsRef.current[settings.engine],
         useTranslation: false,
         translationLang: translationLangRef.current,
+        bookLanguage: bookLanguage(project.document),
         voices: voicesRef.current,
         dictionary: dictionaryRef.current,
       };

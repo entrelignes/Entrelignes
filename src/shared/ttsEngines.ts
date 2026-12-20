@@ -7,6 +7,7 @@ export type TtsEngineId =
   | 'style-bert-vits2'
   | 'voiceger'
   | 'kokoro'
+  | 'qwen-local'
   | 'edge-tts'
   | 'google-tts'
   | 'openai-tts';
@@ -93,6 +94,16 @@ export const TTS_ENGINE_PRESETS: TtsEnginePreset[] = [
     description: '超軽量・高品質な海外版VOICEVOX（Kokoro-FastAPI / Colab対応・英日中仏西伊葡）',
     guideHint:
       'Kokoro-FastAPI（既定: 8880番ポート）または Colab の trycloudflare URL を設定して「再確認」を押してください。',
+    isMultilingual: true,
+  },
+  {
+    id: 'qwen-local',
+    name: 'Qwen3-TTS（ローカル・無料・多言語）',
+    shortName: 'Qwen3-TTS (local)',
+    defaultUrl: 'http://127.0.0.1:8880',
+    description: 'Mac上で動作する無料のローカル多言語音声合成。インターネット不要でオフラインでも使えます',
+    guideHint:
+      '`uv tool install \'mlx-audio[tts,server]\'` でインストールしてください。アプリがサーバーを自動起動します。',
     isMultilingual: true,
   },
   {

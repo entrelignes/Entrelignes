@@ -5,6 +5,7 @@ import type { CastCharacter, TtsVoiceOption } from './types';
 const NON_JA_ENGINE_NAMES: Partial<Record<TtsEngineId, string>> = {
   voiceger: 'Voiceger (Multilingual)',
   kokoro: 'Kokoro TTS (OSS)',
+  'qwen-local': 'Qwen3-TTS (local)',
   'edge-tts': 'Microsoft Edge TTS (Free)',
   'google-tts': 'Google TTS (Free)',
   'openai-tts': 'OpenAI TTS (Paid)',
@@ -48,6 +49,10 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
     kokoro: {
       description: 'Ultra-lightweight open-source multilingual TTS (Kokoro-FastAPI / Colab).',
       guideHint: 'Start Kokoro-FastAPI (default port: 8880) or enter your Colab URL, then click "Recheck".',
+    },
+    'qwen-local': {
+      description: 'Free local multilingual TTS running on Apple Silicon. Works offline without an internet connection.',
+      guideHint: 'Install with `uv tool install \'mlx-audio[tts,server]\'`. The app starts the server automatically.',
     },
     'edge-tts': {
       description: 'Free Microsoft Neural TTS. No API key required; supports Japanese, English, Chinese, Korean, and European languages.',
@@ -95,6 +100,10 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
       description: '超轻量高品质开源多语言 TTS（支持 Kokoro-FastAPI / Colab）。',
       guideHint: '请启动 Kokoro-FastAPI（默认端口：8880）或填写 Colab URL 后点击“重新检测”。',
     },
+    'qwen-local': {
+      description: 'Free local multilingual TTS running on Apple Silicon. Works offline without an internet connection.',
+      guideHint: 'Install with `uv tool install \'mlx-audio[tts,server]\'`. The app starts the server automatically.',
+    },
     'edge-tts': {
       description: '微软免费神经网络语音，无需 API 密钥，支持中英日韩及多种欧洲语言。',
       guideHint: '联网即可免费使用，请点击“重新检测”。',
@@ -140,6 +149,10 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
     kokoro: {
       description: '超輕量高品質開源多語言 TTS（支援 Kokoro-FastAPI / Colab）。',
       guideHint: '請啟動 Kokoro-FastAPI（預設連接埠：8880）或填入 Colab URL 後點擊「重新檢測」。',
+    },
+    'qwen-local': {
+      description: 'Free local multilingual TTS running on Apple Silicon. Works offline without an internet connection.',
+      guideHint: 'Install with `uv tool install \'mlx-audio[tts,server]\'`. The app starts the server automatically.',
     },
     'edge-tts': {
       description: '微軟免費神經網路語音，免 API 金鑰，支援中英日韓及多種歐洲語言。',
@@ -187,6 +200,10 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
       description: '초경량 고품질 오픈소스 다국어 TTS (Kokoro-FastAPI / Colab 지원).',
       guideHint: 'Kokoro-FastAPI(기본 포트: 8880) 또는 Colab URL을 입력한 뒤 "재확인"을 눌러주세요.',
     },
+    'qwen-local': {
+      description: 'Free local multilingual TTS running on Apple Silicon. Works offline without an internet connection.',
+      guideHint: 'Install with `uv tool install \'mlx-audio[tts,server]\'`. The app starts the server automatically.',
+    },
     'edge-tts': {
       description: 'API 키 없이 무료로 사용할 수 있는 Microsoft 뉴럴 다국어 음성입니다.',
       guideHint: '인터넷에 연결되어 있으면 바로 사용할 수 있습니다. "재확인"을 눌러주세요.',
@@ -232,6 +249,10 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
     kokoro: {
       description: 'TTS multilingue open-source ultra-léger (Kokoro-FastAPI / Colab).',
       guideHint: 'Lancez Kokoro-FastAPI (port 8880) ou saisissez l’URL Colab, puis cliquez sur « Vérifier ».',
+    },
+    'qwen-local': {
+      description: 'Free local multilingual TTS running on Apple Silicon. Works offline without an internet connection.',
+      guideHint: 'Install with `uv tool install \'mlx-audio[tts,server]\'`. The app starts the server automatically.',
     },
     'edge-tts': {
       description: 'Voix neuronales Microsoft gratuites sans clé API (japonais, français, anglais, etc.).',
@@ -279,6 +300,10 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
       description: 'TTS multilingüe open-source ultraligero (Kokoro-FastAPI / Colab).',
       guideHint: 'Inicia Kokoro-FastAPI (puerto 8880) o introduce tu URL de Colab y pulsa «Recomprobar».',
     },
+    'qwen-local': {
+      description: 'Free local multilingual TTS running on Apple Silicon. Works offline without an internet connection.',
+      guideHint: 'Install with `uv tool install \'mlx-audio[tts,server]\'`. The app starts the server automatically.',
+    },
     'edge-tts': {
       description: 'Voces neuronales gratuitas de Microsoft sin clave API (japonés, español, inglés y más).',
       guideHint: 'Listo para usar con conexión a Internet. Pulsa «Recomprobar».',
@@ -324,6 +349,10 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
     kokoro: {
       description: 'Ultraleichtes Open-Source-TTS für mehrere Sprachen (Kokoro-FastAPI / Colab).',
       guideHint: 'Starte Kokoro-FastAPI (Port 8880) oder gib deine Colab-URL ein und klicke auf „Neu prüfen“.',
+    },
+    'qwen-local': {
+      description: 'Free local multilingual TTS running on Apple Silicon. Works offline without an internet connection.',
+      guideHint: 'Install with `uv tool install \'mlx-audio[tts,server]\'`. The app starts the server automatically.',
     },
     'edge-tts': {
       description: 'Kostenlose Microsoft-Neuralstimmen ohne API-Key (Japanisch, Deutsch, Englisch u. a.).',
@@ -371,6 +400,10 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
       description: 'TTS multilingue open-source ultraleggero (Kokoro-FastAPI / Colab).',
       guideHint: 'Avvia Kokoro-FastAPI (porta 8880) o inserisci l’URL Colab, quindi clicca «Ricontrolla».',
     },
+    'qwen-local': {
+      description: 'Free local multilingual TTS running on Apple Silicon. Works offline without an internet connection.',
+      guideHint: 'Install with `uv tool install \'mlx-audio[tts,server]\'`. The app starts the server automatically.',
+    },
     'edge-tts': {
       description: 'Voci neurali Microsoft gratuite senza chiave API (giapponese, italiano, inglese, ecc.).',
       guideHint: 'Pronto all’uso con connessione Internet. Fai clic su «Ricontrolla».',
@@ -416,6 +449,10 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
     kokoro: {
       description: 'TTS multilíngue open-source ultraleve (Kokoro-FastAPI / Colab).',
       guideHint: 'Inicie o Kokoro-FastAPI (porta 8880) ou informe a URL do Colab e clique em “Verificar”.',
+    },
+    'qwen-local': {
+      description: 'Free local multilingual TTS running on Apple Silicon. Works offline without an internet connection.',
+      guideHint: 'Install with `uv tool install \'mlx-audio[tts,server]\'`. The app starts the server automatically.',
     },
     'edge-tts': {
       description: 'Vozes neurais gratuitas da Microsoft sem chave de API (japonês, português, inglês e mais).',

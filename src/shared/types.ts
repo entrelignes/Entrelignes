@@ -240,6 +240,8 @@ export interface AiTaskProgressEvent {
 export interface SynthesizeRequest {
   engine: TtsEngineId;
   baseUrl?: string;
+  /** BCP-47 primary subtag of the text being spoken (e.g. 'ja', 'fr') */
+  language?: string;
   text: string;
   voiceId: string;
   speedScale: number;

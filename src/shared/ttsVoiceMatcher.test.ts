@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TtsVoiceOption } from './types';
 import {
   filterVoicesForCast,
+  isAutoLanguageFollowEngine,
   isLanguageOnlyVoiceEngine,
   resolveVoiceForLanguage,
 } from './ttsVoiceMatcher';
@@ -92,5 +93,11 @@ describe('ttsVoiceMatcher', () => {
     );
     // Voiceger (VOICEVOX互換) は変更しない
     expect(resolveVoiceForLanguage('voiceger', 'vv::3', 'en')).toBe('vv::3');
+  });
+
+  it('Qwen3-TTS (local) は自動言語追従せず、選んだ話者をどの言語でも維持する', () => {
+    expect(isAutoLanguageFollowEngine('qwen-local', 'qwen::ryan', [])).toBe(false);
+    expect(resolveVoiceForLanguage('qwen-local', 'qwen::ryan', 'ja', [])).toBe('qwen::ryan');
+    expect(resolveVoiceForLanguage('qwen-local', 'qwen::ono_anna', 'fr', [])).toBe('qwen::ono_anna');
   });
 });
