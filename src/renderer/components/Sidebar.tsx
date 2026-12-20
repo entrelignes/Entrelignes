@@ -57,6 +57,7 @@ import type {
 } from '@shared/types';
 import { AiCastPanel } from './AiCastPanel';
 import { AozoraCatalogSearch } from './AozoraCatalogSearch';
+import { GutenbergSearch } from './GutenbergSearch';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
 
@@ -555,6 +556,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* 青空文庫 全作品カタログ検索 */}
             <AozoraCatalogSearch onSelectUrl={onLoadUrl} loadingDoc={loadingDoc} />
+
+            {/* Project Gutenberg 検索 */}
+            <GutenbergSearch onSelectUrl={onLoadUrl} loadingDoc={loadingDoc} />
 
             {/* 青空文庫URL入力 */}
             <form onSubmit={handleUrlSubmit} className="space-y-2 border-t border-slate-800 pt-4">

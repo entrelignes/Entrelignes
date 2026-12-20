@@ -333,6 +333,27 @@ export interface AozoraCatalogStatus {
   updatedAt?: string;
 }
 
+export interface GutenbergBook {
+  id: number;
+  title: string;
+  authors: string[];
+  languages: string[];
+  downloadCount: number;
+  epubUrl: string | null;
+}
+
+export interface GutenbergSearchQuery {
+  query: string;
+  languages?: string[];
+  page?: number;
+}
+
+export interface GutenbergSearchResult {
+  count: number;
+  next: string | null;
+  books: GutenbergBook[];
+}
+
 export interface AozoraSearchQuery {
   keyword: string;
   onlyPublicDomain?: boolean;
@@ -701,6 +722,7 @@ export interface AozoraApi {
   getCatalogItemsByIds: (ids: string[]) => Promise<AozoraCatalogItem[]>;
   /** 作品の sourceUrl とカタログURLの完全一致で workId を引く（一致しなければ null） */
   findCatalogWorkIdByUrl: (url: string) => Promise<string | null>;
+  searchGutenberg: (opts: GutenbergSearchQuery) => Promise<GutenbergSearchResult>;
   checkTtsEngine: (engine: TtsEngineId, baseUrl?: string) => Promise<TtsEngineStatus>;
   getTtsVoices: (engine: TtsEngineId, baseUrl?: string) => Promise<TtsVoiceOption[]>;
   synthesizeSpeech: (req: SynthesizeRequest) => Promise<SynthesizeResponse>;

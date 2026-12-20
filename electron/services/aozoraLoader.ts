@@ -7,6 +7,7 @@ import { parseAozoraPlainText, parseAozoraXhtml } from '../../src/shared/aozoraP
 import type { AozoraDocument } from '../../src/shared/types';
 import { parseEpubBuffer } from './epubLoader';
 import { aozoraUrlToRelativePath } from './bulkDownloadService';
+import { gutenbergEpubUrl, loadGutenbergEpub } from './gutenbergService';
 
 // ============================================================
 // 一括ダウンロードのキャッシュ（bulkDownloadService が userData/aozora-cache に保存）
@@ -148,6 +149,9 @@ async function fetchBuffer(url: string): Promise<Buffer> {
  * 青空文庫のURL（図書カードURL / XHTML URL / ZIP URL）から作品を読み込む
  */
 export async function loadAozoraFromUrl(inputUrl: string): Promise<AozoraDocument> {
+  const g = gutenbergEpubUrl(inputUrl);
+  if (g) return loadGutenbergEpub(g);
+
   const trimmedUrl = inputUrl.trim();
   if (!/^https?:\/\//i.test(trimmedUrl)) {
     throw new Error('有効な http:// または https:// のURLを入力してください。');

@@ -25,6 +25,7 @@ import type {
   BookPackageExportRequest,
   ExportAudiobookRequest,
   ExportBookRequest,
+  GutenbergSearchQuery,
   MediaKeyAction,
   MorphemeEnginePreference,
   MorphemeEngineSetting,
@@ -56,6 +57,7 @@ import {
   syncAozoraCatalog,
 } from './services/aozoraCatalogService';
 import { loadAozoraFromUrl, loadLocalAozoraFile, setBulkCacheDir } from './services/aozoraLoader';
+import { searchGutenberg } from './services/gutenbergService';
 import {
   cancelBulkDownload,
   clearBulkCache,
@@ -667,6 +669,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle('aozora:loadUrl', async (_event, url: string) => {
     return loadAozoraFromUrl(url);
+  });
+
+  ipcMain.handle('gutenberg:search', async (_event, opts: GutenbergSearchQuery) => {
+    return searchGutenberg(opts);
   });
 
   ipcMain.handle('aozora:loadLocalFile', async () => {

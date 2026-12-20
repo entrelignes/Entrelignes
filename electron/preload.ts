@@ -12,6 +12,7 @@ import type {
   ExportAudiobookRequest,
   ExportBookRequest,
   ExportProgressEvent,
+  GutenbergSearchQuery,
   SaveAiSettingsRequest,
   SavedBookProject,
   SynthesizeRequest,
@@ -55,6 +56,8 @@ const api: AozoraApi = {
   getCatalogItemsByIds: (ids: string[]) =>
     ipcRenderer.invoke('aozora:catalogItemsByIds', ids),
   findCatalogWorkIdByUrl: (url: string) => ipcRenderer.invoke('aozora:findWorkIdByUrl', url),
+  searchGutenberg: (opts: GutenbergSearchQuery) =>
+    ipcRenderer.invoke('gutenberg:search', opts),
   checkTtsEngine: (engine: TtsEngineId, baseUrl?: string) =>
     ipcRenderer.invoke('tts:check', engine, baseUrl),
   getTtsVoices: (engine: TtsEngineId, baseUrl?: string) =>
