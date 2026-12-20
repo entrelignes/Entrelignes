@@ -17,10 +17,10 @@ const LOCALE_LABELS: Record<string, { label: string; priority: number }> = {
 };
 
 const FALLBACK_EDGE_VOICES: TtsVoiceOption[] = [
-  { id: 'en-US-AndrewMultilingualNeural', speakerName: 'Andrew Multilingual', styleName: '英語(米) / Male', label: '[英語(米)] Andrew Multilingual（Male）' },
+  { id: 'en-US-BrianMultilingualNeural', speakerName: 'Brian Multilingual', styleName: '英語(米) / Male', label: '[英語(米)] Brian Multilingual（Male）' },
   { id: 'en-US-AvaMultilingualNeural', speakerName: 'Ava Multilingual', styleName: '英語(米) / Female', label: '[英語(米)] Ava Multilingual（Female）' },
   { id: 'en-US-EmmaMultilingualNeural', speakerName: 'Emma Multilingual', styleName: '英語(米) / Female', label: '[英語(米)] Emma Multilingual（Female）' },
-  { id: 'en-US-BrianMultilingualNeural', speakerName: 'Brian Multilingual', styleName: '英語(米) / Male', label: '[英語(米)] Brian Multilingual（Male）' },
+  { id: 'en-US-AndrewMultilingualNeural', speakerName: 'Andrew Multilingual', styleName: '英語(米) / Male', label: '[英語(米)] Andrew Multilingual（Male）' },
   { id: 'en-GB-SoniaNeural', speakerName: 'Sonia', styleName: '英語(英) / Female', label: '[英語(英)] Sonia（Female）' },
   { id: 'en-GB-RyanNeural', speakerName: 'Ryan', styleName: '英語(英) / Male', label: '[英語(英)] Ryan（Male）' },
   { id: 'ja-JP-NanamiNeural', speakerName: 'Nanami', styleName: '日本語 / Female', label: '[日本語] Nanami（Female）' },
@@ -215,7 +215,7 @@ function delay(ms: number): Promise<void> {
 }
 
 async function synthesizeEdgeTtsOnce(req: SynthesizeRequest): Promise<SynthesizeResponse> {
-  const voiceName = req.voiceId || 'en-US-AndrewMultilingualNeural';
+  const voiceName = req.voiceId || 'en-US-BrianMultilingualNeural';
   const tts = new MsEdgeTTS({
     connectionTimeoutMs: 12000,
     synthesisTimeoutMs: 45000,

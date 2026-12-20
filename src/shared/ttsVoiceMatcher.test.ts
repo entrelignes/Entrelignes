@@ -73,6 +73,16 @@ describe('ttsVoiceMatcher', () => {
       resolveVoiceForLanguage('edge-tts', 'en-US-AndrewMultilingualNeural', 'fr', SAMPLE_EDGE_VOICES),
     ).toBe('en-US-AndrewMultilingualNeural');
 
+    // 日本語音声から英語へ切り替えるときは既定の英語音声（Brian）を選ぶ
+    const edgeVoicesWithBrian: TtsVoiceOption[] = [
+      { id: 'ja-JP-NanamiNeural', speakerName: 'Nanami', styleName: '日本語', label: '[日本語] Nanami' },
+      { id: 'en-US-AndrewMultilingualNeural', speakerName: 'Andrew', styleName: '英語(米)', label: '[英語(米)] Andrew' },
+      { id: 'en-US-BrianMultilingualNeural', speakerName: 'Brian', styleName: '英語(米)', label: '[英語(米)] Brian' },
+    ];
+    expect(
+      resolveVoiceForLanguage('edge-tts', 'ja-JP-NanamiNeural', 'en', edgeVoicesWithBrian),
+    ).toBe('en-US-BrianMultilingualNeural');
+
     // Voiceger (GPT-SoVITS)
     expect(resolveVoiceForLanguage('voiceger', 'gpt::ja', 'en', SAMPLE_VOICEGER_GPT_VOICES)).toBe(
       'gpt::en',

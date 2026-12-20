@@ -47,6 +47,7 @@ import { UnsavedConfirmModal } from './components/UnsavedConfirmModal';
 import { VocabModal } from './components/VocabModal';
 import { useI18n, type MessageKey } from './i18n';
 import { oneOf, usePersistedState } from './persistedState';
+import { bookLanguage } from '@shared/bookLanguage';
 import { hasSpeakableText } from '@shared/speakable';
 import { extractSentenceContaining } from '@shared/sentence';
 import {
@@ -1013,10 +1014,13 @@ export default function App() {
   }, [document?.id, document?.sourceUrl, document?.sourceType, document?.title, bookDictionary]);
 
   // 「翻訳を読む」モード切替・翻訳言語変更時に、Google TTS / Microsoft Edge TTS / Voiceger の話者を自動追従
-  const prevAutoLangKeyRef = useRef<string>(`${speechSource}:${displaySettings.translationLang}`);
+  const prevAutoLangKeyRef = useRef<string>(
+    `${speechSource}:${displaySettings.translationLang}:${document?.language}`,
+  );
   useEffect(() => {
-    const nextKey = `${speechSource}:${displaySettings.translationLang}`;
-    const targetLang = speechSource === 'translation' ? displaySettings.translationLang : 'ja';
+    const nextKey = `${speechSource}:${displaySettings.translationLang}:${document?.language}`;
+    const targetLang =
+      speechSource === 'translation' ? displaySettings.translationLang : bookLanguage(document);
     const keyChanged = prevAutoLangKeyRef.current !== nextKey;
     prevAutoLangKeyRef.current = nextKey;
 
@@ -1042,7 +1046,7 @@ export default function App() {
         dialogueVoiceId: nextDialogueId,
       };
     });
-  }, [speechSource, displaySettings.translationLang, voices]);
+  }, [speechSource, displaySettings.translationLang, document?.language, voices]);
 
   // 起動時に初期エンジン接続確認・AI設定ロード・ライブラリ一覧・前回開いていた本の自動復元
   useEffect(() => {
@@ -2106,7 +2110,7 @@ export default function App() {
 
   const handleAutoAssignVoices = () => {
     const activeLang =
-      speechSource === 'translation' ? displaySettings.translationLang : 'ja';
+      speechSource === 'translation' ? displaySettings.translationLang : bookLanguage(document);
     const castVoices = filterVoicesForCast(voiceSettings.engine, voices, activeLang);
     if (castVoices.length === 0 || characters.length === 0) return;
     // ナレーターの声を除外しつつ、なるべく異なる話者名を割り当てる

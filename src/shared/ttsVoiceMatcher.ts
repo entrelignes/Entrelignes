@@ -44,7 +44,7 @@ const EDGE_LOCALE_PREFIX_BY_LANG: Record<string, string[]> = {
 
 const EDGE_DEFAULT_VOICE_BY_LANG: Record<string, string> = {
   ja: 'ja-JP-NanamiNeural',
-  en: 'en-US-AndrewMultilingualNeural',
+  en: 'en-US-BrianMultilingualNeural',
   zh: 'zh-CN-XiaoxiaoNeural',
   'zh-tw': 'zh-TW-HsiaoChenNeural',
   ko: 'ko-KR-SunHiNeural',
