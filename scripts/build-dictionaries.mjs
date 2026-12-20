@@ -138,8 +138,8 @@ async function buildEjdict(srcDir, outDir) {
     .filter((f) => f.endsWith('.txt'))
     .sort();
 
-  const entries = {};
-  const forms = {};
+  const entries = Object.create(null); // no prototype: words like "constructor" must not collide with built-ins
+  const forms = Object.create(null);
   for (const file of files) {
     for await (const line of readLines(path.join(ejDir, file))) {
       const parsed = parseEjdictLine(line);
@@ -178,8 +178,8 @@ async function buildKaikki(srcDir, outDir, config) {
   const sourcePath = path.join(srcDir, config.file);
   if (!fs.existsSync(sourcePath)) throw new Error(`Kaikki source not found: ${sourcePath}`);
 
-  const entries = {};
-  const forms = {};
+  const entries = Object.create(null); // no prototype: words like "constructor" must not collide with built-ins
+  const forms = Object.create(null);
   const input = fs.createReadStream(sourcePath).pipe(zlib.createGunzip());
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
   for await (const line of rl) {
