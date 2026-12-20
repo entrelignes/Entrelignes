@@ -581,7 +581,15 @@ export function parseAozoraXhtml(
   });
 
   // ブロック要素・<br> を改行に変換
-  const rawHtml = (mainText.html() ?? '')
+  let rawHtml = mainText.html() ?? '';
+  if (language && language !== 'ja') {
+    // 欧文書籍はソース内の印刷改行を段落内の空白として扱う（見出しマーカーは行として残す）
+    rawHtml = rawHtml
+      .split(/(__HEADING_START__[\s\S]*?__HEADING_END__)/)
+      .map((part, idx) => (idx % 2 === 1 ? `\n${part}\n` : part.replace(/\s*\n\s*/g, ' ')))
+      .join('');
+  }
+  rawHtml = rawHtml
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div)>/gi, '\n');
 

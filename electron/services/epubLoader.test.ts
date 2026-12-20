@@ -136,4 +136,76 @@ describe('parseEpubBuffer', () => {
     const narration = doc.lines.filter((l) => l.type === 'narration');
     expect(narration.map((l) => l.displayText)).toEqual(['Mr. Smith left.', 'He was tired.']);
   });
+
+  it('英語 EPUB の改行を段落内で連結し、Project Gutenberg のヘッダ・フッタを除外する', () => {
+    const opf = `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>The Happy Prince</dc:title>
+    <dc:creator>Oscar Wilde</dc:creator>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="c1"/>
+  </spine>
+</package>`;
+    const ch1 = `<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>1</title></head><body>
+  <section class="pg-boilerplate pgheader" id="pg-header"><h2>The Project Gutenberg eBook of X</h2><p>License text.</p></section>
+  <h2>Chapter One</h2><p>High above the city, on a tall
+column, stood the statue.
+It was gilded.</p>
+  <section id="pg-footer"><h2>THE FULL PROJECT GUTENBERG LICENSE</h2><p>More license.</p></section>
+</body></html>`;
+    const zip = new AdmZip();
+    zip.addFile('mimetype', Buffer.from('application/epub+zip'));
+    zip.addFile('META-INF/container.xml', Buffer.from(CONTAINER_XML));
+    zip.addFile('OEBPS/content.opf', Buffer.from(opf));
+    zip.addFile('OEBPS/text/ch1.xhtml', Buffer.from(ch1));
+
+    const doc = parseEpubBuffer(zip.toBuffer());
+    expect(doc.lines.some((l) => l.displayText.includes('Project Gutenberg'))).toBe(false);
+    expect(doc.chapters.map((c) => c.title)).toEqual(['Chapter One']);
+    const narration = doc.lines.filter((l) => l.type === 'narration');
+    expect(narration.map((l) => l.displayText)).toEqual([
+      'High above the city, on a tall column, stood the statue.',
+      'It was gilded.',
+    ]);
+  });
+
+  it('日本語 EPUB の段落内改行は従来どおり行として分割される', () => {
+    const opf = `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>日本語</dc:title>
+    <dc:creator>作者</dc:creator>
+    <dc:language>ja</dc:language>
+  </metadata>
+  <manifest>
+    <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="c1"/>
+  </spine>
+</package>`;
+    const ch1 = `<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>1</title></head><body>
+  <p>一行目
+二行目</p>
+</body></html>`;
+    const zip = new AdmZip();
+    zip.addFile('mimetype', Buffer.from('application/epub+zip'));
+    zip.addFile('META-INF/container.xml', Buffer.from(CONTAINER_XML));
+    zip.addFile('OEBPS/content.opf', Buffer.from(opf));
+    zip.addFile('OEBPS/text/ch1.xhtml', Buffer.from(ch1));
+
+    const doc = parseEpubBuffer(zip.toBuffer());
+    expect(doc.lines.filter((l) => l.type === 'narration').map((l) => l.displayText)).toEqual([
+      '一行目',
+      '二行目',
+    ]);
+  });
 });

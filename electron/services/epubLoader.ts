@@ -169,6 +169,7 @@ export function parseEpubBuffer(buf: Buffer, sourceUrl?: string): AozoraDocument
     if (!content) continue;
 
     const $c = cheerio.load(content);
+    $c('#pg-header, #pg-footer, .pg-boilerplate, section.pgheader, section.pgfooter').remove();
     $c('script, style, title').remove();
     // 見出しはすべて h3 にそろえる（parseAozoraXhtml が h3 を章見出しとして扱うため）
     $c('h1, h2, h3, h4, h5, h6').each((_, el) => {
