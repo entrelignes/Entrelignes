@@ -241,6 +241,27 @@ html[data-theme='pink'] ::-webkit-scrollbar-thumb:hover {
   border-radius: 0.45em 0.45em 0 0;
   border-bottom: none;
 }
+.aozora-hover-tip-dictform {
+  display: block;
+  white-space: nowrap;
+  padding: 0.2em 0.75em 0.15em;
+  border-radius: 0.45em 0.45em 0 0;
+  background: rgb(15 23 42 / 0.96);
+  border: 1px solid rgb(99 102 241 / 0.6);
+  border-bottom: none;
+  color: rgb(165 180 252);
+  font-size: 0.62em;
+  line-height: 1.4;
+  text-align: left;
+}
+.aozora-hover-tip:has(.aozora-hover-tip-dictform) .aozora-hover-tip-main {
+  border-radius: 0 0.45em 0.45em 0.45em;
+  border-top: none;
+}
+.aozora-hover-tip:has(.aozora-hover-tip-dictform):has(.aozora-hover-tip-gloss) .aozora-hover-tip-main,
+.aozora-hover-tip:has(.aozora-hover-tip-dictform):has(.aozora-hover-tip-pitch) .aozora-hover-tip-main {
+  border-radius: 0;
+}
 .aozora-hover-tip-pitch {
   display: flex;
   align-items: center;

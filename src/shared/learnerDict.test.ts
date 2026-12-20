@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  dictionaryFormLabel,
   lookupLearnerPitchForToken,
   lookupLearnerWord,
+  lookupLearnerWordForToken,
   pitchHeights,
 } from './learnerDict';
 
@@ -62,6 +64,42 @@ describe('lookupLearnerPitchForToken', () => {
     expect(
       lookupLearnerPitchForToken({ surface: '行っ', hiragana: 'いっ', baseForm: '行く' })?.pitch,
     ).toBe(0);
+  });
+});
+
+describe('lookupLearnerWordForToken', () => {
+  it('助動詞・助詞は文法グロスを返す（た → past tense）', () => {
+    expect(
+      lookupLearnerWordForToken({ surface: 'た', hiragana: 'た', pos: '助動詞' })?.gloss,
+    ).toBe('past tense');
+  });
+
+  it('動詞の活用形は辞書形を優先して引く（い → いる、胃 ではない）', () => {
+    const info = lookupLearnerWordForToken({
+      surface: 'い',
+      hiragana: 'い',
+      baseForm: 'いる',
+      pos: '動詞',
+    });
+    expect(info?.gloss).not.toContain('stomach');
+    expect(info?.gloss).toContain('be');
+  });
+
+  it('進ん → 進む（advance）と辞書形ラベル', () => {
+    const token = { surface: '進ん', hiragana: 'すすん', baseForm: '進む', pos: '動詞' };
+    expect(lookupLearnerWordForToken(token)?.gloss).toContain('advance');
+    expect(dictionaryFormLabel(token)).toBe('進む（すすむ）');
+  });
+
+  it('まし → ます は polite verb ending', () => {
+    expect(
+      lookupLearnerWordForToken({ surface: 'まし', hiragana: 'まし', baseForm: 'ます', pos: '助動詞' })
+        ?.gloss,
+    ).toBe('polite verb ending');
+  });
+
+  it('未知の助詞は null（一般辞書に落ちない）', () => {
+    expect(lookupLearnerWordForToken({ surface: 'ぞ', hiragana: 'ぞ', pos: '助詞' })).toBeNull();
   });
 });
 

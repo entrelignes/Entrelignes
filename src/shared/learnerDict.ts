@@ -112,21 +112,87 @@ export interface LearnerTokenRef {
   hiragana?: string;
   baseForm?: string;
   baseReading?: string;
+  pos?: string;
 }
+
+export const GRAMMAR_GLOSSES: Record<string, string> = {
+  は: 'topic marker',
+  が: 'subject marker; but',
+  を: 'object marker',
+  に: 'at; to; in (target, time, place)',
+  で: 'at; in; by means of',
+  へ: 'towards',
+  と: 'and; with; quotation marker',
+  の: 'possessive “of”; nominalizer',
+  も: 'also; even',
+  や: 'and (non-exhaustive list)',
+  から: 'from; because',
+  まで: 'until; as far as',
+  より: 'than; from',
+  か: 'question marker; or',
+  ね: 'right? (seeking agreement)',
+  よ: 'emphasis (I tell you)',
+  ば: 'if (conditional)',
+  て: 'te-form: and / then (connects verbs)',
+  ても: 'even if',
+  けれど: 'but; although',
+  けれども: 'but; although',
+  ので: 'because; so',
+  のに: 'although; in order to',
+  だけ: 'only',
+  しか: 'only (with negative)',
+  ばかり: 'only; just',
+  など: 'and so on',
+  って: 'quotation; topic (casual)',
+  た: 'past tense',
+  だ: 'is (copula)',
+  です: 'is (polite copula)',
+  ます: 'polite verb ending',
+  ない: 'not (negative)',
+  ぬ: 'not (classical negative)',
+  ん: 'not (negative, contracted)',
+  れる: 'passive / potential / honorific',
+  られる: 'passive / potential / honorific',
+  せる: 'causative (make/let do)',
+  させる: 'causative (make/let do)',
+  たい: 'want to',
+  う: "volitional (let's; will)",
+  よう: "volitional (let's); seems",
+  らしい: 'seems; apparently',
+  そうだ: 'looks like; I hear',
+  べし: 'should; must (classical)',
+  まい: 'will not; probably not',
+};
 
 /**
  * 形態素トークンから学習者辞書を引く（MorphemeToken がそのまま渡せる）。
- * まず出現形（表記+読み）で引き、外れたら辞書形（baseForm + その読み）で
- * 引き直す。活用形（走っ・美しかっ など）のままでは見出しに一致しないため。
+ * 助詞・助動詞は文法用語のグロスだけを返し、一般辞書は引かない（誤マッチ防止）。
+ * それ以外はまず辞書形（baseForm + その読み）で引き、外れたら出現形で引き直す。
  */
 export function lookupLearnerWordForToken(token: LearnerTokenRef): LearnerWordInfo | null {
-  const direct = lookupLearnerWord(token.surface, token.hiragana || undefined);
-  if (direct) return direct;
+  if (token.pos && (token.pos.startsWith('助詞') || token.pos.startsWith('助動詞'))) {
+    const gloss =
+      GRAMMAR_GLOSSES[token.baseForm ?? token.surface] ?? GRAMMAR_GLOSSES[token.surface];
+    return gloss ? { gloss, pitch: null, jlpt: null } : null;
+  }
   const base = token.baseForm?.trim() ?? '';
   if (base && base !== token.surface.trim()) {
-    return lookupLearnerWord(base, token.baseReading || undefined);
+    const fromBase = lookupLearnerWord(base, token.baseReading || undefined);
+    if (fromBase) return fromBase;
   }
-  return null;
+  return lookupLearnerWord(token.surface, token.hiragana || undefined);
+}
+
+/**
+ * 活用形の語なら辞書形を「辞書形（よみ）」の形で返す。活用形でなければ null。
+ */
+export function dictionaryFormLabel(token: LearnerTokenRef): string | null {
+  const base = token.baseForm?.trim() ?? '';
+  if (!base || base === token.surface.trim()) return null;
+  const reading =
+    (token.baseReading ? toHiragana(token.baseReading.trim()) : '') ||
+    lookupLearnerReading(base);
+  return reading ? `${base}（${reading}）` : base;
 }
 
 export interface LearnerPitch {

@@ -52,6 +52,7 @@ import { getLocalizedCharacterName } from '@shared/ttsEngineLocales';
 import { computeVocabLevel } from '@shared/vocabLevel';
 import { isJapaneseBook } from '@shared/bookLanguage';
 import {
+  dictionaryFormLabel,
   lookupLearnerPitchForToken,
   lookupLearnerWordForToken,
   trimGlossSenses,
@@ -2917,14 +2918,7 @@ const RubyTokens = React.memo<{
         if (!tokenHasReading(tok)) {
           return <React.Fragment key={key}>{tok.surface}</React.Fragment>;
         }
-        if (furigana && needsFurigana(tok.surface, furiganaLevel)) {
-          return (
-            <ruby key={key}>
-              {tok.surface}
-              <rt>{tok.hiragana}</rt>
-            </ruby>
-          );
-        }
+        const showFurigana = furigana && needsFurigana(tok.surface, furiganaLevel);
         if (hover) {
           const tip = locale === 'ja' || !tok.romaji ? tok.hiragana : `${tok.hiragana} · ${tok.romaji}`;
           let gloss: string | undefined;
@@ -2938,6 +2932,7 @@ const RubyTokens = React.memo<{
           // 抑揚グラフは読みの情報なので、意味表示（hoverGloss）とは独立に出す。
           // 辞書にアクセントが無い語では出さない
           const pitch = lookupLearnerPitchForToken(tok) ?? undefined;
+          const dictForm = dictionaryFormLabel(tok) ?? undefined;
           return (
             <HoverWord
               key={key}
@@ -2946,7 +2941,23 @@ const RubyTokens = React.memo<{
               tip={tip}
               gloss={gloss}
               pitch={pitch}
-            />
+              dictForm={dictForm}
+            >
+              {showFurigana ? (
+                <ruby>
+                  {tok.surface}
+                  <rt>{tok.hiragana}</rt>
+                </ruby>
+              ) : undefined}
+            </HoverWord>
+          );
+        }
+        if (showFurigana) {
+          return (
+            <ruby key={key}>
+              {tok.surface}
+              <rt>{tok.hiragana}</rt>
+            </ruby>
           );
         }
         return <React.Fragment key={key}>{tok.surface}</React.Fragment>;
@@ -2966,7 +2977,9 @@ const HoverWord: React.FC<{
   tip: string;
   gloss?: string;
   pitch?: LearnerPitch;
-}> = ({ surface, reading, tip, gloss, pitch }) => {
+  dictForm?: string | null;
+  children?: React.ReactNode;
+}> = ({ surface, reading, tip, gloss, pitch, dictForm, children }) => {
   const { locale } = useI18n();
   const speakWord = React.useContext(SpeakWordContext);
   const [speaking, setSpeaking] = useState(false);
@@ -3062,7 +3075,7 @@ const HoverWord: React.FC<{
       onMouseEnter={openTip}
       onMouseLeave={scheduleClose}
     >
-      {surface}
+      {children ?? surface}
       {tipPos &&
         createPortal(
           <span
@@ -3074,6 +3087,11 @@ const HoverWord: React.FC<{
             onMouseLeave={scheduleClose}
             onClick={(e) => e.stopPropagation()}
           >
+            {dictForm && (
+              <span className="aozora-hover-tip-dictform">
+                {locale === 'ja' ? `辞書形: ${dictForm}` : `Dictionary form: ${dictForm}`}
+              </span>
+            )}
             <span className="aozora-hover-tip-main">
               <span className="aozora-hover-tip-reading">{tip}</span>
               {speakWord && (
