@@ -113,6 +113,7 @@ import {
   installAivisLocalModelFile,
   synthesizeSpeech,
 } from './services/ttsService';
+import { speechCacheKey, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
 
 const isDev = !app.isPackaged;
@@ -773,7 +774,24 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('tts:synthesize', async (_event, req: SynthesizeRequest) => {
-    return synthesizeSpeech(req, await getTtsAuth());
+    const auth = await getTtsAuth();
+    return synthesizeWithDiskCache(req, path.join(getUserData(), 'audio-cache'), (r) =>
+      synthesizeSpeech(r, auth),
+    );
+  });
+
+  ipcMain.handle('speechCache:has', async (_event, req: SynthesizeRequest) => {
+    const cachedPath = path.join(
+      getUserData(),
+      'audio-cache',
+      `${speechCacheKey(req)}.wav`,
+    );
+    try {
+      const stat = await fs.promises.stat(cachedPath);
+      return stat.isFile();
+    } catch {
+      return false;
+    }
   });
 
   ipcMain.handle('vocab:exportAnki', async (_event, req: VocabAnkiExportRequest) => {

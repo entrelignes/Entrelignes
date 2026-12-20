@@ -672,6 +672,7 @@ export interface AozoraApi {
   checkTtsEngine: (engine: TtsEngineId, baseUrl?: string) => Promise<TtsEngineStatus>;
   getTtsVoices: (engine: TtsEngineId, baseUrl?: string) => Promise<TtsVoiceOption[]>;
   synthesizeSpeech: (req: SynthesizeRequest) => Promise<SynthesizeResponse>;
+  hasCachedSpeech: (req: SynthesizeRequest) => Promise<boolean>;
   installAivisHubModel: (input: string, baseUrl?: string) => Promise<AivisModelInstallResult>;
   installAivisLocalModel: (baseUrl?: string) => Promise<AivisModelInstallResult | null>;
   getAiSettings: () => Promise<AiSettingsPublic>;

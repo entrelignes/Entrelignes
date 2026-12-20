@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +20,7 @@ import type {
 import { hasSpeakableText } from '../../src/shared/speakable';
 import { pruneAudioCache } from './audioCacheService';
 import { buildCueContent } from './cueSheet';
+import { speechCacheKey } from './speechCache';
 import { synthesizeSpeech, type TtsServiceAuth } from './ttsService';
 
 export interface WavFormatInfo {
@@ -418,10 +418,6 @@ function escapeConcatPath(filePath: string): string {
   return filePath.replace(/\\/g, '/').replace(/'/g, "'\\''");
 }
 
-function computeCacheKey(parts: Array<string | number>): string {
-  return crypto.createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 32);
-}
-
 /**
  * 1冊まるごとオーディオブック化＆.srt字幕・クレジット自動出力
  */
@@ -541,17 +537,17 @@ export async function exportAudiobook(
           continue;
         }
 
-        const hash = computeCacheKey([
-          voiceSettings.engine,
-          req.engineBaseUrl ?? '',
+        const hash = speechCacheKey({
+          engine: voiceSettings.engine,
+          baseUrl: req.engineBaseUrl,
           voiceId,
-          voiceSettings.speedScale,
-          voiceSettings.pitchScale,
-          voiceSettings.intonationScale,
-          voiceSettings.volumeScale,
-          voiceSettings.styleWeight,
-          textToSpeak,
-        ]);
+          speedScale: voiceSettings.speedScale,
+          pitchScale: voiceSettings.pitchScale,
+          intonationScale: voiceSettings.intonationScale,
+          volumeScale: voiceSettings.volumeScale,
+          styleWeight: voiceSettings.styleWeight,
+          text: textToSpeak,
+        });
         const cachedWavPath = path.join(cacheDir, `${hash}.wav`);
 
         let wavBuf: Buffer;
