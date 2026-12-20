@@ -51,6 +51,7 @@ interface AiCastPanelProps {
 }
 
 const LANG_OPTIONS = [
+  { code: 'ja', label: '日本語 (JA)' },
   { code: 'en', label: 'English (EN)' },
   { code: 'zh', label: '简体中文 (ZH)' },
   { code: 'ko', label: '한국어 (KO)' },

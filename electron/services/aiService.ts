@@ -11,8 +11,10 @@ import type {
 } from '../../src/shared/types';
 import type { ResolvedAiSecrets } from './settingsStore';
 import { analyzeMorphemesBatch } from './morphemeService';
+import { bookLanguage } from '../../src/shared/bookLanguage';
 
 const LANG_NAMES: Record<string, string> = {
+  ja: 'Japanese (日本語)',
   en: 'English',
   zh: 'Simplified Chinese (简体中文)',
   'zh-TW': 'Traditional Chinese (繁體中文)',
@@ -25,6 +27,7 @@ const LANG_NAMES: Record<string, string> = {
 };
 
 const DEEPL_LANG_CODES: Record<string, string> = {
+  ja: 'JA',
   en: 'EN-US',
   zh: 'ZH-HANS',
   ko: 'KO',
@@ -34,6 +37,57 @@ const DEEPL_LANG_CODES: Record<string, string> = {
   it: 'IT',
   pt: 'PT-BR',
 };
+
+const SOURCE_LANG_NAMES: Record<string, string> = {
+  ja: 'Japanese',
+  en: 'English',
+  fr: 'French',
+  de: 'German',
+  es: 'Spanish',
+  it: 'Italian',
+  pt: 'Portuguese',
+  zh: 'Chinese',
+  ko: 'Korean',
+};
+
+export function sourceLanguageName(sourceLang: string): string {
+  return SOURCE_LANG_NAMES[sourceLang] ?? sourceLang;
+}
+
+export function buildTranslationSystemPrompt(sourceLang: string, targetLang: string): string {
+  const langDisplay = LANG_NAMES[targetLang] ?? targetLang;
+
+  if (sourceLang === 'ja') {
+    return [
+      `あなたはプロの文芸翻訳家です。日本の古典・近代小説を自然で美しい ${langDisplay} に翻訳してください。`,
+      '朗読（オーディオブック）して聴き心地がよく、登場人物の口調や時代感が伝わる表現を選んでください。',
+      '必ず以下のJSON形式のみで返答してください:',
+      '{"translations":[{"index":0,"text":"Translated sentence."}]}',
+      'ルール:',
+      '- 渡された全ての行のindexに対して1対1で翻訳を返すこと',
+      '- 日本語の原文や解説は含めず、翻訳文のみをtextに入れること',
+    ].join('\n');
+  }
+
+  const rules = [
+    '- Return exactly one translation for every given index',
+    '- Do not include the original text, notes, or explanations; put only the translation in text',
+  ];
+  if (targetLang === 'ja') {
+    rules.push(
+      '- Write natural modern Japanese that a Japanese teenager can read easily; use standard kanji, no furigana/ruby notation, and no romaji; keep proper names in katakana',
+    );
+  }
+
+  return [
+    `You are a professional literary translator. Translate a classic ${sourceLanguageName(sourceLang)} literary text into natural, beautiful ${langDisplay}.`,
+    "Choose language that sounds natural when read aloud as an audiobook and preserves each character's voice and the period feel.",
+    'Return only the following JSON format:',
+    '{"translations":[{"index":0,"text":"..."}]}',
+    'Rules:',
+    ...rules,
+  ].join('\n');
+}
 
 /**
  * AIタスク1つ分のキャンセル状態。モジュール共有の単一フラグだと、別タスクの
@@ -759,6 +813,7 @@ async function translateBatchWithDeepL(
   apiKey: string,
   texts: string[],
   targetLang: string,
+  sourceLang: string,
   onRetry?: RetryOptions['onRetry'],
   taskState?: AiTaskState,
 ): Promise<string[]> {
@@ -767,6 +822,7 @@ async function translateBatchWithDeepL(
     ? 'https://api-free.deepl.com/v2/translate'
     : 'https://api.deepl.com/v2/translate';
   const deeplTarget = DEEPL_LANG_CODES[targetLang] ?? targetLang.toUpperCase();
+  const deeplSource = sourceLang.toUpperCase();
 
   const res = await fetchWithRetry(
     endpoint,
@@ -778,7 +834,7 @@ async function translateBatchWithDeepL(
       },
       body: JSON.stringify({
         text: texts,
-        source_lang: 'JA',
+        source_lang: deeplSource,
         target_lang: deeplTarget,
       }),
     },
@@ -808,6 +864,7 @@ export async function runTranslateDocument(
 ): Promise<TranslateDocumentResult> {
   const taskState = beginAiTask();
   const { document: doc, targetLang, onlyMissing = true } = req;
+  const sourceLang = bookLanguage(doc);
 
   const targetLines = doc.lines.filter(
     (l) => !onlyMissing || !l.translations?.[targetLang]?.trim(),
@@ -834,15 +891,7 @@ export async function runTranslateDocument(
           : 'gemini',
   };
 
-  const systemPrompt = [
-    `あなたはプロの文芸翻訳家です。日本の古典・近代小説を自然で美しい ${langDisplay} に翻訳してください。`,
-    '朗読（オーディオブック）して聴き心地がよく、登場人物の口調や時代感が伝わる表現を選んでください。',
-    '必ず以下のJSON形式のみで返答してください:',
-    '{"translations":[{"index":0,"text":"Translated sentence."}]}',
-    'ルール:',
-    '- 渡された全ての行のindexに対して1対1で翻訳を返すこと',
-    '- 日本語の原文や解説は含めず、翻訳文のみをtextに入れること',
-  ].join('\n');
+  const systemPrompt = buildTranslationSystemPrompt(sourceLang, targetLang);
 
   const translateLlmChunkWithSplit = async (
     chunk: typeof targetLines,
@@ -853,6 +902,7 @@ export async function runTranslateDocument(
         title: doc.title,
         author: doc.author,
         targetLanguage: langDisplay,
+        ...(sourceLang !== 'ja' ? { sourceLanguage: sourceLanguageName(sourceLang) } : {}),
         lines: chunk.map((l) => ({
           index: l.index,
           type: l.type,
@@ -933,6 +983,7 @@ export async function runTranslateDocument(
           secrets.deeplApiKey,
           chunk.map((l) => l.displayText),
           targetLang,
+          sourceLang,
           notifyRetry,
           taskState,
         );

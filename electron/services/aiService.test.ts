@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { extractJsonFromText, fetchWithRetry, normalizeLocalAiUrls } from './aiService';
+import {
+  buildTranslationSystemPrompt,
+  extractJsonFromText,
+  fetchWithRetry,
+  normalizeLocalAiUrls,
+} from './aiService';
 
 describe('aiService', () => {
   it('コードフェンス付きや前後にテキストがあるJSON応答を正しく抽出できる', () => {
@@ -53,5 +58,35 @@ describe('aiService', () => {
       v1Base: 'https://demo.trycloudflare.com/v1',
       rootBase: 'https://demo.trycloudflare.com',
     });
+  });
+});
+
+describe('buildTranslationSystemPrompt', () => {
+  it('keeps the Japanese source prompt for Japanese books', () => {
+    const prompt = buildTranslationSystemPrompt('ja', 'en');
+
+    expect(prompt).toContain('日本の古典');
+    expect(prompt).toContain('English');
+  });
+
+  it('builds an English prompt with modern Japanese rules for Japanese targets', () => {
+    const prompt = buildTranslationSystemPrompt('en', 'ja');
+
+    expect(prompt).toContain('professional literary translator');
+    expect(prompt).toContain('English');
+    expect(prompt).toContain('Japanese');
+    expect(prompt).toContain('{"translations":[{"index":0,"text":"..."}]}');
+    expect(prompt).toContain('Japanese teenager');
+    expect(prompt).toContain('no furigana/ruby notation');
+    expect(prompt).toContain('no romaji');
+    expect(prompt).toContain('proper names in katakana');
+  });
+
+  it('uses English source and target names for non-Japanese language pairs', () => {
+    const prompt = buildTranslationSystemPrompt('de', 'fr');
+
+    expect(prompt).toContain('German');
+    expect(prompt).toContain('French');
+    expect(prompt).not.toContain('日本');
   });
 });
