@@ -22,6 +22,7 @@ import type {
   AozoraDocument,
   AozoraSearchQuery,
   AozoraWorksByAuthorQuery,
+  BookPackageExportRequest,
   ExportAudiobookRequest,
   ExportBookRequest,
   MediaKeyAction,
@@ -66,6 +67,7 @@ import { cancelCurrentExport, exportAudiobook } from './services/audiobookExport
 import { exportVocabForAnki } from './services/vocabExporter';
 import { clearAudioCache, getAudioCacheStats } from './services/audioCacheService';
 import { exportBookFile } from './services/bookExporter';
+import { exportBookPackage, importBookPackage } from './services/bookPackageService';
 import { listSystemFonts } from './services/fontService';
 import {
   deleteLibraryBook,
@@ -958,6 +960,47 @@ function registerIpcHandlers() {
       await updateLibraryBookPosition(getLibraryDir(), id, lastLineIndex);
     },
   );
+
+  ipcMain.handle('package:export', async (_event, req: BookPackageExportRequest) => {
+    const rawTitle = req?.project?.document?.title ?? 'book';
+    const safeTitle =
+      rawTitle
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+        .replace(/[. ]+$/g, '')
+        .trim()
+        .slice(0, 120) || 'book';
+    const result = await dialog.showSaveDialog({
+      title: '共有パッケージを書き出す',
+      defaultPath: `${safeTitle}.avbook`,
+      filters: [{ name: 'AozoraVoice book', extensions: ['avbook'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    return exportBookPackage({
+      project: req.project,
+      audio: req.audio,
+      voice: req.voice,
+      cacheDir: path.join(getUserData(), 'audio-cache'),
+      outPath: result.filePath,
+      appVersion: app.getVersion(),
+    });
+  });
+
+  ipcMain.handle('package:import', async () => {
+    const result = await dialog.showOpenDialog({
+      title: '共有パッケージを開く',
+      properties: ['openFile'],
+      filters: [{ name: 'AozoraVoice book', extensions: ['avbook'] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    const books = await listLibraryBooks(getLibraryDir(), getCatalogCacheDir());
+    return importBookPackage({
+      filePath: result.filePaths[0],
+      libraryDir: getLibraryDir(),
+      cacheDir: path.join(getUserData(), 'audio-cache'),
+      existingIds: books.map((book) => book.id),
+      save: (project) => saveLibraryBook(getLibraryDir(), project, getCatalogCacheDir()),
+    });
+  });
 
   ipcMain.handle('morpheme:analyzeBatch', async (_event, texts: string[]) => {
     return analyzeMorphemesBatch(texts);

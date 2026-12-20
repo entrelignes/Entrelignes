@@ -564,6 +564,36 @@ export interface LibraryBookSummary {
   lastLineIndex?: number;
 }
 
+export interface ManifestVoice {
+  engine: TtsEngineId;
+  voiceId: string;
+  speedScale: number;
+  pitchScale: number;
+  intonationScale: number;
+  volumeScale: number;
+  styleWeight: number;
+}
+
+export interface BookPackageExportRequest {
+  project: SavedBookProject;
+  audio: Array<{ lineIndex: number; request: SynthesizeRequest }>;
+  voice: ManifestVoice;
+}
+
+export interface BookPackageExportResult {
+  outPath: string;
+  audioFiles: number;
+  missingAudio: number;
+  bytes: number;
+}
+
+export interface BookPackageImportResult {
+  id: string;
+  title: string;
+  audioFiles: number;
+  renamed: boolean;
+}
+
 export interface AppUpdateInfo {
   hasUpdate: boolean;
   currentVersion: string;
@@ -698,6 +728,8 @@ export interface AozoraApi {
   deleteLibraryBook: (id: string) => Promise<void>;
   /** 保存済みの本の再生位置だけを更新する（閉じても続きから読めるように） */
   updateLibraryBookPosition: (id: string, lastLineIndex: number) => Promise<void>;
+  exportBookPackage: (req: BookPackageExportRequest) => Promise<BookPackageExportResult | null>;
+  importBookPackage: () => Promise<BookPackageImportResult | null>;
   analyzeMorphemesBatch: (texts: string[]) => Promise<Record<string, MorphemeToken[]>>;
   getCachedMorphemes: (
     texts: string[],

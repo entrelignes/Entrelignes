@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Globe,
   Loader2,
+  PackageOpen,
   Plus,
   RefreshCw,
   Search,
@@ -109,6 +110,7 @@ interface SidebarProps {
   currentDocumentTitle?: string;
   onOpenLibraryBook: (id: string) => void;
   onDeleteLibraryBook: (id: string) => void;
+  onImportPackage: () => void;
   onOpenAozoraBrowser: () => void;
   showSamples: boolean;
   speechSource: 'original' | 'translation';
@@ -164,6 +166,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentDocumentTitle,
   onOpenLibraryBook,
   onDeleteLibraryBook,
+  onImportPackage,
   onOpenAozoraBrowser,
   showSamples,
   speechSource,
@@ -452,6 +455,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <BookMarked className="h-3.5 w-3.5 text-emerald-400" />
                   {t('library.title')} ({libraryBooks.length})
                 </span>
+                <button
+                  type="button"
+                  disabled={loadingDoc}
+                  onClick={onImportPackage}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-200 disabled:opacity-50"
+                  title="Import a .avbook package"
+                >
+                  <PackageOpen className="h-3.5 w-3.5" />
+                  {locale === 'ja' ? 'インポート' : 'Import'}
+                </button>
               </div>
 
               {libraryBooks.length === 0 ? (

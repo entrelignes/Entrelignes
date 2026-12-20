@@ -24,6 +24,7 @@ import type {
   DictionaryEntry,
   DisplaySettings,
   LibraryBookSummary,
+  ManifestVoice,
   MorphemeToken,
   SaveAiSettingsRequest,
   SavedBookProject,
@@ -859,6 +860,24 @@ export default function App() {
     }
   }, []);
 
+  const buildCurrentProject = useCallback((): SavedBookProject | null => {
+    const doc = documentRef.current;
+    if (!doc) return null;
+    const settings = voiceSettingsRef.current;
+    return {
+      id: doc.id,
+      savedAt: new Date().toISOString(),
+      document: doc,
+      characters: charactersRef.current,
+      characterVoiceMap: settings.characterVoiceMap ?? {},
+      dictionary: bookDictionaryRef.current,
+      engine: settings.engine,
+      voiceId: settings.voiceId,
+      dialogueVoiceId: settings.dialogueVoiceId,
+      lastLineIndex: playingIndexRef.current ?? bookmarkIndexRef.current ?? undefined,
+    };
+  }, []);
+
   const saveCurrentToLibrary = useCallback(async (): Promise<boolean> => {
     const doc = documentRef.current;
     if (!doc) return true;
@@ -866,18 +885,8 @@ export default function App() {
     setErrorMessage(null);
     try {
       const settings = voiceSettingsRef.current;
-      const project: SavedBookProject = {
-        id: doc.id,
-        savedAt: new Date().toISOString(),
-        document: doc,
-        characters: charactersRef.current,
-        characterVoiceMap: settings.characterVoiceMap ?? {},
-        dictionary: bookDictionaryRef.current,
-        engine: settings.engine,
-        voiceId: settings.voiceId,
-        dialogueVoiceId: settings.dialogueVoiceId,
-        lastLineIndex: playingIndexRef.current ?? bookmarkIndexRef.current ?? undefined,
-      };
+      const project = buildCurrentProject();
+      if (!project) return true;
       await window.aozoraApi.saveLibraryBook(project);
       saveLastOpenedBook({ kind: 'library', id: project.id });
       // 保存している間に編集が入っていたら、その編集はまだ保存されていないので「未保存」のままにする
@@ -898,7 +907,7 @@ export default function App() {
     } finally {
       setSavingLibrary(false);
     }
-  }, [refreshLibrary]);
+  }, [buildCurrentProject, refreshLibrary]);
 
   // 未保存状態をメインプロセスへ同期（ウィンドウ終了時の確認ダイアログ用）
   useEffect(() => {
@@ -2381,7 +2390,7 @@ export default function App() {
     });
   };
 
-  const handleOpenLibraryBook = (id: string) => {
+  const handleOpenLibraryBook = (id: string, notice?: NoticePayload) => {
     if (id === document?.id && !hasUnsavedChanges) return;
     guardUnsaved(async () => {
       const seq = ++loadSeqRef.current;
@@ -2417,10 +2426,12 @@ export default function App() {
         }));
         setHasUnsavedChanges(false);
         saveLastOpenedBook({ kind: 'library', id: project.id });
-        setInfoMessage({
-          key: 'notice.openedLibrary',
-          params: { title: project.document.title },
-        });
+        setInfoMessage(
+          notice ?? {
+            key: 'notice.openedLibrary',
+            params: { title: project.document.title },
+          },
+        );
       } catch (err) {
         if (seq !== loadSeqRef.current) return;
         setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
@@ -2451,6 +2462,76 @@ export default function App() {
       setErrorMessage(err instanceof Error ? err.message : { key: 'notice.deleteFailed' });
     }
   };
+
+  const handleExportPackage = useCallback(async () => {
+    try {
+      if (hasUnsavedChanges) {
+        const ok = await saveCurrentToLibrary();
+        if (!ok) return;
+      }
+      const project = buildCurrentProject();
+      if (!project) return;
+      const settings = voiceSettingsRef.current;
+      const ctx: SpeechRequestContext = {
+        settings,
+        baseUrl: engineUrlsRef.current[settings.engine],
+        useTranslation: false,
+        translationLang: translationLangRef.current,
+        voices: voicesRef.current,
+        dictionary: dictionaryRef.current,
+      };
+      const audio: Array<{ lineIndex: number; request: SynthesizeRequest }> = [];
+      project.document.lines.forEach((line, lineIndex) => {
+        const request = buildSpeechRequest(line, ctx);
+        if (request) audio.push({ lineIndex, request });
+      });
+      const voice: ManifestVoice = {
+        engine: settings.engine,
+        voiceId: settings.voiceId,
+        speedScale: settings.speedScale,
+        pitchScale: settings.pitchScale,
+        intonationScale: settings.intonationScale,
+        volumeScale: settings.volumeScale,
+        styleWeight: settings.styleWeight,
+      };
+      const result = await window.aozoraApi.exportBookPackage({ project, audio, voice });
+      if (!result) return;
+      const title = project.document.title;
+      const missingNote =
+        result.missingAudio > 0
+          ? locale === 'ja'
+            ? `（未準備の音声 ${result.missingAudio} 件は含まれていません。「音声を準備」を先に実行してください）`
+            : ` (${result.missingAudio} lines without prepared audio were not included; run "Prepare audio" first)`
+          : '';
+      setInfoMessage(
+        locale === 'ja'
+          ? `「${title}」を書き出しました：音声 ${result.audioFiles} 件${missingNote}`
+          : `Exported "${title}": ${result.audioFiles} audio files${missingNote}`,
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    }
+  }, [buildCurrentProject, hasUnsavedChanges, locale, saveCurrentToLibrary]);
+
+  const handleImportPackage = useCallback(async () => {
+    try {
+      const result = await window.aozoraApi.importBookPackage();
+      if (!result) return;
+      await refreshLibrary();
+      const notice =
+        locale === 'ja'
+          ? `「${result.title}」をインポートしました（音声 ${result.audioFiles} 件）${
+              result.renamed ? ' ※同じIDの本があったため別名で保存しました' : ''
+            }`
+          : `Imported "${result.title}" (${result.audioFiles} audio files)${
+              result.renamed ? ' — saved under a new ID because a book with the same ID existed' : ''
+            }`;
+      handleOpenLibraryBook(result.id, notice);
+      setInfoMessage(notice);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    }
+  }, [locale, refreshLibrary]);
 
   const handleUpdateLineReading = (lineId: string, customReading: string | undefined) => {
     setDocument((prev) => {
@@ -2715,6 +2796,7 @@ export default function App() {
             currentDocumentTitle={document?.title}
             onOpenLibraryBook={handleOpenLibraryBook}
             onDeleteLibraryBook={(id) => void handleDeleteLibraryBook(id)}
+            onImportPackage={() => void handleImportPackage()}
             onOpenAozoraBrowser={() => setBrowserModalOpen(true)}
             showSamples={displaySettings.showSamples ?? true}
             speechSource={speechSource}
@@ -2759,6 +2841,7 @@ export default function App() {
           prepareAudio={prepareAudio}
           onPrepareAudio={handlePrepareAudio}
           onCancelPrepareAudio={handleCancelPrepareAudio}
+          onExportPackage={() => void handleExportPackage()}
           hasUnsavedChanges={hasUnsavedChanges}
           savingLibrary={savingLibrary}
           loadingDoc={loadingDoc}

@@ -1,0 +1,287 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import AdmZip from 'adm-zip';
+import type {
+  AozoraDocument,
+  BookPackageExportResult,
+  BookPackageImportResult,
+  ManifestVoice,
+  SavedBookProject,
+  SynthesizeRequest,
+} from '../../src/shared/types';
+import { runFfmpeg } from './audiobookExporter';
+import { speechCacheKey } from './speechCache';
+
+export const PACKAGE_FORMAT = 'aozoravoice-book-package';
+export const PACKAGE_VERSION = 1;
+
+export interface PackageAudioItem {
+  lineIndex: number;
+  request: SynthesizeRequest;
+}
+
+export interface PackageManifest {
+  format: typeof PACKAGE_FORMAT;
+  version: typeof PACKAGE_VERSION;
+  createdAt: string;
+  appVersion: string;
+  title: string;
+  author: string;
+  language: string;
+  translatedLangs: string[];
+  voice: ManifestVoice;
+  audio: Array<{ lineIndex: number; key: string; file: string }>;
+}
+
+function collectTranslatedLangs(doc: AozoraDocument): string[] {
+  const langs = new Set<string>();
+  for (const line of doc.lines) {
+    if (!line.translations) continue;
+    for (const [lang, text] of Object.entries(line.translations)) {
+      if (text && text.trim()) langs.add(lang);
+    }
+  }
+  return Array.from(langs);
+}
+
+function isSafeZipEntryName(name: string): boolean {
+  if (!name) return false;
+  if (name.includes('..')) return false;
+  if (name.startsWith('/') || name.startsWith('\\')) return false;
+  if (/^[a-zA-Z]:/.test(name)) return false;
+  return !path.posix.isAbsolute(name) && !path.win32.isAbsolute(name);
+}
+
+function isSafeCacheKey(key: string): boolean {
+  return /^[a-zA-Z0-9_-]+$/.test(key);
+}
+
+export async function exportBookPackage(opts: {
+  project: SavedBookProject;
+  audio: PackageAudioItem[];
+  voice: ManifestVoice;
+  cacheDir: string;
+  outPath: string;
+  appVersion: string;
+}): Promise<BookPackageExportResult> {
+  const { project, audio, voice, cacheDir, outPath, appVersion } = opts;
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'aozora-package-'));
+
+  try {
+    const zip = new AdmZip();
+    const audioEntries: PackageManifest['audio'] = [];
+    const knownKeys = new Map<string, boolean>();
+    let audioFiles = 0;
+    let missingAudio = 0;
+
+    for (const item of audio) {
+      const key = speechCacheKey(item.request);
+      let exists = knownKeys.get(key);
+      if (exists === undefined) {
+        const wavPath = path.join(cacheDir, `${key}.wav`);
+        try {
+          const stat = await fs.stat(wavPath);
+          exists = stat.isFile();
+        } catch {
+          exists = false;
+        }
+        knownKeys.set(key, exists);
+      }
+      if (!exists) {
+        missingAudio += 1;
+        continue;
+      }
+      if (audioEntries.some((entry) => entry.key === key)) continue;
+
+      const wavPath = path.join(cacheDir, `${key}.wav`);
+      const mp3Path = path.join(tempDir, `${key}.mp3`);
+      await runFfmpeg([
+        '-y',
+        '-i',
+        wavPath,
+        '-codec:a',
+        'libmp3lame',
+        '-b:a',
+        '64k',
+        '-ac',
+        '1',
+        mp3Path,
+      ]);
+      const mp3 = await fs.readFile(mp3Path);
+      const file = `audio/${key}.mp3`;
+      zip.addFile(file, mp3);
+      audioEntries.push({ lineIndex: item.lineIndex, key, file });
+      audioFiles += 1;
+    }
+
+    const manifest: PackageManifest = {
+      format: PACKAGE_FORMAT,
+      version: PACKAGE_VERSION,
+      createdAt: new Date().toISOString(),
+      appVersion,
+      title: project.document.title,
+      author: project.document.author,
+      language: project.document.language ?? 'ja',
+      translatedLangs: collectTranslatedLangs(project.document),
+      voice,
+      audio: audioEntries,
+    };
+
+    zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
+    zip.addFile('book.json', Buffer.from(JSON.stringify(project, null, 2), 'utf8'));
+
+    const buffer = zip.toBuffer();
+    await fs.mkdir(path.dirname(outPath), { recursive: true });
+    const tmpPath = `${outPath}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmpPath, buffer);
+    try {
+      await fs.rename(tmpPath, outPath);
+    } catch (err) {
+      await fs.unlink(tmpPath).catch(() => undefined);
+      throw err;
+    }
+
+    return { outPath, audioFiles, missingAudio, bytes: buffer.length };
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function importBookPackage(opts: {
+  filePath: string;
+  libraryDir: string;
+  cacheDir: string;
+  existingIds: string[];
+  save: (project: SavedBookProject) => Promise<unknown>;
+}): Promise<BookPackageImportResult> {
+  const { filePath, cacheDir, existingIds, save } = opts;
+
+  let zip: AdmZip;
+  try {
+    zip = new AdmZip(filePath);
+  } catch {
+    throw new Error('パッケージファイルを開けませんでした。');
+  }
+
+  for (const entry of zip.getEntries()) {
+    if (!isSafeZipEntryName(entry.entryName)) {
+      throw new Error(`不正なパスを含むパッケージです: ${entry.entryName}`);
+    }
+  }
+
+  const manifestEntry = zip.getEntry('manifest.json');
+  if (!manifestEntry) {
+    throw new Error('パッケージに manifest.json が含まれていません。');
+  }
+  let manifest: PackageManifest;
+  try {
+    manifest = JSON.parse(manifestEntry.getData().toString('utf8')) as PackageManifest;
+  } catch {
+    throw new Error('パッケージの manifest.json を読み込めませんでした。');
+  }
+  if (!manifest || manifest.format !== PACKAGE_FORMAT || manifest.version !== PACKAGE_VERSION) {
+    throw new Error('対応していないパッケージ形式またはバージョンです。');
+  }
+
+  const bookEntry = zip.getEntry('book.json');
+  if (!bookEntry) {
+    throw new Error('パッケージに book.json が含まれていません。');
+  }
+  let project: SavedBookProject;
+  try {
+    project = JSON.parse(bookEntry.getData().toString('utf8')) as SavedBookProject;
+  } catch {
+    throw new Error('パッケージの book.json を読み込めませんでした。');
+  }
+  if (
+    !project ||
+    typeof project !== 'object' ||
+    !project.id ||
+    !project.document ||
+    !Array.isArray(project.document.lines)
+  ) {
+    throw new Error('パッケージの本データの形式が正しくありません。');
+  }
+
+  const renamed = existingIds.includes(project.id);
+  const id = renamed ? `${project.id}-import-${Date.now()}` : project.id;
+  // The renderer saves with document.id, so a renamed import must rename the document too,
+  // otherwise saving it later would overwrite the existing book.
+  const nextProject: SavedBookProject = renamed
+    ? { ...project, id, document: { ...project.document, id } }
+    : project;
+  await save(nextProject);
+
+  const audio = Array.isArray(manifest.audio) ? manifest.audio : [];
+  const seenKeys = new Set<string>();
+  let audioFiles = 0;
+  let tempDir: string | null = null;
+
+  try {
+    for (const item of audio) {
+      if (!item || typeof item.key !== 'string' || !isSafeCacheKey(item.key)) {
+        throw new Error('パッケージの音声キーが不正です。');
+      }
+      if (seenKeys.has(item.key)) continue;
+      seenKeys.add(item.key);
+
+      const wavPath = path.join(cacheDir, `${item.key}.wav`);
+      let alreadyCached = false;
+      try {
+        const stat = await fs.stat(wavPath);
+        alreadyCached = stat.isFile();
+      } catch {
+        alreadyCached = false;
+      }
+      if (alreadyCached) {
+        audioFiles += 1;
+        continue;
+      }
+
+      if (typeof item.file !== 'string' || !isSafeZipEntryName(item.file)) {
+        throw new Error('パッケージの音声ファイルパスが不正です。');
+      }
+      const audioEntry = zip.getEntry(item.file);
+      if (!audioEntry) {
+        throw new Error(`パッケージに音声ファイルが含まれていません: ${item.file}`);
+      }
+
+      if (!tempDir) {
+        tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'aozora-package-import-'));
+        await fs.mkdir(cacheDir, { recursive: true });
+      }
+      const mp3Path = path.join(tempDir, `${item.key}.mp3`);
+      const wavOutPath = path.join(tempDir, `${item.key}.wav`);
+      await fs.writeFile(mp3Path, audioEntry.getData());
+      await runFfmpeg([
+        '-y',
+        '-i',
+        mp3Path,
+        '-ar',
+        '24000',
+        '-ac',
+        '1',
+        '-c:a',
+        'pcm_s16le',
+        wavOutPath,
+      ]);
+      const wav = await fs.readFile(wavOutPath);
+      const tmpWav = `${wavPath}.${process.pid}.${Date.now()}.tmp`;
+      await fs.writeFile(tmpWav, wav);
+      try {
+        await fs.rename(tmpWav, wavPath);
+      } catch (err) {
+        await fs.unlink(tmpWav).catch(() => undefined);
+        throw err;
+      }
+      audioFiles += 1;
+    }
+  } finally {
+    if (tempDir) {
+      await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  return { id, title: project.document.title, audioFiles, renamed };
+}

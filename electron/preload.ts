@@ -8,6 +8,7 @@ import type {
   AozoraSearchQuery,
   BulkDownloadProgress,
   AozoraWorksByAuthorQuery,
+  BookPackageExportRequest,
   ExportAudiobookRequest,
   ExportBookRequest,
   ExportProgressEvent,
@@ -105,6 +106,9 @@ const api: AozoraApi = {
   deleteLibraryBook: (id: string) => ipcRenderer.invoke('library:delete', id),
   updateLibraryBookPosition: (id: string, lastLineIndex: number) =>
     ipcRenderer.invoke('library:updatePosition', id, lastLineIndex),
+  exportBookPackage: (req: BookPackageExportRequest) =>
+    ipcRenderer.invoke('package:export', req),
+  importBookPackage: () => ipcRenderer.invoke('package:import'),
   analyzeMorphemesBatch: (texts: string[]) => ipcRenderer.invoke('morpheme:analyzeBatch', texts),
   getCachedMorphemes: (texts: string[]) => ipcRenderer.invoke('morpheme:getCached', texts),
   setUnsavedState: (hasUnsaved: boolean, title?: string) =>

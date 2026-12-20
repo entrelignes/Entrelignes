@@ -391,7 +391,7 @@ function sanitizeFileName(name: string): string {
   return capped || 'audiobook';
 }
 
-function runFfmpeg(args: string[]): Promise<void> {
+export function runFfmpeg(args: string[]): Promise<void> {
   const bin = ffmpegPath ? ffmpegPath.replace(/app\.asar([/\\])/, 'app.asar.unpacked$1') : null;
   if (!bin) {
     return Promise.reject(new Error('同梱FFmpegバイナリが見つかりませんでした。'));

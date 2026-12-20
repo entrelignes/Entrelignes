@@ -19,6 +19,7 @@ import {
   Mic,
   Minimize2,
   Moon,
+  Package,
   PanelLeftClose,
   PanelLeftOpen,
   Pause,
@@ -129,6 +130,7 @@ interface ScriptEditorProps {
   prepareAudio: PrepareAudioState | null;
   onPrepareAudio: () => void;
   onCancelPrepareAudio: () => void;
+  onExportPackage: () => void;
   hasUnsavedChanges: boolean;
   savingLibrary: boolean;
   loadingDoc?: boolean;
@@ -230,6 +232,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   prepareAudio,
   onPrepareAudio,
   onCancelPrepareAudio,
+  onExportPackage,
   hasUnsavedChanges,
   savingLibrary,
   loadingDoc = false,
@@ -1618,6 +1621,19 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 {tl('音声を準備', 'Prepare audio')}
               </>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onExportPackage}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-700"
+            title={tl(
+              '翻訳と準備済み音声を含む .avbook ファイルを書き出します',
+              'Export a .avbook file with translations and prepared audio',
+            )}
+          >
+            <Package className="h-3.5 w-3.5" />
+            {tl('共有パッケージ', 'Share package')}
           </button>
 
           <button
