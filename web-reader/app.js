@@ -1,0 +1,1283 @@
+import { readZip } from './zip.js';
+import { saveBook, listBooks, getBook, getAudioBlob, deleteBook } from './db.js';
+
+const STRINGS = {
+  en: {
+    appName: 'AozoraVoice Reader',
+    openBook: 'Open a book (.avbook)',
+    readingZip: 'Reading package…',
+    importingAudio: 'Preparing audio {n}/{total}…',
+    savingBook: 'Saving to device…',
+    imported: 'Added “{title}”.',
+    missingFiles: 'The package is missing manifest.json or book.json.',
+    missingAudio: 'Audio file missing from package: {file}',
+    invalidFormat: 'This file is not a valid AozoraVoice book package.',
+    unsupportedVersion: 'This book package version is not supported.',
+    openFailed: 'Could not open the book: {error}',
+    storedBooks: 'Saved books',
+    noBooks: 'No books yet. Open a .avbook file to get started.',
+    open: 'Open',
+    delete: 'Delete',
+    deleteConfirm: 'Delete “{title}” from this device?',
+    deleteFailed: 'Could not delete the book: {error}',
+    libraryError: 'Could not load the library: {error}',
+    storageUsage: '{used} MB used of {quota} MB',
+    theme: 'Theme',
+    auto: 'Auto',
+    light: 'Light',
+    dark: 'Dark',
+    language: 'Language',
+    back: 'Library',
+    chapter: 'Chapter',
+    chapters: 'Jump to chapter',
+    settings: 'Settings',
+    translation1: 'Translation 1',
+    translation2: 'Translation 2',
+    none: 'None',
+    showOriginal: 'Show original text',
+    fontSize: 'Font size',
+    speed: 'Speed',
+    repeatLine: 'Repeat line',
+    previousLine: 'Previous line',
+    nextLine: 'Next line',
+    play: 'Play',
+    pause: 'Pause',
+    playbackFailed: 'Could not play the audio.',
+    noAudio: 'This line has no audio.',
+    size: '{mb} MB',
+    added: 'Added {date}',
+  },
+  fr: {
+    appName: 'AozoraVoice Reader',
+    openBook: 'Ouvrir un livre (.avbook)',
+    readingZip: 'Lecture du paquet…',
+    importingAudio: 'Préparation de l’audio {n}/{total}…',
+    savingBook: 'Enregistrement sur l’appareil…',
+    imported: '« {title} » a été ajouté.',
+    missingFiles: 'Le paquet ne contient pas manifest.json ou book.json.',
+    missingAudio: 'Fichier audio introuvable dans le paquet : {file}',
+    invalidFormat: 'Ce fichier n’est pas un paquet de livre AozoraVoice valide.',
+    unsupportedVersion: 'Cette version de paquet de livre n’est pas prise en charge.',
+    openFailed: 'Impossible d’ouvrir le livre : {error}',
+    storedBooks: 'Livres enregistrés',
+    noBooks: 'Aucun livre pour le moment. Ouvrez un fichier .avbook pour commencer.',
+    open: 'Ouvrir',
+    delete: 'Supprimer',
+    deleteConfirm: 'Supprimer « {title} » de cet appareil ?',
+    deleteFailed: 'Impossible de supprimer le livre : {error}',
+    libraryError: 'Impossible de charger la bibliothèque : {error}',
+    storageUsage: '{used} Mo utilisés sur {quota} Mo',
+    theme: 'Thème',
+    auto: 'Auto',
+    light: 'Clair',
+    dark: 'Sombre',
+    language: 'Langue',
+    back: 'Bibliothèque',
+    chapter: 'Chapitre',
+    chapters: 'Aller au chapitre',
+    settings: 'Réglages',
+    translation1: 'Traduction 1',
+    translation2: 'Traduction 2',
+    none: 'Aucune',
+    showOriginal: 'Afficher le texte original',
+    fontSize: 'Taille du texte',
+    speed: 'Vitesse',
+    repeatLine: 'Répéter cette ligne',
+    previousLine: 'Ligne précédente',
+    nextLine: 'Ligne suivante',
+    play: 'Lire',
+    pause: 'Pause',
+    playbackFailed: 'Impossible de lire l’audio.',
+    noAudio: 'Aucun audio pour cette ligne.',
+    size: '{mb} Mo',
+    added: 'Ajouté le {date}',
+  },
+  ja: {
+    appName: 'AozoraVoice Reader',
+    openBook: '本を開く（.avbook）',
+    readingZip: 'パッケージを読み込み中…',
+    importingAudio: '音声を準備中 {n}/{total}…',
+    savingBook: '端末に保存中…',
+    imported: '「{title}」を追加しました。',
+    missingFiles: 'パッケージに manifest.json または book.json がありません。',
+    missingAudio: 'パッケージに音声ファイルがありません: {file}',
+    invalidFormat: '有効な AozoraVoice ブックパッケージではありません。',
+    unsupportedVersion: 'このブックパッケージのバージョンには対応していません。',
+    openFailed: '本を開けませんでした: {error}',
+    storedBooks: '保存した本',
+    noBooks: 'まだ本がありません。.avbook ファイルを開いてください。',
+    open: '開く',
+    delete: '削除',
+    deleteConfirm: '「{title}」をこの端末から削除しますか？',
+    deleteFailed: '削除できませんでした: {error}',
+    libraryError: '本の一覧を読み込めませんでした: {error}',
+    storageUsage: '使用容量 {used} MB / {quota} MB',
+    theme: 'テーマ',
+    auto: '自動',
+    light: 'ライト',
+    dark: 'ダーク',
+    language: '言語',
+    back: '本棚',
+    chapter: '章',
+    chapters: '章へ移動',
+    settings: '設定',
+    translation1: '翻訳 1',
+    translation2: '翻訳 2',
+    none: 'なし',
+    showOriginal: '原文を表示',
+    fontSize: '文字サイズ',
+    speed: '再生速度',
+    repeatLine: 'この行を繰り返す',
+    previousLine: '前の行',
+    nextLine: '次の行',
+    play: '再生',
+    pause: '一時停止',
+    playbackFailed: '音声を再生できませんでした。',
+    noAudio: 'この行には音声がありません。',
+    size: '{mb} MB',
+    added: '追加日 {date}',
+  },
+};
+
+const LANG_OPTIONS = [
+  { value: 'en', label: 'English' },
+  { value: 'fr', label: 'Français' },
+  { value: 'ja', label: '日本語' },
+];
+
+const RATES = [0.75, 1, 1.25, 1.5];
+
+function pickInitialLang() {
+  try {
+    const stored = localStorage.getItem('avreader:lang');
+    if (stored && STRINGS[stored]) return stored;
+  } catch {
+    // ignore storage failures
+  }
+  const nav = (typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en').toLowerCase();
+  if (nav.startsWith('ja')) return 'ja';
+  if (nav.startsWith('fr')) return 'fr';
+  return 'en';
+}
+
+let uiLang = pickInitialLang();
+let root = null;
+let session = null;
+let libraryRefs = null;
+let audioUrl = null;
+let playToken = 0;
+
+const audio = new Audio();
+audio.preload = 'auto';
+
+function t(key, vars) {
+  const table = STRINGS[uiLang] || STRINGS.en;
+  let template = table[key] !== undefined ? table[key] : STRINGS.en[key] !== undefined ? STRINGS.en[key] : key;
+  if (vars) {
+    for (const [name, value] of Object.entries(vars)) {
+      template = template.replaceAll(`{${name}}`, String(value));
+    }
+  }
+  return template;
+}
+
+function langName(code) {
+  if (!code) return '';
+  try {
+    if (typeof Intl !== 'undefined' && Intl.DisplayNames) {
+      const display = new Intl.DisplayNames([uiLang], { type: 'language' });
+      const name = display.of(code);
+      if (name) return name;
+    }
+  } catch {
+    // fall through
+  }
+  return String(code).toUpperCase();
+}
+
+function safeGetItem(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // ignore storage failures
+  }
+}
+
+function loadJson(key, fallback) {
+  const raw = safeGetItem(key);
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed === null || parsed === undefined ? fallback : parsed;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJson(key, value) {
+  safeSetItem(key, JSON.stringify(value));
+}
+
+function getThemePref() {
+  const pref = safeGetItem('avreader:theme');
+  return pref === 'light' || pref === 'dark' || pref === 'auto' ? pref : 'auto';
+}
+
+function applyTheme() {
+  const pref = getThemePref();
+  if (pref === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.dataset.theme = pref;
+}
+
+function themeLabel(pref) {
+  if (pref === 'light') return t('light');
+  if (pref === 'dark') return t('dark');
+  return t('auto');
+}
+
+function refreshThemeButtons() {
+  document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+    btn.textContent = `${t('theme')}: ${themeLabel(getThemePref())}`;
+  });
+}
+
+function cycleTheme() {
+  const order = ['auto', 'light', 'dark'];
+  const next = order[(order.indexOf(getThemePref()) + 1) % order.length];
+  safeSetItem('avreader:theme', next);
+  applyTheme();
+  refreshThemeButtons();
+}
+
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  if (props) {
+    for (const [key, value] of Object.entries(props)) {
+      if (value === null || value === undefined || value === false) continue;
+      if (key === 'class') {
+        el.className = value;
+      } else if (key === 'text') {
+        el.textContent = String(value);
+      } else if (key === 'on') {
+        for (const [eventName, handler] of Object.entries(value)) {
+          el.addEventListener(eventName, handler);
+        }
+      } else if (key === 'dataset') {
+        Object.assign(el.dataset, value);
+      } else if (key === 'style') {
+        for (const [styleName, styleValue] of Object.entries(value)) {
+          el.style.setProperty(styleName, styleValue);
+        }
+      } else if (key in el && typeof value !== 'string') {
+        el[key] = value;
+      } else {
+        el.setAttribute(key, value === true ? '' : String(value));
+      }
+    }
+  }
+  const appendChild = (child) => {
+    if (child === null || child === undefined || child === false) return;
+    if (typeof child === 'string' || typeof child === 'number') {
+      el.appendChild(document.createTextNode(String(child)));
+    } else if (Array.isArray(child)) {
+      child.forEach(appendChild);
+    } else {
+      el.appendChild(child);
+    }
+  };
+  children.forEach(appendChild);
+  return el;
+}
+
+function setUiLang(lang) {
+  if (!STRINGS[lang] || lang === uiLang) return;
+  uiLang = lang;
+  safeSetItem('avreader:lang', lang);
+  document.documentElement.lang = lang;
+  if (session) {
+    const scrollY = window.scrollY;
+    renderReading();
+    requestAnimationFrame(() => window.scrollTo(0, scrollY));
+  } else {
+    renderLibrary();
+  }
+}
+
+function langSelectElement() {
+  const select = h(
+    'select',
+    {
+      class: 'lang-select',
+      'aria-label': t('language'),
+      on: {
+        change: (event) => setUiLang(event.target.value),
+      },
+    },
+    LANG_OPTIONS.map((opt) => h('option', { value: opt.value, text: opt.label })),
+  );
+  select.value = uiLang;
+  return select;
+}
+
+function themeButton() {
+  return h('button', {
+    class: 'btn ghost',
+    type: 'button',
+    'data-theme-toggle': '1',
+    on: { click: cycleTheme },
+    text: `${t('theme')}: ${themeLabel(getThemePref())}`,
+  });
+}
+
+function endSession() {
+  playToken += 1;
+  try {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  } catch {
+    // ignore
+  }
+  if (audioUrl) {
+    URL.revokeObjectURL(audioUrl);
+    audioUrl = null;
+  }
+  session = null;
+}
+
+audio.addEventListener('ended', () => {
+  const s = session;
+  if (!s) return;
+  if (s.repeatLine) {
+    try {
+      audio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    const promise = audio.play();
+    if (promise && typeof promise.catch === 'function') promise.catch(() => {});
+    return;
+  }
+  const next = nextAudioPos(s, s.currentPos + 1);
+  if (next !== null) {
+    startLine(next);
+  } else {
+    s.isPlaying = false;
+    s.audioPos = null;
+    updatePlayerUI();
+  }
+});
+
+audio.addEventListener('error', () => {
+  const s = session;
+  if (!s) return;
+  s.isPlaying = false;
+  updatePlayerUI();
+  if (s.audioPos !== null) setPlayerMessage(t('playbackFailed'));
+});
+
+function lineKeyForPos(s, pos) {
+  const line = s.lines[pos];
+  if (!line) return null;
+  const byIndex = line.index !== undefined ? s.lineAudioKeys.get(Number(line.index)) : undefined;
+  if (byIndex) return byIndex;
+  return s.lineAudioKeys.get(pos) || null;
+}
+
+function nextAudioPos(s, fromPos) {
+  for (const p of s.audioPositions) {
+    if (p >= fromPos) return p;
+  }
+  return null;
+}
+
+function prevAudioPos(s, beforePos) {
+  for (let i = s.audioPositions.length - 1; i >= 0; i -= 1) {
+    if (s.audioPositions[i] < beforePos) return s.audioPositions[i];
+  }
+  return null;
+}
+
+function setAudioSource(blob) {
+  if (audioUrl) {
+    URL.revokeObjectURL(audioUrl);
+    audioUrl = null;
+  }
+  audioUrl = URL.createObjectURL(blob);
+  audio.src = audioUrl;
+}
+
+async function getBlobCached(s, key) {
+  if (s.blobCache.has(key)) return s.blobCache.get(key);
+  const blob = await getAudioBlob(s.book.id, key);
+  if (blob) s.blobCache.set(key, blob);
+  return blob;
+}
+
+function setPlayerMessage(message) {
+  if (session && session.messageEl) session.messageEl.textContent = message || '';
+}
+
+function updatePlayerUI() {
+  const s = session;
+  if (!s) return;
+  if (s.playBtn) {
+    s.playBtn.textContent = s.isPlaying ? '⏸' : '▶';
+    s.playBtn.setAttribute('aria-label', s.isPlaying ? t('pause') : t('play'));
+  }
+  if (s.repeatBtn) {
+    s.repeatBtn.classList.toggle('active', !!s.repeatLine);
+    s.repeatBtn.setAttribute('aria-pressed', String(!!s.repeatLine));
+  }
+}
+
+function scrollCard(card, smooth) {
+  if (!card) return;
+  const rect = card.getBoundingClientRect();
+  const target = window.scrollY + rect.top - Math.max(120, window.innerHeight * 0.28);
+  window.scrollTo({ top: Math.max(0, target), behavior: smooth ? 'smooth' : 'auto' });
+}
+
+function selectPos(pos, options) {
+  const s = session;
+  if (!s) return;
+  const opts = options || {};
+  if (!Number.isInteger(pos) || pos < 0 || pos >= s.lines.length) return;
+  const previous = s.currentPos;
+  if (previous !== null && previous !== undefined && previous !== pos) {
+    const oldCard = s.cards[previous];
+    if (oldCard) oldCard.classList.remove('current');
+  }
+  s.currentPos = pos;
+  const card = s.cards[pos];
+  if (card) card.classList.add('current');
+  if (opts.record !== false) safeSetItem(`avreader:pos:${s.book.id}`, String(pos));
+  updateChapterSelect();
+  if (opts.scroll && card) scrollCard(card, !!opts.smooth);
+}
+
+function updateChapterSelect() {
+  const s = session;
+  if (!s || !s.chapterSelect) return;
+  const line = s.lines[s.currentPos];
+  if (!line) return;
+  let chapter = s.chapters.find((c) => Number(c.index) === Number(line.chapterIndex));
+  if (!chapter) {
+    for (const c of s.chapters) {
+      if (Number(c.startLineIndex) <= s.currentPos) chapter = c;
+    }
+  }
+  if (chapter && chapter.index !== undefined) s.chapterSelect.value = String(chapter.index);
+}
+
+async function startLine(pos, options) {
+  const s = session;
+  if (!s) return false;
+  const opts = options || {};
+  if (!Number.isInteger(pos) || pos < 0 || pos >= s.lines.length) return false;
+  const token = ++playToken;
+  selectPos(pos, { scroll: true, smooth: opts.smooth !== false, record: true });
+  const key = lineKeyForPos(s, pos);
+  if (!key) {
+    setPlayerMessage(t('noAudio'));
+    if (s.isPlaying) {
+      s.isPlaying = false;
+      updatePlayerUI();
+    }
+    return false;
+  }
+  setPlayerMessage('');
+  try {
+    const blob = await getBlobCached(s, key);
+    if (token !== playToken || session !== s) return false;
+    if (!blob) {
+      setPlayerMessage(t('noAudio'));
+      if (s.isPlaying) {
+        s.isPlaying = false;
+        updatePlayerUI();
+      }
+      return false;
+    }
+    setAudioSource(blob);
+    s.audioPos = pos;
+    audio.playbackRate = s.rate;
+    s.isPlaying = true;
+    updatePlayerUI();
+    await audio.play();
+    if (token !== playToken || session !== s) return false;
+    return true;
+  } catch (err) {
+    if (token !== playToken || session !== s) return false;
+    s.isPlaying = false;
+    updatePlayerUI();
+    setPlayerMessage(t('playbackFailed'));
+    return false;
+  }
+}
+
+function togglePlay() {
+  const s = session;
+  if (!s) return;
+  if (s.isPlaying) {
+    audio.pause();
+    s.isPlaying = false;
+    updatePlayerUI();
+    return;
+  }
+  if (s.audioPos === s.currentPos && audioUrl && audio.src) {
+    setPlayerMessage('');
+    audio.playbackRate = s.rate;
+    s.isPlaying = true;
+    updatePlayerUI();
+    const promise = audio.play();
+    if (promise && typeof promise.catch === 'function') {
+      promise.catch(() => {
+        if (session !== s) return;
+        s.isPlaying = false;
+        updatePlayerUI();
+        setPlayerMessage(t('playbackFailed'));
+      });
+    }
+    return;
+  }
+  const key = lineKeyForPos(s, s.currentPos);
+  const target = key ? s.currentPos : nextAudioPos(s, s.currentPos);
+  if (target === null) {
+    setPlayerMessage(t('noAudio'));
+    return;
+  }
+  startLine(target);
+}
+
+function goPrev() {
+  const s = session;
+  if (!s) return;
+  const target = prevAudioPos(s, s.currentPos);
+  if (target !== null) {
+    startLine(target);
+  } else if (lineKeyForPos(s, s.currentPos)) {
+    startLine(s.currentPos);
+  }
+}
+
+function goNext() {
+  const s = session;
+  if (!s) return;
+  const target = nextAudioPos(s, s.currentPos + 1);
+  if (target !== null) startLine(target);
+}
+
+function buildSettings(s) {
+  const stored = loadJson(`avreader:settings:${s.book.id}`, {});
+  const src = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+  const defaultTrans1 = s.translatedLangs.length > 0 ? s.translatedLangs[0] : 'none';
+  const settings = {
+    trans1: typeof src.trans1 === 'string' ? src.trans1 : defaultTrans1,
+    trans2: typeof src.trans2 === 'string' ? src.trans2 : 'none',
+    showOriginal: src.showOriginal !== false,
+    fontSize: Number.isFinite(Number(src.fontSize)) ? Math.round(Number(src.fontSize)) : 18,
+  };
+  if (typeof src.showOriginal !== 'boolean') settings.showOriginal = true;
+  settings.fontSize = Math.min(28, Math.max(14, settings.fontSize));
+  const valid = ['none', ...s.translatedLangs];
+  if (!valid.includes(settings.trans1)) settings.trans1 = defaultTrans1;
+  if (!valid.includes(settings.trans2)) settings.trans2 = 'none';
+  return settings;
+}
+
+function saveSettings(s) {
+  saveJson(`avreader:settings:${s.book.id}`, s.settings);
+}
+
+function buildLineCard(s, line, pos) {
+  const isChapter = line.type === 'chapter';
+  const card = h('article', {
+    class: `line-card${isChapter ? ' chapter-card' : ''}${line.type === 'dialogue' ? ' dialogue-card' : ''}`,
+    dataset: { pos: String(pos) },
+  });
+  const playBtn = h('button', {
+    class: 'play-line',
+    type: 'button',
+    'aria-label': t('play'),
+    title: t('play'),
+    text: '▶',
+    on: {
+      click: (event) => {
+        event.stopPropagation();
+        startLine(pos);
+      },
+    },
+  });
+  const body = h('div', { class: 'line-body' });
+  const text =
+    line.displayText !== null && line.displayText !== undefined && line.displayText !== ''
+      ? String(line.displayText)
+      : String(line.readingText || '');
+
+  if (isChapter) {
+    body.appendChild(h('h2', { class: 'chapter-heading', text }));
+  } else {
+    if (line.type === 'dialogue' && line.character) {
+      body.appendChild(h('div', { class: 'speaker-label', text: String(line.character) }));
+    }
+    if (s.settings.showOriginal) {
+      body.appendChild(h('p', { class: 'original-text', text }));
+    }
+  }
+
+  const langs = [s.settings.trans1, s.settings.trans2];
+  const seen = new Set();
+  langs.forEach((lang, idx) => {
+    if (!lang || lang === 'none' || seen.has(lang)) return;
+    seen.add(lang);
+    const translations = line.translations;
+    if (!translations || typeof translations !== 'object') return;
+    const raw = translations[lang];
+    if (typeof raw !== 'string' || raw.trim() === '') return;
+    body.appendChild(
+      h(
+        'div',
+        { class: `translation-box translation-${idx + 1}` },
+        h('span', { class: 'translation-lang', text: langName(lang) }),
+        h('p', { class: 'translation-text', text: raw }),
+      ),
+    );
+  });
+
+  card.append(playBtn, body);
+  card.addEventListener('click', (event) => {
+    if (event.target && event.target.closest && event.target.closest('button')) return;
+    selectPos(pos);
+  });
+  return card;
+}
+
+function renderLines(s) {
+  const list = s.listEl;
+  if (!list) return;
+  list.textContent = '';
+  s.cards = [];
+  const fragment = document.createDocumentFragment();
+  s.lines.forEach((line, pos) => {
+    const card = buildLineCard(s, line, pos);
+    s.cards.push(card);
+    fragment.appendChild(card);
+  });
+  list.appendChild(fragment);
+  if (s.currentPos !== null && s.currentPos !== undefined && s.cards[s.currentPos]) {
+    s.cards[s.currentPos].classList.add('current');
+  }
+}
+
+function rerenderLinesPreservingPosition(s) {
+  const marker = s.cards[s.currentPos];
+  const beforeTop = marker ? marker.getBoundingClientRect().top : null;
+  renderLines(s);
+  if (beforeTop !== null && s.cards[s.currentPos]) {
+    const afterTop = s.cards[s.currentPos].getBoundingClientRect().top;
+    window.scrollBy(0, afterTop - beforeTop);
+  }
+}
+
+function makeLangOptionList(s) {
+  return [
+    h('option', { value: 'none', text: t('none') }),
+    ...s.translatedLangs.map((lang) => h('option', { value: lang, text: langName(lang) })),
+  ];
+}
+
+function renderReading() {
+  const s = session;
+  if (!s || !root) return;
+  root.textContent = '';
+
+  const screen = h('div', {
+    class: 'screen reader-screen',
+    style: { '--reader-font-size': `${s.settings.fontSize}px` },
+  });
+  s.screen = screen;
+
+  const listEl = h('main', { class: 'lines' });
+  s.listEl = listEl;
+
+  const chapterOptions = s.chapters.map((chapter) =>
+    h('option', {
+      value: String(chapter.index),
+      text: chapter.title ? String(chapter.title) : `${t('chapter')} ${chapter.index}`,
+    }),
+  );
+  const chapterSelect = h(
+    'select',
+    {
+      class: 'chapter-select',
+      'aria-label': t('chapters'),
+      on: {
+        change: (event) => {
+          const chapter = s.chapters.find((c) => String(c.index) === event.target.value);
+          if (!chapter) return;
+          audio.pause();
+          s.isPlaying = false;
+          s.audioPos = null;
+          updatePlayerUI();
+          const start = Math.min(
+            s.lines.length - 1,
+            Math.max(0, Number.isFinite(Number(chapter.startLineIndex)) ? Number(chapter.startLineIndex) : 0),
+          );
+          selectPos(start, { scroll: true, smooth: true, record: true });
+        },
+      },
+    },
+    chapterOptions,
+  );
+  s.chapterSelect = chapterSelect;
+
+  const settingsBtn = h('button', {
+    class: 'btn ghost',
+    type: 'button',
+    'aria-label': t('settings'),
+    'aria-expanded': String(!!s.settingsOpen),
+    text: `⚙ ${t('settings')}`,
+    on: {
+      click: () => {
+        s.settingsOpen = !s.settingsOpen;
+        if (panel) panel.hidden = !s.settingsOpen;
+        settingsBtn.setAttribute('aria-expanded', String(!!s.settingsOpen));
+      },
+    },
+  });
+
+  const top = h(
+    'header',
+    { class: 'top-bar' },
+    h('button', {
+      class: 'btn ghost',
+      type: 'button',
+      text: `← ${t('back')}`,
+      on: { click: () => renderLibrary() },
+    }),
+    h('div', { class: 'top-title', text: s.book.title || '' }),
+    h('div', { class: 'top-actions' }, chapterSelect, settingsBtn),
+  );
+
+  const trans1Select = h(
+    'select',
+    {
+      'aria-label': t('translation1'),
+      on: {
+        change: (event) => {
+          s.settings.trans1 = event.target.value;
+          saveSettings(s);
+          rerenderLinesPreservingPosition(s);
+        },
+      },
+    },
+    makeLangOptionList(s),
+  );
+  trans1Select.value = s.settings.trans1;
+
+  const trans2Select = h(
+    'select',
+    {
+      'aria-label': t('translation2'),
+      on: {
+        change: (event) => {
+          s.settings.trans2 = event.target.value;
+          saveSettings(s);
+          rerenderLinesPreservingPosition(s);
+        },
+      },
+    },
+    makeLangOptionList(s),
+  );
+  trans2Select.value = s.settings.trans2;
+
+  const showOriginalInput = h('input', {
+    type: 'checkbox',
+    on: {
+      change: (event) => {
+        s.settings.showOriginal = event.target.checked;
+        saveSettings(s);
+        rerenderLinesPreservingPosition(s);
+      },
+    },
+  });
+  showOriginalInput.checked = s.settings.showOriginal;
+
+  const fontSizeValue = h('span', { class: 'font-size-value', text: `${s.settings.fontSize}px` });
+  const fontSizeInput = h('input', {
+    type: 'range',
+    min: '14',
+    max: '28',
+    step: '1',
+    'aria-label': t('fontSize'),
+    on: {
+      input: (event) => {
+        const value = Math.min(28, Math.max(14, Number(event.target.value) || 18));
+        s.settings.fontSize = value;
+        saveSettings(s);
+        screen.style.setProperty('--reader-font-size', `${value}px`);
+        fontSizeValue.textContent = `${value}px`;
+      },
+    },
+  });
+  fontSizeInput.value = String(s.settings.fontSize);
+
+  const panel = h(
+    'section',
+    { class: 'settings-panel' },
+    h(
+      'div',
+      { class: 'settings-grid' },
+      h('label', { class: 'setting-row' }, h('span', { text: t('translation1') }), trans1Select),
+      h('label', { class: 'setting-row' }, h('span', { text: t('translation2') }), trans2Select),
+      h(
+        'label',
+        { class: 'setting-row setting-check' },
+        h('span', { text: t('showOriginal') }),
+        showOriginalInput,
+      ),
+      h(
+        'label',
+        { class: 'setting-row' },
+        h('span', { text: t('fontSize') }),
+        h('span', { class: 'range-wrap' }, fontSizeInput, fontSizeValue),
+      ),
+      h('div', { class: 'setting-row' }, h('span', { text: t('theme') }), themeButton()),
+    ),
+  );
+  panel.hidden = !s.settingsOpen;
+
+  const prevBtn = h('button', {
+    class: 'player-btn',
+    type: 'button',
+    'aria-label': t('previousLine'),
+    title: t('previousLine'),
+    text: '⏮',
+    on: { click: goPrev },
+  });
+  const playBtn = h('button', {
+    class: 'player-btn primary-play',
+    type: 'button',
+    'aria-label': t('play'),
+    text: '▶',
+    on: { click: togglePlay },
+  });
+  const nextBtn = h('button', {
+    class: 'player-btn',
+    type: 'button',
+    'aria-label': t('nextLine'),
+    title: t('nextLine'),
+    text: '⏭',
+    on: { click: goNext },
+  });
+  const repeatBtn = h(
+    'button',
+    {
+      class: 'player-btn repeat-btn',
+      type: 'button',
+      'aria-label': t('repeatLine'),
+      title: t('repeatLine'),
+      'aria-pressed': String(!!s.repeatLine),
+      on: {
+        click: () => {
+          s.repeatLine = !s.repeatLine;
+          updatePlayerUI();
+        },
+      },
+    },
+    h('span', { text: '↻' }),
+    h('span', { class: 'repeat-label', text: t('repeatLine') }),
+  );
+  const speedSelect = h(
+    'select',
+    {
+      class: 'speed-select',
+      'aria-label': t('speed'),
+      on: {
+        change: (event) => {
+          const rate = Number(event.target.value);
+          if (!RATES.includes(rate)) return;
+          s.rate = rate;
+          audio.playbackRate = rate;
+          safeSetItem('avreader:rate', String(rate));
+        },
+      },
+    },
+    RATES.map((rate) => h('option', { value: String(rate), text: `${rate}×` })),
+  );
+  speedSelect.value = String(s.rate);
+  const messageEl = h('div', { class: 'player-message', role: 'status' });
+  s.playBtn = playBtn;
+  s.repeatBtn = repeatBtn;
+  s.messageEl = messageEl;
+
+  const playerBar = h(
+    'footer',
+    { class: 'player-bar' },
+    h('div', { class: 'player-controls' }, prevBtn, playBtn, nextBtn),
+    h('div', { class: 'player-options' }, speedSelect, repeatBtn),
+    messageEl,
+  );
+
+  renderLines(s);
+  screen.append(top, panel, listEl, playerBar);
+  root.appendChild(screen);
+
+  updatePlayerUI();
+  updateChapterSelect();
+  audio.playbackRate = s.rate;
+  document.title = s.book.title ? `${s.book.title} — ${t('appName')}` : t('appName');
+}
+
+async function openBook(bookId) {
+  try {
+    const book = await getBook(bookId);
+    if (!book) return;
+    const project = book.project && typeof book.project === 'object' ? book.project : {};
+    const doc = project.document && typeof project.document === 'object' ? project.document : {};
+    const lines = Array.isArray(doc.lines) ? doc.lines : [];
+    const chapters = Array.isArray(doc.chapters)
+      ? doc.chapters.filter((c) => c && typeof c === 'object')
+      : [];
+    const manifest = book.manifest && typeof book.manifest === 'object' ? book.manifest : {};
+    const translatedLangs = Array.isArray(manifest.translatedLangs)
+      ? manifest.translatedLangs.filter((lang) => typeof lang === 'string' && lang)
+      : Array.isArray(book.translatedLangs)
+        ? book.translatedLangs.filter((lang) => typeof lang === 'string' && lang)
+        : [];
+
+    endSession();
+
+    const s = {
+      book,
+      manifest,
+      project,
+      doc,
+      lines,
+      chapters,
+      translatedLangs,
+      lineAudioKeys: new Map(),
+      audioPositions: [],
+      blobCache: new Map(),
+      cards: [],
+      currentPos: 0,
+      audioPos: null,
+      isPlaying: false,
+      repeatLine: false,
+      rate: loadRate(),
+      settingsOpen: false,
+    };
+
+    const audioList = Array.isArray(manifest.audio) ? manifest.audio : [];
+    for (const item of audioList) {
+      if (!item || typeof item.key !== 'string') continue;
+      const lineIndex = Number(item.lineIndex);
+      if (!Number.isFinite(lineIndex)) continue;
+      if (!s.lineAudioKeys.has(lineIndex)) s.lineAudioKeys.set(lineIndex, item.key);
+    }
+    for (let pos = 0; pos < lines.length; pos += 1) {
+      if (lineKeyForPos(s, pos)) s.audioPositions.push(pos);
+    }
+
+    s.settings = buildSettings(s);
+
+    let startPos = 0;
+    if (lines.length > 0) {
+      const saved = safeGetItem(`avreader:pos:${book.id}`);
+      if (saved !== null && saved !== '') {
+        const n = Number(saved);
+        if (Number.isInteger(n) && n >= 0 && n < lines.length) startPos = n;
+      } else if (
+        Number.isInteger(project.lastLineIndex) &&
+        project.lastLineIndex >= 0 &&
+        project.lastLineIndex < lines.length
+      ) {
+        startPos = project.lastLineIndex;
+      }
+    }
+    s.currentPos = startPos;
+
+    session = s;
+    libraryRefs = null;
+    renderReading();
+    requestAnimationFrame(() => {
+      if (session === s && s.cards[startPos]) scrollCard(s.cards[startPos], false);
+    });
+  } catch (err) {
+    renderLibrary();
+    setLibraryStatus(t('openFailed', { error: err && err.message ? err.message : String(err) }), true);
+  }
+}
+
+function loadRate() {
+  const raw = safeGetItem('avreader:rate');
+  const n = Number(raw);
+  return RATES.includes(n) ? n : 1;
+}
+
+function setLibraryStatus(message, isError) {
+  const refs = libraryRefs;
+  if (!refs) return;
+  refs.statusEl.textContent = message || '';
+  refs.statusEl.classList.toggle('error', !!isError);
+}
+
+function buildBookItem(book) {
+  const title = book.title || t('appName');
+  const badges = [];
+  if (book.language) {
+    badges.push(h('span', { class: 'badge', text: String(book.language).toUpperCase() }));
+  }
+  const langs = Array.isArray(book.translatedLangs) ? book.translatedLangs : [];
+  for (const lang of langs) {
+    badges.push(h('span', { class: 'badge translated', text: `→ ${langName(lang)}` }));
+  }
+  const sizeMb = ((Number(book.sizeBytes) || 0) / (1024 * 1024)).toFixed(2);
+  let added = '';
+  try {
+    const date = new Date(book.addedAt);
+    if (!Number.isNaN(date.getTime())) added = t('added', { date: date.toLocaleDateString(uiLang) });
+  } catch {
+    added = '';
+  }
+  return h(
+    'li',
+    { class: 'book-item' },
+    h(
+      'div',
+      { class: 'book-info' },
+      h('h3', { class: 'book-title', text: title }),
+      h('p', { class: 'book-author', text: book.author ? String(book.author) : '' }),
+      h('div', { class: 'badges' }, badges),
+      h(
+        'p',
+        { class: 'book-meta', text: [t('size', { mb: sizeMb }), added].filter(Boolean).join(' · ') },
+      ),
+    ),
+    h(
+      'div',
+      { class: 'book-actions' },
+      h('button', {
+        class: 'btn primary',
+        type: 'button',
+        text: t('open'),
+        on: { click: () => openBook(book.id) },
+      }),
+      h('button', {
+        class: 'btn danger',
+        type: 'button',
+        text: t('delete'),
+        on: { click: () => handleDeleteBook(book) },
+      }),
+    ),
+  );
+}
+
+async function handleDeleteBook(book) {
+  const title = book.title || t('appName');
+  if (!window.confirm(t('deleteConfirm', { title }))) return;
+  try {
+    await deleteBook(book.id);
+    setLibraryStatus('');
+    await refreshBookList();
+  } catch (err) {
+    setLibraryStatus(t('deleteFailed', { error: err && err.message ? err.message : String(err) }), true);
+  }
+}
+
+async function refreshBookList() {
+  const refs = libraryRefs;
+  if (!refs) return;
+  let books;
+  try {
+    books = await listBooks();
+  } catch (err) {
+    setLibraryStatus(t('libraryError', { error: err && err.message ? err.message : String(err) }), true);
+    return;
+  }
+  if (libraryRefs !== refs) return;
+  refs.listEl.textContent = '';
+  if (!books.length) {
+    refs.listEl.appendChild(h('li', { class: 'empty-state', text: t('noBooks') }));
+  } else {
+    for (const book of books) {
+      refs.listEl.appendChild(buildBookItem(book));
+    }
+  }
+  updateStorageInfo(refs.storageEl);
+}
+
+async function updateStorageInfo(el) {
+  if (!el) return;
+  if (!navigator.storage || typeof navigator.storage.estimate !== 'function') {
+    el.textContent = '';
+    return;
+  }
+  try {
+    const estimate = await navigator.storage.estimate();
+    const used = Number(estimate && estimate.usage) || 0;
+    const quota = Number(estimate && estimate.quota) || 0;
+    const toMB = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
+    el.textContent = t('storageUsage', { used: toMB(used), quota: toMB(quota) });
+  } catch {
+    el.textContent = '';
+  }
+}
+
+async function handlePackageFile(file) {
+  setLibraryStatus(t('readingZip'));
+  try {
+    const buffer = await file.arrayBuffer();
+    const entries = await readZip(buffer);
+    const manifestBytes = entries.get('manifest.json');
+    const bookBytes = entries.get('book.json');
+    if (!manifestBytes || !bookBytes) throw new Error(t('missingFiles'));
+
+    let manifest;
+    let project;
+    try {
+      manifest = JSON.parse(new TextDecoder('utf-8').decode(manifestBytes));
+    } catch {
+      throw new Error(t('invalidFormat'));
+    }
+    try {
+      project = JSON.parse(new TextDecoder('utf-8').decode(bookBytes));
+    } catch {
+      throw new Error(t('invalidFormat'));
+    }
+    if (!manifest || typeof manifest !== 'object' || manifest.format !== 'aozoravoice-book-package') {
+      throw new Error(t('invalidFormat'));
+    }
+    if (manifest.version !== 1) throw new Error(t('unsupportedVersion'));
+    if (
+      !project ||
+      typeof project !== 'object' ||
+      !project.id ||
+      !project.document ||
+      !Array.isArray(project.document.lines)
+    ) {
+      throw new Error(t('invalidFormat'));
+    }
+
+    const audioList = Array.isArray(manifest.audio) ? manifest.audio : [];
+    const audioMap = new Map();
+    const uniqueKeys = new Set();
+    for (const item of audioList) {
+      if (item && typeof item.key === 'string' && !uniqueKeys.has(item.key)) uniqueKeys.add(item.key);
+    }
+    const total = uniqueKeys.size;
+    let done = 0;
+    for (const item of audioList) {
+      if (!item || typeof item.key !== 'string' || typeof item.file !== 'string') continue;
+      if (audioMap.has(item.key)) continue;
+      const data = entries.get(item.file);
+      if (!data) throw new Error(t('missingAudio', { file: item.file }));
+      audioMap.set(item.key, data);
+      done += 1;
+      setLibraryStatus(t('importingAudio', { n: done, total }));
+      if (done % 20 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    setLibraryStatus(t('savingBook'));
+    await saveBook(manifest, project, audioMap);
+
+    if (!safeGetItem('avreader:persisted')) {
+      safeSetItem('avreader:persisted', '1');
+      if (navigator.storage && typeof navigator.storage.persist === 'function') {
+        navigator.storage.persist().catch(() => {});
+      }
+    }
+
+    const title = manifest.title || project.document.title || '';
+    setLibraryStatus(t('imported', { title }));
+    await refreshBookList();
+  } catch (err) {
+    setLibraryStatus(t('openFailed', { error: err && err.message ? err.message : String(err) }), true);
+  }
+}
+
+function renderLibrary() {
+  if (!root) return;
+  if (session) endSession();
+  root.textContent = '';
+  document.title = t('appName');
+
+  const screen = h('div', { class: 'screen library-screen' });
+
+  const statusEl = h('p', { class: 'status', role: 'status' });
+  const storageEl = h('p', { class: 'storage-info' });
+  const listEl = h('ul', { class: 'book-list' });
+
+  const fileInput = h('input', {
+    type: 'file',
+    accept: '.avbook,application/zip',
+    class: 'visually-hidden',
+    tabindex: '-1',
+  });
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (file) handlePackageFile(file);
+  });
+
+  const openBtn = h('button', {
+    class: 'btn primary big',
+    type: 'button',
+    text: t('openBook'),
+    on: { click: () => fileInput.click() },
+  });
+
+  const header = h(
+    'header',
+    { class: 'library-header' },
+    h('h1', { class: 'app-name', text: t('appName') }),
+    h('div', { class: 'header-actions' }, langSelectElement(), themeButton()),
+  );
+
+  screen.append(
+    header,
+    h(
+      'section',
+      { class: 'library-open' },
+      openBtn,
+      fileInput,
+      statusEl,
+      storageEl,
+    ),
+    h('h2', { class: 'section-title', text: t('storedBooks') }),
+    listEl,
+  );
+  root.appendChild(screen);
+
+  libraryRefs = { statusEl, storageEl, listEl };
+  refreshBookList();
+}
+
+function boot() {
+  root = document.getElementById('app');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'app';
+    document.body.appendChild(root);
+  }
+  document.documentElement.lang = uiLang;
+  applyTheme();
+  renderLibrary();
+  window.addEventListener('beforeunload', () => {
+    endSession();
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}
