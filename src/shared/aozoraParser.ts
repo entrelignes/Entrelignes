@@ -1,4 +1,6 @@
 import * as cheerio from 'cheerio';
+import { normalizeLanguageTag } from './bookLanguage';
+import { splitLatinSentences } from './latinSentences';
 import type { AozoraDocument, ChapterInfo, DictionaryEntry, RubyHint, ScriptLine } from './types';
 
 interface ParsedPair {
@@ -224,9 +226,18 @@ export function applyDictionary(text: string, entries: DictionaryEntry[]): strin
 function splitParagraphToSegments(
   displayParagraph: string,
   readingParagraph: string,
+  language?: string,
 ): Array<{ type: 'narration' | 'dialogue'; displayText: string; readingText: string }> {
-  const displayChunks = splitIntoRawChunks(displayParagraph);
-  const readingChunks = splitIntoRawChunks(readingParagraph);
+  if (language && language !== 'ja') {
+    return splitIntoRawChunks(displayParagraph, language).map((chunk) => ({
+      type: chunk.type,
+      displayText: chunk.text.trim(),
+      readingText: chunk.text.trim(),
+    }));
+  }
+
+  const displayChunks = splitIntoRawChunks(displayParagraph, language);
+  const readingChunks = splitIntoRawChunks(readingParagraph, language);
 
   // 分割数が一致すれば1対1で対応付け（通常は句読点とかぎ括弧が一致するため一致する）
   if (displayChunks.length === readingChunks.length) {
@@ -258,7 +269,12 @@ function splitParagraphToSegments(
 
 function splitIntoRawChunks(
   text: string,
+  language?: string,
 ): Array<{ type: 'narration' | 'dialogue'; text: string }> {
+  if (language && language !== 'ja') {
+    return splitLatinSentences(text);
+  }
+
   const results: Array<{ type: 'narration' | 'dialogue'; text: string }> = [];
   let buf = '';
   // 対応する閉じ括弧のスタック。「」の中に「」や『』が入っても、内側が
@@ -323,8 +339,10 @@ export function parseAozoraPlainText(
     sourceType?: AozoraDocument['sourceType'];
     /** 本文の冒頭に作品名がないときだけ使う作品名（ローカルファイルのファイル名など） */
     fallbackTitle?: string;
+    language?: string;
   },
 ): AozoraDocument {
+  const language = normalizeLanguageTag(meta?.language);
   const normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const rawLines = normalized.split('\n');
 
@@ -425,7 +443,7 @@ export function parseAozoraPlainText(
       continue;
     }
 
-    const segments = splitParagraphToSegments(displayText, readingText);
+    const segments = splitParagraphToSegments(displayText, readingText, language);
     segments.forEach((seg, segIdx) => {
       const segHints = filterRubyHintsForText(seg.displayText, rubyHints);
       lines.push({
@@ -448,6 +466,7 @@ export function parseAozoraPlainText(
     author: author || '著者不明',
     sourceUrl: meta?.sourceUrl,
     sourceType: meta?.sourceType ?? 'local-file',
+    ...(language ? { language } : {}),
     colophon: colophonText,
     lines,
     chapters,
@@ -459,8 +478,9 @@ export function parseAozoraPlainText(
  */
 export function parseAozoraXhtml(
   html: string,
-  meta?: { sourceUrl?: string; sourceType?: AozoraDocument['sourceType'] },
+  meta?: { sourceUrl?: string; sourceType?: AozoraDocument['sourceType']; language?: string },
 ): AozoraDocument {
+  const language = normalizeLanguageTag(meta?.language);
   const $ = cheerio.load(html);
 
   const title =
@@ -481,6 +501,7 @@ export function parseAozoraXhtml(
       author,
       sourceUrl: meta?.sourceUrl,
       sourceType: meta?.sourceType ?? 'aozora-url',
+      language,
     });
   }
 
@@ -619,7 +640,7 @@ export function parseAozoraXhtml(
       continue;
     }
 
-    const segments = splitParagraphToSegments(p.display, p.reading);
+    const segments = splitParagraphToSegments(p.display, p.reading, language);
     segments.forEach((seg, segIdx) => {
       const segHints = filterRubyHintsForText(seg.displayText, p.rubyHints);
       lines.push({
@@ -642,6 +663,7 @@ export function parseAozoraXhtml(
     author,
     sourceUrl: meta?.sourceUrl,
     sourceType: meta?.sourceType ?? 'aozora-url',
+    ...(language ? { language } : {}),
     colophon,
     lines,
     chapters,

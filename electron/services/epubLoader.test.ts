@@ -105,4 +105,35 @@ describe('parseEpubBuffer', () => {
   it('ZIP として開けないファイルはエラーになる', () => {
     expect(() => parseEpubBuffer(Buffer.from('not a zip'))).toThrow();
   });
+
+  it('OPF の dc:language を読み、英語の本文を文単位に分割する', () => {
+    const opf = `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>English Novel</dc:title>
+    <dc:creator>Jane Doe</dc:creator>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="c1"/>
+  </spine>
+</package>`;
+    const ch1 = `<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>1</title></head><body>
+  <p>Mr. Smith left. He was tired.</p>
+</body></html>`;
+    const zip = new AdmZip();
+    zip.addFile('mimetype', Buffer.from('application/epub+zip'));
+    zip.addFile('META-INF/container.xml', Buffer.from(CONTAINER_XML));
+    zip.addFile('OEBPS/content.opf', Buffer.from(opf));
+    zip.addFile('OEBPS/text/ch1.xhtml', Buffer.from(ch1));
+
+    const doc = parseEpubBuffer(zip.toBuffer());
+    expect(doc.language).toBe('en');
+    const narration = doc.lines.filter((l) => l.type === 'narration');
+    expect(narration.map((l) => l.displayText)).toEqual(['Mr. Smith left.', 'He was tired.']);
+  });
 });

@@ -135,8 +135,10 @@ export function parseEpubBuffer(buf: Buffer, sourceUrl?: string): AozoraDocument
 
   const titleEl = elements.find((el) => nameOf(el) === 'title');
   const creatorEl = elements.find((el) => nameOf(el) === 'creator');
+  const languageEl = elements.find((el) => nameOf(el) === 'language');
   const title = titleEl ? $opf(titleEl).text().trim() : '';
   const author = creatorEl ? $opf(creatorEl).text().trim() : '';
+  const language = languageEl ? $opf(languageEl).text().trim() || undefined : undefined;
 
   const manifest = new Map<string, ManifestItem>();
   for (const el of elements) {
@@ -197,7 +199,7 @@ ${sections.join('\n')}
 </body>
 </html>`;
 
-  const doc = parseAozoraXhtml(html, { sourceUrl, sourceType: 'local-file' });
+  const doc = parseAozoraXhtml(html, { sourceUrl, sourceType: 'local-file', language });
   return {
     ...doc,
     title: title || doc.title,

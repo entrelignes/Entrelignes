@@ -97,6 +97,8 @@ export interface AozoraDocument {
   authorRomaji?: string;
   sourceUrl?: string;
   sourceType: 'aozora-url' | 'local-file' | 'sample';
+  /** BCP-47 primary language of the book text ('ja', 'en', 'fr', 'de', 'es', ...). Absent = 'ja'. */
+  language?: string;
   /** 青空文庫の底本・入力者・校正者などの奥付情報（取り扱い規準のクレジット保持用） */
   colophon?: string;
   lines: ScriptLine[];
