@@ -121,6 +121,7 @@ import {
 import { stopQwenServer } from './services/qwenLocalService';
 import { speechCacheKey, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
+import { listDictionaries, lookupWord, setDictionaryDirs } from './services/wordDictService';
 
 const isDev = !app.isPackaged;
 const MIN_ZOOM_PERCENT = 50;
@@ -1010,6 +1011,15 @@ function registerIpcHandlers() {
     });
   });
 
+  ipcMain.handle('dict:lookup', async (_event, src: string, word: string) => {
+    if (typeof src !== 'string' || typeof word !== 'string') return null;
+    return lookupWord(src, word);
+  });
+
+  ipcMain.handle('dict:list', async () => {
+    return listDictionaries();
+  });
+
   ipcMain.handle('morpheme:analyzeBatch', async (_event, texts: string[]) => {
     return analyzeMorphemesBatch(texts);
   });
@@ -1465,6 +1475,10 @@ app.whenReady().then(() => {
   setGutenbergCatalogDir(path.join(userDataDir, 'gutenberg-catalog'));
   initSudachiPaths(userDataDir, resourcesDir);
   initExtraMorphemeEngines(userDataDir, resourcesDir);
+  setDictionaryDirs([
+    path.join(process.resourcesPath, 'dictionaries'),
+    path.join(app.getAppPath(), 'resources', 'dictionaries'),
+  ]);
   const savedPrefs = loadUiPrefs();
   if (
     savedPrefs.morphemeEngine === 'auto' ||

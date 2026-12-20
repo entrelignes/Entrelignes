@@ -50,7 +50,7 @@ import {
 } from '@shared/fonts';
 import { getLocalizedCharacterName } from '@shared/ttsEngineLocales';
 import { computeVocabLevel } from '@shared/vocabLevel';
-import { isJapaneseBook } from '@shared/bookLanguage';
+import { bookLanguage, isJapaneseBook } from '@shared/bookLanguage';
 import {
   dictionaryFormLabel,
   lookupLearnerPitchForToken,
@@ -58,6 +58,7 @@ import {
   trimGlossSenses,
   type LearnerPitch,
 } from '@shared/learnerDict';
+import { EuroHoverText } from './EuroHoverText';
 import { PitchAccentView, pitchPatternLabel } from './PitchAccentView';
 import {
   computeTextDifficulty,
@@ -82,6 +83,8 @@ import type {
 } from '@shared/types';
 import { UI_LOCALES, useI18n, type UiLocale } from '../i18n';
 import { usePersistedState } from '../persistedState';
+import { SpeakWordContext } from '../speakWordContext';
+import { useHoverTip } from '../useHoverTip';
 
 export interface PrepareAudioState {
   running: boolean;
@@ -149,9 +152,6 @@ interface ScriptEditorProps {
  * ホバー単語の読み上げコールバック。本文カードのmemo比較を崩さないよう、
  * propsのバケツリレーではなくcontextでRubyTokensまで届ける
  */
-const SpeakWordContext = React.createContext<
-  ((speechText: string) => Promise<void>) | undefined
->(undefined);
 
 /**
  * 解析結果の表から、その行の結果だけを取り出す。
@@ -247,6 +247,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 }) => {
   const { locale, setLocale, t } = useI18n();
   const japaneseBook = isJapaneseBook(document);
+  const bookLang = bookLanguage(document);
   const effectiveReadingMode: ReadingDisplayMode = japaneseBook
     ? displaySettings.readingMode
     : 'plain';
@@ -2286,6 +2287,8 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 characterEntry={characterMap.get(line.character)}
                 displaySettings={displaySettings}
                 effectiveReadingMode={effectiveReadingMode}
+                japaneseBook={japaneseBook}
+                bookLang={bookLang}
                 fontPx={fontPx}
                 translationCssFont={translationCssFont}
                 isPlaying={playingIndex === line.index}
@@ -2336,6 +2339,8 @@ interface ScriptLineCardProps {
   characterEntry?: CastCharacter;
   displaySettings: DisplaySettings;
   effectiveReadingMode: ReadingDisplayMode;
+  japaneseBook: boolean;
+  bookLang: string;
   fontPx: FontPxSizes;
   translationCssFont: string;
   isPlaying: boolean;
@@ -2377,6 +2382,8 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     characterEntry,
     displaySettings,
     effectiveReadingMode,
+    japaneseBook,
+    bookLang,
     fontPx,
     translationCssFont,
     isPlaying,
@@ -2596,7 +2603,9 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                       : 'text-slate-100'
                 }`}
               >
-                {displaySettings.showHoverReading && effectiveTokens ? (
+                {!japaneseBook && displaySettings.showHoverGloss !== false ? (
+                  <EuroHoverText text={line.displayText} lang={bookLang} />
+                ) : displaySettings.showHoverReading && effectiveTokens ? (
                   <RubyTokens
                     tokens={effectiveTokens}
                     furigana={false}
@@ -2983,77 +2992,10 @@ const HoverWord: React.FC<{
   const { locale } = useI18n();
   const speakWord = React.useContext(SpeakWordContext);
   const [speaking, setSpeaking] = useState(false);
-  const wordRef = useRef<HTMLSpanElement>(null);
-  const tipRef = useRef<HTMLSpanElement>(null);
-  const closeTimerRef = useRef<number | undefined>(undefined);
   // 吹き出しはbody直下にポータルで出し、fixed配置で最前面に置く。
   // カード内absoluteだとスクロール領域の上端でクリップされて
   // ツールバーの下に隠れるため（index.cssの.aozora-hover-tip参照）
-  const [tipPos, setTipPos] = useState<{
-    left: number;
-    top: number;
-    below: boolean;
-    fontPx: number;
-  } | null>(null);
-
-  const cancelClose = () => {
-    if (closeTimerRef.current !== undefined) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = undefined;
-    }
-  };
-  const scheduleClose = () => {
-    cancelClose();
-    // 語⇄吹き出しの移動で一瞬どちらからも外れるので、少し待って閉じる
-    closeTimerRef.current = window.setTimeout(() => setTipPos(null), 150);
-  };
-
-  const openTip = () => {
-    cancelClose();
-    const el = wordRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    // 本文フォントサイズに追従させる（ポータル先では継承が切れるためpxで渡す）
-    const bodyPx = parseFloat(window.getComputedStyle(el).fontSize) || 16;
-    const fontPx = Math.min(30, Math.max(18, bodyPx * 1.25));
-    // 上に出す余地がなければ語の下側に出す（吹き出しは最大で約6em高）
-    const below = rect.top < fontPx * 6.5;
-    setTipPos({
-      left: rect.left + rect.width / 2,
-      top: below ? rect.bottom : rect.top,
-      below,
-      fontPx,
-    });
-  };
-
-  // 左右端ではみ出したら画面内に収まるよう寄せる
-  useEffect(() => {
-    if (!tipPos || !tipRef.current) return;
-    const rect = tipRef.current.getBoundingClientRect();
-    const margin = 8;
-    let dx = 0;
-    if (rect.left < margin) dx = margin - rect.left;
-    else if (rect.right > window.innerWidth - margin) {
-      dx = window.innerWidth - margin - rect.right;
-    }
-    if (dx !== 0) {
-      setTipPos((prev) => (prev ? { ...prev, left: prev.left + dx } : prev));
-    }
-  }, [tipPos]);
-
-  // スクロール・リサイズで語から離れたら閉じる（fixedなので追従しない）
-  useEffect(() => {
-    if (!tipPos) return;
-    const close = () => setTipPos(null);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    return () => {
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
-    };
-  }, [tipPos]);
-
-  useEffect(() => cancelClose, []);
+  const { wordRef, tipRef, tipPos, openTip, cancelClose, scheduleClose } = useHoverTip();
 
   const handleSpeak = async (e: React.MouseEvent) => {
     // 行クリック（連続再生の開始）に伝播させない

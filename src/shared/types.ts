@@ -699,6 +699,20 @@ export interface SudachiDownloadProgress {
   message: string;
 }
 
+export interface WordDictionaryInfo {
+  src: string;
+  gloss: string;
+}
+
+export interface WordLookupResult {
+  query: string;
+  lemma: string;
+  viaForm?: string;
+  gloss: string;
+  rows: Array<[string, string]>;
+  alsoLemmas?: string[];
+}
+
 export interface AozoraApi {
   loadFromUrl: (url: string) => Promise<AozoraDocument>;
   loadLocalFile: () => Promise<AozoraDocument | null>;
@@ -791,6 +805,8 @@ export interface AozoraApi {
   downloadSudachiFullDict: () => Promise<SudachiStatus>;
   cancelSudachiDownload: () => Promise<void>;
   onSudachiProgress: (listener: (progress: SudachiDownloadProgress) => void) => () => void;
+  lookupWord: (src: string, word: string) => Promise<WordLookupResult | null>;
+  listWordDictionaries: () => Promise<WordDictionaryInfo[]>;
 }
 
 declare global {

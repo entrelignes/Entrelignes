@@ -26,6 +26,10 @@ extraResources:
     to: vibrato
     filter:
       - "**/*"
+  - from: resources/dictionaries
+    to: dictionaries
+    filter:
+      - "**/*"
 
 win:
   icon: build/icon.png
