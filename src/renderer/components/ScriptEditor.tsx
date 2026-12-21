@@ -179,6 +179,18 @@ interface FontPxSizes {
   sub: number;
 }
 
+function displayLanguageName(code: string, locale: string): string {
+  try {
+    const name = new Intl.DisplayNames([locale], { type: 'language' }).of(code);
+    if (name && name !== code) {
+      return name.charAt(0).toUpperCase() + name.slice(1);
+    }
+  } catch {
+    // fall through
+  }
+  return code.toUpperCase();
+}
+
 const TRANSLATION_LANGS = [
   { code: 'ja', label: '日本語 (JA)' },
   { code: 'en', label: 'English (EN)' },
@@ -252,6 +264,15 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const { locale, setLocale, t } = useI18n();
   const japaneseBook = isJapaneseBook(document);
   const bookLang = bookLanguage(document);
+  const hasTranslation = React.useMemo(
+    () =>
+      Boolean(
+        document?.lines.some((line) =>
+          Boolean(line.translations?.[displaySettings.translationLang]?.trim()),
+        ),
+      ),
+    [document?.lines, displaySettings.translationLang],
+  );
   const effectiveReadingMode: ReadingDisplayMode = japaneseBook
     ? displaySettings.readingMode
     : 'plain';
@@ -1455,29 +1476,39 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
         {/* 再生・書き出しコントロール＆JA/EN切替（表示設定バー切替で題名・作者以外を畳む） */}
         {!displaySettings.displayToolbarCollapsed && (
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex overflow-hidden rounded-lg border border-slate-700 bg-slate-900 text-[11px]">
-            <button
-              type="button"
-              onClick={() => onSpeechSourceChange('original')}
-              className={`px-2.5 py-1.5 font-medium transition ${
-                speechSource === 'original'
-                  ? 'bg-indigo-600/40 text-indigo-100'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {t('editor.playOriginal')}
-            </button>
-            <button
-              type="button"
-              onClick={() => onSpeechSourceChange('translation')}
-              className={`px-2.5 py-1.5 font-medium transition ${
-                speechSource === 'translation'
-                  ? 'bg-sky-600/40 text-sky-100'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {t('editor.playTranslation', { lang: displaySettings.translationLang.toUpperCase() })}
-            </button>
+          <div
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1"
+            title={t('editor.readAloudTip')}
+          >
+            <span className="text-[11px] font-semibold text-slate-400">
+              {t('editor.readAloudLabel')}
+            </span>
+            <div className="inline-flex overflow-hidden rounded-md border border-slate-700 bg-slate-950/60 text-[11px]">
+              <button
+                type="button"
+                onClick={() => onSpeechSourceChange('original')}
+                className={`px-2 py-1 font-medium transition ${
+                  speechSource === 'original'
+                    ? 'bg-indigo-600/40 text-indigo-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {t('editor.readAloudOriginal')}
+              </button>
+              <button
+                type="button"
+                onClick={() => onSpeechSourceChange('translation')}
+                disabled={!hasTranslation}
+                title={hasTranslation ? undefined : t('editor.translationUnavailableTip')}
+                className={`px-2 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  speechSource === 'translation' && hasTranslation
+                    ? 'bg-sky-600/40 text-sky-100'
+                    : 'text-slate-400 hover:text-slate-200 disabled:hover:text-slate-400'
+                }`}
+              >
+                {displayLanguageName(displaySettings.translationLang, locale)}
+              </button>
+            </div>
           </div>
 
           {/* リピーティング練習の回数（各行の数字ボタンで使う。オール再生には効かない） */}
@@ -1487,30 +1518,30 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 ? 'border-emerald-500/50 bg-emerald-500/15'
                 : 'border-slate-700 bg-slate-900'
             }`}
-            title={tl(
-              '各行の数字ボタンの回数です。数字ボタンを押すと、その行を回数分くり返し読み、読むたびに同じ長さの「声に出してまねする間」をあけます（オール再生は1行1回ずつ読みます）',
-              "Sets the count on each line's number button. Pressing it reads that line that many times, pausing after each for as long as the line so you can repeat it aloud (Play all reads each line once)",
-            )}
+            title={t('editor.practiceTip')}
           >
             <Mic
               className={`h-3.5 w-3.5 shrink-0 ${practiceMode !== 'off' ? 'text-emerald-300' : 'text-slate-400'}`}
             />
+            <span className="text-[11px] font-semibold text-slate-400">
+              {t('editor.practiceLabel')}
+            </span>
             <select
               value={practiceMode}
               onChange={(e) => onPracticeModeChange(e.target.value as PracticeMode)}
               className="bg-transparent text-[11px] font-semibold text-slate-200 focus:outline-none"
             >
               <option value="off" className="bg-slate-900">
-                {tl('練習：オフ', 'Practice: off')}
+                {t('editor.practiceOff')}
               </option>
               <option value="gap1" className="bg-slate-900">
-                {tl('リピーティング（1回ずつ）', 'Repeat after (×1)')}
+                1×
               </option>
               <option value="gap2" className="bg-slate-900">
-                {tl('リピーティング（2回ずつ）', 'Repeat after (×2)')}
+                2×
               </option>
               <option value="gap3" className="bg-slate-900">
-                {tl('リピーティング（3回ずつ）', 'Repeat after (×3)')}
+                3×
               </option>
             </select>
           </div>
@@ -2541,7 +2572,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
             {/* リピートアフター残り回数。再生中は残り、それ以外は設定回数（オフは0）。
                 押すと、その行だけを数字の回数分（0のときは1回）間をあけて
                 繰り返し再生し、再生中は数字が減っていく */}
-            {(() => {
+            {practiceMode !== 'off' && (() => {
               const settingRepeats =
                 practiceMode === 'gap3' ? 3 : practiceMode === 'gap2' ? 2 : practiceMode === 'gap1' ? 1 : 0;
               const shown = isPlaying && practiceRemaining !== null ? practiceRemaining : settingRepeats;
@@ -2555,11 +2586,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                       ? `リピートアフター残り${shown}回。クリックでこの行を${playCount}回再生`
                       : `Repeat after: ${shown} left. Click to play this line ${playCount} time${playCount === 1 ? '' : 's'}`
                   }
-                  title={
-                    locale === 'ja'
-                      ? `クリックでこの行を${playCount}回再生（間をあけて繰り返し）`
-                      : `Click to play this line ${playCount} time${playCount === 1 ? '' : 's'} with a gap to repeat aloud`
-                  }
+                  title={t('editor.repeatLineTip', { count: playCount })}
                   className={`flex h-6 w-8 items-center justify-center rounded-md border font-mono text-sm font-bold leading-none tabular-nums transition ${
                     isPlaying && practiceRemaining !== null
                       ? 'border-emerald-500/60 bg-emerald-600/25 text-emerald-200'

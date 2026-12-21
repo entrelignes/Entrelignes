@@ -174,6 +174,16 @@ export const JA_MESSAGES = {
   'editor.playingProgress': '再生中: {current} / {total} 行目',
   'editor.playOriginal': '原文再生',
   'editor.playTranslation': '翻訳再生 ({lang})',
+  'editor.readAloudLabel': '読み上げ:',
+  'editor.readAloudOriginal': '原文',
+  'editor.readAloudTip':
+    'ナレーターが読むテキストを選びます：作品の原文か翻訳か。画面の表示は変わりません。',
+  'editor.translationUnavailableTip': '翻訳を聞くには、先に本を翻訳してください。',
+  'editor.practiceLabel': 'リピート練習:',
+  'editor.practiceTip':
+    '各行の小さなリピートボタンが、その行をこの回数だけ再生し、毎回のあとに同じくらいの間をあけて、自分で言えるようにします。通常の再生には影響しません。',
+  'editor.practiceOff': 'オフ',
+  'editor.repeatLineTip': 'この行を{count}回、間をあけて繰り返す',
   'editor.playFromStart': '先頭から連続再生',
   'editor.playContinue': '続きから再生',
   'editor.pause': '一時停止',
@@ -586,6 +596,16 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'editor.playingProgress': 'Playing: {current} / {total}',
   'editor.playOriginal': 'Original',
   'editor.playTranslation': 'Translated ({lang})',
+  'editor.readAloudLabel': 'Read aloud:',
+  'editor.readAloudOriginal': 'Original',
+  'editor.readAloudTip':
+    "Choose which text the narrator reads: the book's original text or its translation. The display does not change.",
+  'editor.translationUnavailableTip': 'Translate the book first to hear the translation.',
+  'editor.practiceLabel': 'Repeat after me:',
+  'editor.practiceTip':
+    "Each line's small repeat button plays the line this many times, leaving a pause after each so you can say it yourself. Normal playback is not affected.",
+  'editor.practiceOff': 'Off',
+  'editor.repeatLineTip': 'Repeat this line ×{count} with pauses',
   'editor.playFromStart': 'Play All',
   'editor.playContinue': 'Resume Play',
   'editor.pause': 'Pause',

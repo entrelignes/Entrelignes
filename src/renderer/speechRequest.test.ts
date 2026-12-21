@@ -160,6 +160,20 @@ describe('buildSpeechRequest', () => {
     expect(req?.language).toBe('fr');
   });
 
+  it('keeps the original text, book language and voice when speechSource is original', () => {
+    const line = makeLine({
+      translations: { en: 'Hello world' },
+      readingText: 'こんにちは世界',
+    });
+    const req = buildSpeechRequest(
+      line,
+      makeContext({ useTranslation: false, translationLang: 'en', bookLanguage: 'ja' }),
+    );
+    expect(req?.text).toBe('こんにちは世界');
+    expect(req?.language).toBe('ja');
+    expect(req?.voiceId).toBe('ja-JP-NanamiNeural');
+  });
+
   it('uses the book language when a translation is missing for the target language', () => {
     const line = makeLine({ translations: { en: 'Hello' } });
     const req = buildSpeechRequest(
