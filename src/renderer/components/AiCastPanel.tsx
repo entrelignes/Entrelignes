@@ -26,9 +26,11 @@ import type {
   LocalAiCheckResult,
   PlamoModelsResult,
   SaveAiSettingsRequest,
+  SpeechSource,
   TtsVoiceOption,
 } from '@shared/types';
 import { useI18n } from '../i18n';
+import { speechTranslationLang } from '../speechRequest';
 
 interface AiCastPanelProps {
   aiSettings: AiSettingsPublic;
@@ -41,8 +43,9 @@ interface AiCastPanelProps {
   onAutoAssignVoices: () => void;
   onRunAutoCast: () => Promise<void>;
   engine: TtsEngineId;
-  speechSource: 'original' | 'translation';
+  speechSource: SpeechSource;
   translationLang: string;
+  translationLang2?: string;
   onTranslationLangChange: (lang: string) => void;
   onRunTranslate: (onlyMissing: boolean) => Promise<void>;
   aiRunning: boolean;
@@ -81,6 +84,7 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   engine,
   speechSource,
   translationLang,
+  translationLang2,
   onTranslationLangChange,
   onRunTranslate,
   aiRunning,
@@ -230,7 +234,10 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
     }
   };
 
-  const activeSpeechLang = speechSource === 'translation' ? translationLang : 'ja';
+  const activeSpeechLang =
+    speechSource === 'original'
+      ? 'ja'
+      : speechTranslationLang(speechSource, translationLang, translationLang2);
   const languageOnlyEngine = isLanguageOnlyVoiceEngine(engine, voices);
   const castVoices = filterVoicesForCast(engine, voices, activeSpeechLang);
 

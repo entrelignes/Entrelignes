@@ -29,6 +29,15 @@ export interface SpeechRequestContext {
   dictionary: DictionaryEntry[];
 }
 
+export function speechTranslationLang(
+  speechSource: 'original' | 'translation' | 'translation2',
+  translationLang: string,
+  translationLang2?: string,
+): string {
+  if (speechSource === 'translation2') return translationLang2 || translationLang;
+  return translationLang;
+}
+
 export function buildSpeechRequest(
   line: ScriptLine,
   ctx: SpeechRequestContext,

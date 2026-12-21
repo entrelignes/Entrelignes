@@ -19,6 +19,7 @@ import type {
   AudioVersion,
   AozoraDocument,
   DictionaryEntry,
+  SpeechSource,
   TtsVoiceOption,
   TtsVoiceSettings,
 } from '@shared/types';
@@ -27,6 +28,7 @@ import type { PrepareAudioState } from './ScriptEditor';
 import {
   buildSpeechRequest,
   speechDiskCacheKey,
+  speechTranslationLang,
   type SpeechRequestContext,
 } from '../speechRequest';
 import {
@@ -43,8 +45,9 @@ interface BookSettingsModalProps {
   engineUrls: Record<TtsEngineId, string>;
   voices: TtsVoiceOption[];
   dictionary: DictionaryEntry[];
-  speechSource: 'original' | 'translation';
+  speechSource: SpeechSource;
   translationLang: string;
+  translationLang2?: string;
   prepareAudio: PrepareAudioState | null;
   bookJobRunning?: boolean;
   onClose: () => void;
@@ -106,6 +109,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
   dictionary,
   speechSource,
   translationLang,
+  translationLang2,
   prepareAudio,
   bookJobRunning = false,
   onClose,
@@ -203,8 +207,13 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     return TRANSLATION_LANGUAGE_OPTIONS.filter((item) => !present.has(item.code));
   }, [languages, doc]);
 
+  const effectiveTranslationLang = speechTranslationLang(
+    speechSource,
+    translationLang,
+    translationLang2,
+  );
   const spokenLanguage =
-    speechSource === 'translation' ? translationLang : bookLanguage(doc);
+    speechSource === 'original' ? bookLanguage(doc) : effectiveTranslationLang;
 
   useEffect(() => {
     if (!open || !doc) return;
@@ -265,8 +274,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     const ctx: SpeechRequestContext = {
       settings: voiceSettings,
       baseUrl: engineUrls[voiceSettings.engine],
-      useTranslation: speechSource === 'translation',
-      translationLang,
+      useTranslation: speechSource !== 'original',
+      translationLang: effectiveTranslationLang,
       bookLanguage: bookLanguage(doc),
       voices,
       dictionary,
@@ -314,7 +323,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     doc,
     voiceSettings,
     speechSource,
-    translationLang,
+    effectiveTranslationLang,
     voices,
     dictionary,
     engineUrls,
@@ -395,8 +404,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
             doc,
             oldSettings,
             engineUrls[oldSettings.engine],
-            speechSource === 'translation',
-            translationLang,
+            speechSource !== 'original',
+            effectiveTranslationLang,
             voices,
             dictionary,
           );
@@ -482,8 +491,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
         doc,
         oldSettings,
         engineUrls[version.engine],
-        speechSource === 'translation',
-        translationLang,
+        speechSource !== 'original',
+        effectiveTranslationLang,
         oldVoices,
         dictionary,
       );

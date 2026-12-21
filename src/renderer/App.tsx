@@ -35,6 +35,7 @@ import type {
   PracticeMode,
   ScriptLine,
   SleepTimerMode,
+  SpeechSource,
   SuggestedReadingEntry,
   SynthesizeRequest,
   TtsEngineStatus,
@@ -72,8 +73,10 @@ import {
   buildSpeechRequest,
   resolveLineVoiceId,
   speechRequestKey,
+  speechTranslationLang,
   type SpeechRequestContext,
 } from './speechRequest';
+import { normalizeTheme } from './themes';
 import {
   lookupLearnerReading,
   lookupLearnerWord,
@@ -426,7 +429,7 @@ const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   showTranslation: false,
   translationLang: 'en',
   showSamples: true,
-  theme: 'default',
+  theme: 'night',
 };
 
 const DEFAULT_AI_SETTINGS: AiSettingsPublic = {
@@ -468,6 +471,7 @@ function loadDisplaySettings(): DisplaySettings {
         }
       }
     }
+    merged.theme = normalizeTheme(merged.theme);
     return merged;
   } catch {
     return DEFAULT_DISPLAY_SETTINGS;
@@ -587,10 +591,10 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [libraryFolder, setLibraryFolder] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
-  const [speechSource, setSpeechSource] = usePersistedState<'original' | 'translation'>(
+  const [speechSource, setSpeechSource] = usePersistedState<SpeechSource>(
     'aozora-voice:speech-source',
     'original',
-    oneOf('original', 'translation'),
+    oneOf('original', 'translation', 'translation2'),
   );
 
   // Phase 3 & 4: AI設定・配役・翻訳
@@ -806,7 +810,7 @@ export default function App() {
   const dictionaryRef = useRef<DictionaryEntry[]>(effectiveDictionary);
   const bookDictionaryRef = useRef<DictionaryEntry[]>(bookDictionary);
   const engineUrlsRef = useRef<Record<TtsEngineId, string>>(engineUrls);
-  const speechSourceRef = useRef<'original' | 'translation'>(speechSource);
+  const speechSourceRef = useRef<SpeechSource>(speechSource);
   const translationLangRef = useRef<string>(displaySettings.translationLang);
   const displaySettingsRef = useRef<DisplaySettings>(displaySettings);
   const charactersRef = useRef<CastCharacter[]>(characters);
@@ -853,9 +857,9 @@ export default function App() {
     window.aozoraApi?.setShowSamplesMenu?.(displaySettings.showSamples ?? true);
   }, [displaySettings.showSamples]);
 
-  // テーマカラーを <html data-theme="..."> に適用＆Electronメニューと同期
+  // テーマを <html data-theme="..."> に適用＆Electronメニューと同期
   useEffect(() => {
-    const activeTheme = displaySettings.theme ?? 'default';
+    const activeTheme = normalizeTheme(displaySettings.theme);
     window.document.documentElement.dataset.theme = activeTheme;
     window.aozoraApi?.setThemeMenu?.(activeTheme);
   }, [displaySettings.theme]);
@@ -874,7 +878,7 @@ export default function App() {
     });
     const offTheme = window.aozoraApi?.onChangeTheme?.((theme) => {
       setDisplaySettings((prev) => {
-        const next = { ...prev, theme };
+        const next = { ...prev, theme: normalizeTheme(theme) };
         try {
           localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify(next));
         } catch {
@@ -1020,8 +1024,12 @@ export default function App() {
       const ctx: SpeechRequestContext = {
         settings,
         baseUrl: engineUrlsRef.current[settings.engine],
-        useTranslation: speechSourceRef.current === 'translation',
-        translationLang: translationLangRef.current,
+        useTranslation: speechSourceRef.current !== 'original',
+        translationLang: speechTranslationLang(
+          speechSourceRef.current,
+          translationLangRef.current,
+          displaySettingsRef.current.translationLang2,
+        ),
         bookLanguage: bookLanguage(project.document),
         voices: voicesRef.current,
         dictionary: dictionaryRef.current,
@@ -1118,6 +1126,23 @@ export default function App() {
       }
     })();
   }, [saveCurrentToLibrary]);
+
+  // 変更があったら2秒後に自動保存する
+  useEffect(() => {
+    if (view !== 'reader' || !document || !hasUnsavedChanges) return;
+    const timer = window.setTimeout(() => {
+      void triggerAutosave();
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [view, document, characters, bookDictionary, hasUnsavedChanges, triggerAutosave]);
+
+  const handleSpeedScaleChange = useCallback(
+    (speed: number) => {
+      const clamped = Math.min(2, Math.max(0.5, speed));
+      updateVoiceSettingsImmediate((prev) => ({ ...prev, speedScale: clamped }));
+    },
+    [updateVoiceSettingsImmediate],
+  );
 
   const currentReadingStartIndex = useCallback((): number => {
     const lines = documentRef.current?.lines ?? [];
@@ -1364,17 +1389,23 @@ export default function App() {
 
   // 「翻訳を読む」モード切替・翻訳言語変更時に、Google TTS / Microsoft Edge TTS / Voiceger の話者を自動追従
   const prevAutoLangKeyRef = useRef<string>(
-    `${speechSource}:${displaySettings.translationLang}:${document?.language}`,
+    `${speechSource}:${displaySettings.translationLang}:${displaySettings.translationLang2 ?? ''}:${document?.language}`,
   );
   useEffect(() => {
-    const nextKey = `${speechSource}:${displaySettings.translationLang}:${document?.language}`;
+    const nextKey = `${speechSource}:${displaySettings.translationLang}:${displaySettings.translationLang2 ?? ''}:${document?.language}`;
     const targetLang =
-      speechSource === 'translation' ? displaySettings.translationLang : bookLanguage(document);
+      speechSource === 'original'
+        ? bookLanguage(document)
+        : speechTranslationLang(
+            speechSource,
+            displaySettings.translationLang,
+            displaySettings.translationLang2,
+          );
     const keyChanged = prevAutoLangKeyRef.current !== nextKey;
     prevAutoLangKeyRef.current = nextKey;
 
     // 翻訳を読むモード中はエンジン・話者一覧が変わったときも追従し、日本語モードへ戻したときも日本語へ戻す
-    if (!keyChanged && speechSource !== 'translation') {
+    if (!keyChanged && speechSource === 'original') {
       return;
     }
 
@@ -1395,7 +1426,13 @@ export default function App() {
         dialogueVoiceId: nextDialogueId,
       };
     });
-  }, [speechSource, displaySettings.translationLang, document?.language, voices]);
+  }, [
+    speechSource,
+    displaySettings.translationLang,
+    displaySettings.translationLang2,
+    document?.language,
+    voices,
+  ]);
 
   // 起動時に初期エンジン接続確認・AI設定ロード・ライブラリ一覧・前回開いていた本の自動復元
   useEffect(() => {
@@ -1720,8 +1757,12 @@ export default function App() {
       const request = buildSpeechRequest(line, {
         settings,
         baseUrl: engineUrlsRef.current[settings.engine],
-        useTranslation: speechSourceRef.current === 'translation',
-        translationLang: translationLangRef.current,
+        useTranslation: speechSourceRef.current !== 'original',
+        translationLang: speechTranslationLang(
+          speechSourceRef.current,
+          translationLangRef.current,
+          displaySettingsRef.current.translationLang2,
+        ),
         bookLanguage: bookLanguage(documentRef.current),
         voices: voicesRef.current,
         dictionary: dictionaryRef.current,
@@ -1777,12 +1818,16 @@ export default function App() {
       const settings = voiceSettingsRef.current;
       const baseUrl = engineUrlsRef.current[settings.engine];
       const speechSourceAtStart = speechSourceRef.current;
-      const translationLangAtStart = translationLangRef.current;
+      const translationLangAtStart = speechTranslationLang(
+        speechSourceAtStart,
+        translationLangRef.current,
+        displaySettingsRef.current.translationLang2,
+      );
       const docIdAtStart = documentRef.current?.id ?? null;
       const makeCtx = (doc: AozoraDocument): SpeechRequestContext => ({
         settings,
         baseUrl,
-        useTranslation: speechSourceAtStart === 'translation',
+        useTranslation: speechSourceAtStart !== 'original',
         translationLang: translationLangAtStart,
         bookLanguage: bookLanguage(doc),
         voices: voicesRef.current,
@@ -1826,7 +1871,7 @@ export default function App() {
           const step = nextAudioScheduleStep({
             pending,
             lines: currentDoc.lines,
-            speechSource: speechSourceAtStart,
+            speechSource: speechSourceAtStart === 'original' ? 'original' : 'translation',
             translationLang: translationLangAtStart,
             translationRunning: translationActiveRef.current,
           });
@@ -2625,7 +2670,13 @@ export default function App() {
 
   const handleAutoAssignVoices = () => {
     const activeLang =
-      speechSource === 'translation' ? displaySettings.translationLang : bookLanguage(document);
+      speechSource === 'original'
+        ? bookLanguage(document)
+        : speechTranslationLang(
+            speechSource,
+            displaySettings.translationLang,
+            displaySettings.translationLang2,
+          );
     const castVoices = filterVoicesForCast(voiceSettings.engine, voices, activeLang);
     if (castVoices.length === 0 || characters.length === 0) return;
     // ナレーターの声を除外しつつ、なるべく異なる話者名を割り当てる
@@ -3019,15 +3070,20 @@ export default function App() {
     clearAudioCache();
     documentRef.current = doc;
     setDocument(doc);
-    setBookDictionary(loadBookDictionaryForDoc(doc));
+    const loadedBookDict = loadBookDictionaryForDoc(doc);
+    bookDictionaryRef.current = loadedBookDict;
+    setBookDictionary(loadedBookDict);
     const savedBm = loadBookmarkForDoc(doc);
     setBookmarkIndex(savedBm !== null && savedBm < doc.lines.length ? savedBm : null);
+    charactersRef.current = [];
     setCharacters([]);
     setSuggestedReadings([]);
     setVoiceSettings((prev) => ({ ...prev, characterVoiceMap: {} }));
     setHasUnsavedChanges(markUnsaved);
     setView('reader');
     setBookSettingsOpen(false);
+    // 新しく読み込んだ本は、まずライブラリへ保存しておく
+    void saveCurrentToLibrary({ silent: true });
     try {
       if (localStorage.getItem(WIZARD_SKIP_KEY) !== '1') {
         setWizardOpen(true);
@@ -3331,12 +3387,32 @@ export default function App() {
 
   const handleReturnToLibrary = useCallback(() => {
     stopPlayback();
-    if (documentRef.current && hasUnsavedChanges) {
-      void saveCurrentToLibrary({ silent: true });
-    }
-    setView('library');
-    void refreshLibrary();
+    void (async () => {
+      if (documentRef.current && hasUnsavedChanges) {
+        await saveCurrentToLibrary({ silent: true });
+      }
+      setView('library');
+      await refreshLibrary();
+    })();
   }, [stopPlayback, hasUnsavedChanges, saveCurrentToLibrary, refreshLibrary]);
+
+  const handleRemoveCurrentFromLibrary = useCallback(() => {
+    const doc = documentRef.current;
+    if (!doc) return;
+    if (!window.confirm(t('notice.confirmDeleteLibrary', { title: doc.title }))) return;
+    stopPlayback();
+    void (async () => {
+      try {
+        await window.aozoraApi.deleteLibraryBook(doc.id);
+        await refreshLibrary();
+        setHasUnsavedChanges(false);
+        setView('library');
+        setInfoMessage({ key: 'notice.deletedLibrary' });
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : { key: 'notice.deleteFailed' });
+      }
+    })();
+  }, [stopPlayback, refreshLibrary, t]);
 
   const handleCopyBooksToFolder = useCallback(async (target: string) => {
     const globalSettings = voiceSettingsRef.current;
@@ -3780,13 +3856,16 @@ export default function App() {
           onOpenBookWizard={() => setWizardOpen(true)}
           onOpenBookSettings={() => setBookSettingsOpen(true)}
           onExportPackage={() => void handleExportPackage()}
+          onRemoveFromLibrary={handleRemoveCurrentFromLibrary}
           hasUnsavedChanges={hasUnsavedChanges}
           savingLibrary={savingLibrary}
+          speedScale={voiceSettings.speedScale}
+          onSpeedScaleChange={handleSpeedScaleChange}
           loadingDoc={loadingDoc}
           morphemeRevision={morphemeRevision}
           onSaveToLibrary={() => void saveCurrentToLibrary()}
           onOpenHelp={handleOpenHelp}
-          onOpenSettings={() => openSettings()}
+          onOpenSettings={(section) => openSettings(section ?? 'voices')}
           onReturnToLibrary={handleReturnToLibrary}
           vocabCount={vocab.length}
           onOpenVocab={() => setVocabModalOpen(true)}
@@ -3878,6 +3957,7 @@ export default function App() {
         onAutoAssignVoices={handleAutoAssignVoices}
         onRunAutoCast={handleRunAutoCast}
         translationLang={displaySettings.translationLang}
+        translationLang2={displaySettings.translationLang2}
         onTranslationLangChange={(lang) =>
           handleDisplaySettingsChange({ ...displaySettings, translationLang: lang })
         }
@@ -3959,6 +4039,7 @@ export default function App() {
         engineUrls={engineUrls}
         speechSource={speechSource}
         translationLang={displaySettings.translationLang}
+        translationLang2={displaySettings.translationLang2}
         bookJobRunning={bookJobRunning}
         onLanguageChange={handleWizardLanguageChange}
         onClose={() => setWizardOpen(false)}
@@ -3975,6 +4056,7 @@ export default function App() {
         dictionary={effectiveDictionary}
         speechSource={speechSource}
         translationLang={displaySettings.translationLang}
+        translationLang2={displaySettings.translationLang2}
         prepareAudio={prepareAudio}
         bookJobRunning={bookJobRunning}
         onClose={() => setBookSettingsOpen(false)}

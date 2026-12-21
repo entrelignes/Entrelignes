@@ -27,6 +27,8 @@ import {
   type SettingsPanelKey,
   type SettingsPanelsProps,
 } from './Sidebar';
+import { ThemeSwatches } from './ThemeSwatches';
+import { normalizeTheme } from '../themes';
 
 export type SettingsSection =
   | 'voices'
@@ -49,12 +51,6 @@ export interface SettingsModalProps extends Omit<SettingsPanelsProps, 'panel'> {
   onRunWelcomeGuide: () => void;
   onOpenHelp: (topicId?: string) => void;
 }
-
-const THEMES: Array<{ id: ThemeId; labelKey: 'settings.themeDefault' | 'settings.themeBlack' | 'settings.themePink'; dotClass: string }> = [
-  { id: 'default', labelKey: 'settings.themeDefault', dotClass: 'bg-[#312e81] ring-indigo-300' },
-  { id: 'black', labelKey: 'settings.themeBlack', dotClass: 'bg-black ring-zinc-400' },
-  { id: 'pink', labelKey: 'settings.themePink', dotClass: 'bg-pink-500 ring-pink-200' },
-];
 
 const LocalToolsPanel: React.FC<{
   onRunWelcomeGuide: () => void;
@@ -332,7 +328,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
   const panelSection: SettingsPanelKey | null =
     section === 'voices' || section === 'ai' || section === 'reading' ? section : null;
 
-  const theme = displaySettings.theme ?? 'default';
+  const theme = normalizeTheme(displaySettings.theme);
 
   return (
     <div
@@ -502,28 +498,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
                 </div>
                 <div className="space-y-2">
                   <div className="text-xs font-semibold text-slate-300">{t('settings.theme')}</div>
-                  <div className="flex flex-wrap gap-2">
-                    {THEMES.map((item) => {
-                      const selected = theme === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => onThemeChange(item.id)}
-                          className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                            selected
-                              ? 'border-indigo-500 bg-indigo-500/15 text-indigo-100'
-                              : 'border-slate-700 bg-slate-950/60 text-slate-300 hover:border-slate-500 hover:text-slate-100'
-                          }`}
-                        >
-                          <span
-                            className={`h-5 w-5 rounded-full ring-2 ring-offset-2 ring-offset-slate-900 ${item.dotClass}`}
-                          />
-                          {t(item.labelKey)}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <ThemeSwatches value={theme} onChange={onThemeChange} />
                 </div>
               </div>
             )}

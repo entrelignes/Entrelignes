@@ -36,7 +36,8 @@ export type FontPresetId = 'sans' | 'serif' | 'ud' | 'mono';
 export type FontSizeId = 'sm' | 'base' | 'lg' | 'xl';
 export type ReadingDisplayMode = 'plain' | 'furigana' | 'romaji-ruby' | 'romaji-line';
 export type WritingMode = 'horizontal' | 'vertical';
-export type ThemeId = 'default' | 'black' | 'pink';
+export type ThemeId = 'night' | 'paper' | 'sepia';
+export type SpeechSource = 'original' | 'translation' | 'translation2';
 
 export interface MorphemeToken {
   surface: string;

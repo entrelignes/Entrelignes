@@ -228,10 +228,10 @@ let saveBeforeClosePending = false;
 let currentZoomPercent = 100;
 let currentLocale: UiLocale = 'ja';
 let showSamples = true;
-let currentTheme: ThemeId = 'default';
+let currentTheme: ThemeId = 'night';
 
 function isThemeId(value: unknown): value is ThemeId {
-  return value === 'default' || value === 'black' || value === 'pink';
+  return value === 'night' || value === 'paper' || value === 'sepia';
 }
 
 interface SavedWindowBounds {
@@ -1571,30 +1571,30 @@ function setupApplicationMenu() {
             {
               label: m.themeDefault,
               type: 'radio',
-              checked: currentTheme === 'default',
+              checked: currentTheme === 'night',
               click: () => {
-                currentTheme = 'default';
-                mainWindow?.webContents.send('app:changeTheme', 'default');
+                currentTheme = 'night';
+                mainWindow?.webContents.send('app:changeTheme', 'night');
                 setupApplicationMenu();
               },
             },
             {
               label: m.themeBlack,
               type: 'radio',
-              checked: currentTheme === 'black',
+              checked: currentTheme === 'paper',
               click: () => {
-                currentTheme = 'black';
-                mainWindow?.webContents.send('app:changeTheme', 'black');
+                currentTheme = 'paper';
+                mainWindow?.webContents.send('app:changeTheme', 'paper');
                 setupApplicationMenu();
               },
             },
             {
               label: m.themePink,
               type: 'radio',
-              checked: currentTheme === 'pink',
+              checked: currentTheme === 'sepia',
               click: () => {
-                currentTheme = 'pink';
-                mainWindow?.webContents.send('app:changeTheme', 'pink');
+                currentTheme = 'sepia';
+                mainWindow?.webContents.send('app:changeTheme', 'sepia');
                 setupApplicationMenu();
               },
             },

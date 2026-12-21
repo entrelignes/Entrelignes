@@ -31,6 +31,7 @@ import {
   SkipForward,
   SlidersHorizontal,
   Square,
+  Trash2,
   Type,
   Volume1,
   Volume2,
@@ -77,13 +78,15 @@ import type {
   ReadingDisplayMode,
   ScriptLine,
   SleepTimerMode,
-  ThemeId,
+  SpeechSource,
   WorkLevelInfo,
 } from '@shared/types';
 import { UI_LOCALES, useI18n, type UiLocale } from '../i18n';
 import { usePersistedState } from '../persistedState';
 import { SpeakWordContext } from '../speakWordContext';
 import { useHoverTip } from '../useHoverTip';
+import { normalizeTheme } from '../themes';
+import { ThemeSwatches } from './ThemeSwatches';
 
 export interface PrepareAudioState {
   running: boolean;
@@ -104,8 +107,8 @@ interface ScriptEditorProps {
   displaySettings: DisplaySettings;
   onDisplaySettingsChange: (next: DisplaySettings) => void;
   characters: CastCharacter[];
-  speechSource: 'original' | 'translation';
-  onSpeechSourceChange: (source: 'original' | 'translation') => void;
+  speechSource: SpeechSource;
+  onSpeechSourceChange: (source: SpeechSource) => void;
   playingIndex: number | null;
   bookmarkIndex: number | null;
   synthesizingIndex: number | null;
@@ -145,13 +148,16 @@ interface ScriptEditorProps {
   onOpenBookWizard: () => void;
   onOpenBookSettings: () => void;
   onExportPackage: () => void;
+  onRemoveFromLibrary: () => void;
   hasUnsavedChanges: boolean;
   savingLibrary: boolean;
+  speedScale: number;
+  onSpeedScaleChange: (speed: number) => void;
   loadingDoc?: boolean;
   morphemeRevision?: number;
   onSaveToLibrary: () => void;
   onOpenHelp: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (section?: 'voices' | 'ai' | 'reading') => void;
   onReturnToLibrary: () => void;
   vocabCount: number;
   onOpenVocab: () => void;
@@ -264,8 +270,11 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onOpenBookWizard,
   onOpenBookSettings,
   onExportPackage,
+  onRemoveFromLibrary,
   hasUnsavedChanges,
   savingLibrary,
+  speedScale,
+  onSpeedScaleChange,
   loadingDoc = false,
   morphemeRevision = 0,
   onSaveToLibrary,
@@ -283,11 +292,23 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const hasTranslation = React.useMemo(
     () =>
       Boolean(
-        document?.lines.some((line) =>
-          Boolean(line.translations?.[displaySettings.translationLang]?.trim()),
-        ),
+        displaySettings.translationLang &&
+          document?.lines.some((line) =>
+            Boolean(line.translations?.[displaySettings.translationLang]?.trim()),
+          ),
       ),
     [document?.lines, displaySettings.translationLang],
+  );
+  const hasTranslation2 = React.useMemo(
+    () =>
+      Boolean(
+        displaySettings.translationLang2 &&
+          displaySettings.translationLang2 !== displaySettings.translationLang &&
+          document?.lines.some((line) =>
+            Boolean(line.translations?.[displaySettings.translationLang2!]?.trim()),
+          ),
+      ),
+    [document?.lines, displaySettings.translationLang, displaySettings.translationLang2],
   );
   const effectiveReadingMode: ReadingDisplayMode = japaneseBook
     ? displaySettings.readingMode
@@ -309,6 +330,31 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     null,
   );
   const [systemFonts, setSystemFonts] = useState<string[]>([]);
+  const [displayOpen, setDisplayOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const displayWrapRef = useRef<HTMLDivElement | null>(null);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!displayOpen && !menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (displayOpen && !displayWrapRef.current?.contains(target)) setDisplayOpen(false);
+      if (menuOpen && !menuWrapRef.current?.contains(target)) setMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDisplayOpen(false);
+        setMenuOpen(false);
+      }
+    };
+    window.document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [displayOpen, menuOpen]);
 
   // フローティング操作ウィンドウ（オールプレイ/一時停止/停止/左パネル/表示設定バー）。
   // ヘッダーを畳んだ状態でも再生操作ができるよう常時表示し、掴んで移動できる。
@@ -914,7 +960,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const furiganaLevel: FuriganaLevel = isFuriganaLevel(displaySettings.furiganaLevel)
     ? displaySettings.furiganaLevel
     : 'all';
-  const activeTheme: ThemeId = displaySettings.theme ?? 'default';
+  const activeTheme = normalizeTheme(displaySettings.theme);
 
   const adjustFontScale = (delta: number) => {
     const next = Math.min(250, Math.max(80, fontScale + delta));
@@ -925,34 +971,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     const next = Math.round(Math.min(1.3, Math.max(0.45, rubyScale + delta)) * 100) / 100;
     onDisplaySettingsChange({ ...displaySettings, rubyScale: next });
   };
-
-  const themeSwatches: Array<{ id: ThemeId; title: string; dotClass: string }> = [
-    { id: 'default', title: 'Default (Navy)', dotClass: 'bg-[#312e81] ring-indigo-300' },
-    { id: 'black', title: 'Black (Onyx)', dotClass: 'bg-[#000000] ring-zinc-300' },
-    { id: 'pink', title: 'Pink (Rose)', dotClass: 'bg-[#ec4899] ring-pink-200' },
-  ];
-
-  const renderThemeSwitcher = () => (
-    <div
-      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-1.5 py-1"
-      title="Theme / テーマカラー"
-    >
-      {themeSwatches.map((sw) => {
-        const selected = activeTheme === sw.id;
-        return (
-          <button
-            key={sw.id}
-            type="button"
-            onClick={() => onDisplaySettingsChange({ ...displaySettings, theme: sw.id })}
-            title={sw.title}
-            className={`h-4 w-4 rounded-full border border-slate-500/70 transition ${sw.dotClass} ${
-              selected ? 'scale-110 ring-2 ring-offset-1 ring-offset-slate-900' : 'opacity-70 hover:opacity-100'
-            }`}
-          />
-        );
-      })}
-    </div>
-  );
 
   if (!document) return null;
 
@@ -1005,28 +1023,29 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   // スリープタイマーの選択UI（通常バーとミニプレイヤーで共用）
   const renderSleepTimerControl = () => (
     <div
-      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1"
+      className="theme-field inline-flex h-9 items-center gap-1.5 rounded-lg px-2"
       title={t('editor.sleepTimer')}
     >
-      <Moon className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+      <Moon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
       <select
         value={sleepTimerMode === 'off' ? 'off' : sleepTimerMode === 'chapter' ? 'chapter' : String(sleepTimerMode)}
         onChange={(e) => {
           const v = e.target.value;
           onSleepTimerChange(v === 'off' ? 'off' : v === 'chapter' ? 'chapter' : Number(v));
         }}
-        className="bg-slate-900 text-[11px] font-semibold text-slate-200 focus:outline-none"
+        aria-label={t('editor.sleepTimer')}
+        className="bg-transparent text-[11px] font-semibold text-[var(--text-secondary)] focus:outline-none"
       >
-        <option value="off">{t('editor.sleepOff')}</option>
+        <option value="off" className="bg-[var(--bg-elevated)] text-[var(--text)]">{t('editor.sleepOff')}</option>
         {[10, 20, 30, 45, 60].map((m) => (
-          <option key={m} value={String(m)}>
+          <option key={m} value={String(m)} className="bg-[var(--bg-elevated)] text-[var(--text)]">
             {t('editor.sleepMinutes', { count: m })}
           </option>
         ))}
-        <option value="chapter">{t('editor.sleepChapterEnd')}</option>
+        <option value="chapter" className="bg-[var(--bg-elevated)] text-[var(--text)]">{t('editor.sleepChapterEnd')}</option>
       </select>
       {sleepRemainingSec !== null && (
-        <span className="font-mono text-[11px] tabular-nums text-indigo-300">
+        <span className="font-mono text-[11px] tabular-nums text-[var(--accent)]">
           {t('editor.sleepRemaining', { time: formatSleepRemaining(sleepRemainingSec) })}
         </span>
       )}
@@ -1144,7 +1163,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={onOpenSettings}
+              onClick={() => onOpenSettings()}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
               title={t('editor.settings')}
             >
@@ -1288,7 +1307,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         </button>
         <button
           type="button"
-          onClick={onOpenSettings}
+          onClick={() => onOpenSettings()}
           className={`${floatButtonClass} border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-100`}
           title={t('editor.settings')}
           aria-label={t('editor.settings')}
@@ -1318,7 +1337,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     );
   };
 
-  return (
+  const legacyReaderRender = () => (
     <SpeakWordContext.Provider value={onSpeakWord}>
     <main className="flex flex-1 flex-col overflow-hidden bg-slate-950">
       {/* 作品ヘッダ＆プレイヤーバー */}
@@ -1725,7 +1744,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
 
           {/* ヘッダー右上：テーマ切替・UI言語切替 (10言語) ＆ ヘルプ */}
           <div className="ml-1 inline-flex items-center gap-1.5">
-            {renderThemeSwitcher()}
+            {null}
             <div
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px]"
               title="UI Language / 表示言語"
@@ -2413,6 +2432,1225 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
     </main>
     </SpeakWordContext.Provider>
   );
+  void legacyReaderRender;
+
+  const activePlayback = isContinuousPlaying || playingIndex !== null;
+  const currentLineForNav = playingIndex ?? bookmarkIndex ?? 0;
+  const navigatePrev = () => {
+    const idx = Math.max(0, currentLineForNav - 1);
+    if (isContinuousPlaying) onStartContinuous(idx);
+    else onPlaySingleLine(idx);
+  };
+  const navigateNext = () => {
+    const idx = Math.min(document.lines.length - 1, currentLineForNav + 1);
+    if (isContinuousPlaying) onStartContinuous(idx);
+    else onPlaySingleLine(idx);
+  };
+  const translationLangOptions = () => (
+    <>
+      <option value="">{t('editor.none')}</option>
+      {TRANSLATION_LANGS.map((l) => (
+        <option key={l.code} value={l.code}>
+          {l.label}
+        </option>
+      ))}
+    </>
+  );
+  const layerToggle = (label: string, active: boolean, onClick: () => void) => (
+    <button
+      key={label}
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+        active ? 'theme-accent-bg' : 'theme-field opacity-70 hover:opacity-100'
+      }`}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <SpeakWordContext.Provider value={onSpeakWord}>
+      <main className="flex flex-1 flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
+        <header className="relative z-30 flex h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-3">
+          <button
+            type="button"
+            onClick={onReturnToLibrary}
+            className="theme-icon-button shrink-0"
+            title={t('editor.backToLibrary')}
+            aria-label={t('editor.backToLibrary')}
+          >
+            <BookOpen className="h-4 w-4" />
+            <span className="hidden sm:inline">{t('editor.backToLibrary')}</span>
+          </button>
+
+          <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
+            <div className="min-w-0 max-w-full text-center">
+              <h2
+                className={`${
+                  locale !== 'ja' ? 'aozora-title-ruby ' : ''
+                }truncate text-sm font-bold text-[var(--text)]`}
+              >
+                {locale !== 'ja' && lookupTokens(morphemeMap, document.title)
+                  ? (
+                      applyDictionaryToMorphemes(lookupTokens(morphemeMap, document.title), dictionary) ??
+                      lookupTokens(morphemeMap, document.title) ??
+                      []
+                    ).map((tok, idx) =>
+                      tok.isSymbol || !tok.romaji ? (
+                        <React.Fragment key={`${idx}-${tok.surface}`}>{tok.surface}</React.Fragment>
+                      ) : (
+                        <ruby key={`${idx}-${tok.surface}`}>
+                          {tok.surface}
+                          <rt>{tok.romaji}</rt>
+                        </ruby>
+                      ),
+                    )
+                  : document.title}
+              </h2>
+              <div className="flex items-center justify-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                <span className="max-w-[140px] truncate">{document.author}</span>
+                {document.chapters.length > 0 && (
+                  <>
+                    <span>·</span>
+                    <select
+                      value={
+                        [...document.chapters]
+                          .reverse()
+                          .find((ch) => ch.startLineIndex <= currentLineForNav)?.index ??
+                        document.chapters[0]?.index ??
+                        0
+                      }
+                      onChange={(e) => {
+                        const ch = document.chapters.find(
+                          (c) => c.index === Number(e.target.value),
+                        );
+                        if (ch) scrollToLine(ch.startLineIndex);
+                      }}
+                      aria-label={t('editor.chapter')}
+                      title={t('editor.chapter')}
+                      className="max-w-[160px] bg-transparent text-[11px] text-[var(--text-secondary)] focus:outline-none"
+                    >
+                      {document.chapters.map((ch) => (
+                        <option
+                          key={ch.index}
+                          value={ch.index}
+                          className="bg-[var(--bg-elevated)] text-[var(--text)]"
+                        >
+                          {ch.title}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div ref={displayWrapRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setDisplayOpen((prev) => !prev);
+                }}
+                aria-expanded={displayOpen}
+                aria-label={t('editor.displayTitle')}
+                title={t('editor.displayTitle')}
+                className={`theme-icon-button h-10 w-10 justify-center !px-0 text-base font-semibold ${
+                  displayOpen ? 'theme-accent-bg' : ''
+                }`}
+              >
+                Aa
+              </button>
+              {displayOpen && (
+                <div className="theme-popover absolute right-0 top-full z-50 mt-2 max-h-[78vh] w-[340px] space-y-4 overflow-y-auto p-4 text-xs shadow-2xl">
+                  <div className="space-y-2.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                      {t('editor.textSection')}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
+                        {tl('文字サイズ', 'Text size')}
+                      </span>
+                      <div className="theme-field inline-flex items-center overflow-hidden rounded-lg">
+                        <button
+                          type="button"
+                          onClick={() => adjustFontScale(-10)}
+                          disabled={fontScale <= 80}
+                          className="px-2.5 py-1.5 text-sm font-bold transition hover:bg-[var(--hover-bg)] disabled:opacity-35"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDisplaySettingsChange({ ...displaySettings, fontScale: 100 })
+                          }
+                          className="min-w-12 px-1.5 py-1.5 text-center font-mono text-[11px] transition hover:bg-[var(--hover-bg)]"
+                        >
+                          {fontScale}%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => adjustFontScale(10)}
+                          disabled={fontScale >= 250}
+                          className="px-2.5 py-1.5 text-sm font-bold transition hover:bg-[var(--hover-bg)] disabled:opacity-35"
+                        >
+                          ＋
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
+                        {t('editor.fontLabel')}
+                      </span>
+                      <select
+                        value={
+                          displaySettings.customBodyFont
+                            ? `sys:${displaySettings.customBodyFont}`
+                            : `preset:${displaySettings.fontPreset}`
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val.startsWith('sys:')) {
+                            onDisplaySettingsChange({
+                              ...displaySettings,
+                              customBodyFont: val.slice(4),
+                            });
+                          } else {
+                            onDisplaySettingsChange({
+                              ...displaySettings,
+                              fontPreset: val.slice(7) as FontPresetId,
+                              customBodyFont: undefined,
+                            });
+                          }
+                        }}
+                        className="theme-field min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[11px]"
+                      >
+                        <optgroup label="Presets">
+                          {FONT_PRESETS.map((f) => (
+                            <option key={f.id} value={`preset:${f.id}`}>
+                              {t(`editor.font.${f.id}`)}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {systemFonts.length > 0 && (
+                          <optgroup label={`PC Fonts (${systemFonts.length})`}>
+                            {systemFonts.map((fontName) => (
+                              <option key={fontName} value={`sys:${fontName}`}>
+                                {fontName}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
+                        {t('editor.translationFontLabel')}
+                      </span>
+                      <select
+                        value={displaySettings.translationFont ?? ''}
+                        onChange={(e) =>
+                          onDisplaySettingsChange({
+                            ...displaySettings,
+                            translationFont: e.target.value || undefined,
+                          })
+                        }
+                        className="theme-field min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[11px]"
+                      >
+                        <option value="">{tl('本文と同じ', 'Same as body')}</option>
+                        {systemFonts.map((fontName) => (
+                          <option key={fontName} value={fontName}>
+                            {fontName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {japaneseBook && (
+                      <div className="flex items-center gap-2">
+                        <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
+                          {tl('書字方向', 'Writing')}
+                        </span>
+                        <div className="theme-seg inline-flex overflow-hidden rounded-lg text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onDisplaySettingsChange({
+                                ...displaySettings,
+                                writingMode: 'horizontal',
+                              })
+                            }
+                            className={`px-2.5 py-1.5 font-medium transition ${
+                              displaySettings.writingMode !== 'vertical'
+                                ? 'theme-seg-active'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {t('editor.writingHorizontal')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onDisplaySettingsChange({
+                                ...displaySettings,
+                                writingMode: 'vertical',
+                              })
+                            }
+                            className={`px-2.5 py-1.5 font-medium transition ${
+                              displaySettings.writingMode === 'vertical'
+                                ? 'theme-seg-active'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {t('editor.writingVertical')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                      {t('editor.themeSection')}
+                    </div>
+                    <ThemeSwatches
+                      value={activeTheme}
+                      onChange={(theme) => onDisplaySettingsChange({ ...displaySettings, theme })}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                      {tl('翻訳言語', 'Translation languages')}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={
+                          displaySettings.showTranslation ? displaySettings.translationLang : ''
+                        }
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          if (!value) {
+                            onDisplaySettingsChange({ ...displaySettings, showTranslation: false });
+                          } else {
+                            onDisplaySettingsChange({
+                              ...displaySettings,
+                              translationLang: value,
+                              showTranslation: true,
+                            });
+                          }
+                        }}
+                        aria-label={tl('第1翻訳言語', 'First translation language')}
+                        className="theme-field rounded-lg px-2 py-1.5 text-[11px]"
+                      >
+                        {translationLangOptions()}
+                      </select>
+                      <select
+                        value={displaySettings.translationLang2 ?? ''}
+                        onChange={(e) =>
+                          onDisplaySettingsChange({
+                            ...displaySettings,
+                            translationLang2: e.target.value || undefined,
+                          })
+                        }
+                        aria-label={tl('第2翻訳言語', 'Second translation language')}
+                        className="theme-field rounded-lg px-2 py-1.5 text-[11px]"
+                      >
+                        <option value="">{t('editor.none')}</option>
+                        {TRANSLATION_LANGS.filter(
+                          (l) => l.code !== displaySettings.translationLang,
+                        ).map((l) => (
+                          <option key={l.code} value={l.code}>
+                            {l.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                      {t('editor.readingAids')}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {layerToggle(t('editor.layerBody'), displaySettings.showDisplayText, () =>
+                        toggleLayer('showDisplayText'),
+                      )}
+                      {layerToggle(t('editor.layerReading'), displaySettings.showReadingText, () =>
+                        toggleLayer('showReadingText'),
+                      )}
+                      {layerToggle(
+                        t('editor.layerTranslation'),
+                        displaySettings.showTranslation,
+                        () => toggleLayer('showTranslation'),
+                      )}
+                      {layerToggle(
+                        tl('マウスで読み', 'Hover reading'),
+                        Boolean(displaySettings.showHoverReading),
+                        () =>
+                          onDisplaySettingsChange({
+                            ...displaySettings,
+                            showHoverReading: !displaySettings.showHoverReading,
+                          }),
+                      )}
+                      {layerToggle(
+                        t('editor.hoverGloss'),
+                        displaySettings.showHoverGloss !== false,
+                        () =>
+                          onDisplaySettingsChange({
+                            ...displaySettings,
+                            showHoverGloss: displaySettings.showHoverGloss === false,
+                          }),
+                      )}
+                    </div>
+
+                    {japaneseBook && (
+                      <div className="space-y-1.5 pt-1">
+                        <select
+                          value={displaySettings.readingMode}
+                          onChange={(e) =>
+                            onDisplaySettingsChange({
+                              ...displaySettings,
+                              readingMode: e.target.value as ReadingDisplayMode,
+                              showReadingText: true,
+                            })
+                          }
+                          className="theme-field w-full rounded-lg px-2 py-1.5 text-[11px]"
+                        >
+                          {READING_MODES.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {t(`editor.readingMode.${m.id}`)}
+                            </option>
+                          ))}
+                        </select>
+                        {(effectiveReadingMode === 'romaji-ruby' ||
+                          effectiveReadingMode === 'furigana') && (
+                          <div className="theme-field inline-flex items-center overflow-hidden rounded-lg text-[11px]">
+                            <span className="px-2 text-[10px] text-[var(--text-muted)]">
+                              {tl('ルビ', 'Ruby')}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => adjustRubyScale(-0.05)}
+                              className="px-2 py-1 transition hover:bg-[var(--hover-bg)]"
+                              title="-5%"
+                            >
+                              −
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onDisplaySettingsChange({ ...displaySettings, rubyScale: 0.78 })
+                              }
+                              className="min-w-10 px-1 py-1 text-center font-mono text-[10px]"
+                            >
+                              {Math.round(rubyScale * 100)}%
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => adjustRubyScale(0.05)}
+                              className="px-2 py-1 transition hover:bg-[var(--hover-bg)]"
+                              title="+5%"
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
+                        {effectiveReadingMode === 'furigana' && (
+                          <select
+                            value={furiganaLevel}
+                            onChange={(e) =>
+                              onDisplaySettingsChange({
+                                ...displaySettings,
+                                furiganaLevel: e.target.value as FuriganaLevel,
+                              })
+                            }
+                            className="theme-field w-full rounded-lg px-2 py-1.5 text-[11px]"
+                          >
+                            <option value="all">
+                              {tl('ふりがな：すべての漢字', 'Furigana: all kanji')}
+                            </option>
+                            <option value="non-kyoiku">
+                              {tl(
+                                'ふりがな：小学校で習わない漢字だけ',
+                                'Furigana: beyond elementary school',
+                              )}
+                            </option>
+                            <option value="non-joyo">
+                              {tl('ふりがな：常用漢字以外だけ', 'Furigana: non-Jōyō kanji only')}
+                            </option>
+                          </select>
+                        )}
+                        {analyzingMorphemes && (
+                          <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            {t('editor.analyzing')}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {(difficulty || vocabLevel) && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                        {difficulty && (
+                          <span
+                            className="rounded-full border border-[var(--border)] px-2 py-0.5 font-semibold text-[var(--text-secondary)]"
+                            title={tl(
+                              `難しさの目安 ${difficulty.score}/100`,
+                              `Difficulty ${difficulty.score}/100`,
+                            )}
+                          >
+                            {
+                              [
+                                tl('やさしい', 'Easy'),
+                                tl('ふつう', 'Medium'),
+                                tl('むずかしい', 'Hard'),
+                                tl('とてもむずかしい', 'Very hard'),
+                              ][difficulty.level - 1]
+                            }
+                          </span>
+                        )}
+                        {vocabLevel && (
+                          <span
+                            className="rounded-full border border-[var(--border)] px-2 py-0.5 font-medium text-[var(--text-secondary)]"
+                            title={t('editor.vocabLevelTitle')}
+                          >
+                            {t('editor.vocabLevel', { level: `N${vocabLevel.headline}` })}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-[var(--border)] pt-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDisplayOpen(false);
+                        onToggleCompactMode();
+                      }}
+                      className="theme-field inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
+                    >
+                      <Minimize2 className="h-3.5 w-3.5" />
+                      {t('editor.miniPlayer')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDisplayOpen(false);
+                        onOpenHelp();
+                      }}
+                      className="theme-field inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
+                    >
+                      <HelpCircle className="h-3.5 w-3.5" />
+                      {t('help.button')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div ref={menuWrapRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setDisplayOpen(false);
+                  setMenuOpen((prev) => !prev);
+                }}
+                aria-expanded={menuOpen}
+                aria-label={t('editor.bookMenu')}
+                title={t('editor.bookMenu')}
+                className={`theme-icon-button h-10 w-10 justify-center !px-0 ${
+                  menuOpen ? 'theme-accent-bg' : ''
+                }`}
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+              {menuOpen && (
+                <div className="theme-popover absolute right-0 top-full z-50 mt-2 w-64 space-y-1 p-2 text-xs shadow-2xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenBookWizard();
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                  >
+                    <Languages className="h-3.5 w-3.5" />
+                    {t('editor.prepareBook')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenBookSettings();
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    {t('editor.bookSettings')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onExportPackage();
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                  >
+                    <Package className="h-3.5 w-3.5" />
+                    {t('editor.sharePackage')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenExportModal();
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {t('editor.export')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenVocab();
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                  >
+                    <BookMarked className="h-3.5 w-3.5" />
+                    {t('editor.vocabList')}
+                    {vocabCount > 0 && (
+                      <span className="ml-auto rounded-full bg-[var(--accent-soft)] px-1.5 text-[10px] font-semibold text-[var(--accent)]">
+                        {vocabCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenSettings('ai');
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                  >
+                    <Mic className="h-3.5 w-3.5" />
+                    {t('editor.characterVoices')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setFindOpen(true);
+                      window.setTimeout(() => {
+                        findInputRef.current?.focus();
+                        findInputRef.current?.select();
+                      }, 10);
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    {t('editor.findInBook')}
+                    <span className="ml-auto font-mono text-[10px] text-[var(--text-muted)]">
+                      ⌘F
+                    </span>
+                  </button>
+                  <div className="my-1 border-t border-[var(--border)]" />
+                  <div className="flex items-center gap-2 px-2.5 py-1.5">
+                    <Globe className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    <select
+                      value={locale}
+                      onChange={(e) => setLocale(e.target.value as UiLocale)}
+                      aria-label={tl('表示言語', 'UI language')}
+                      className="theme-field min-w-0 flex-1 rounded-lg px-2 py-1 text-[11px]"
+                    >
+                      {UI_LOCALES.map((loc) => (
+                        <option key={loc.code} value={loc.code}>
+                          {loc.nativeLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onOpenSettings();
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                    {t('editor.settings')}
+                  </button>
+                  <div className="my-1 border-t border-[var(--border)]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onRemoveFromLibrary();
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left text-rose-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {t('editor.removeFromLibrary')}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {(loadingDoc || (analyzingMorphemes && morphemeProgress) || bookJobRunning) && (
+          <div className="shrink-0 space-y-1.5 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2">
+            {loadingDoc && (
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {t('source.loading')}
+                </span>
+                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--hover-bg)]">
+                  <div className="aozora-indeterminate-bar h-full rounded-full bg-[var(--accent)]" />
+                </div>
+              </div>
+            )}
+            {!loadingDoc && analyzingMorphemes && morphemeProgress && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {t('editor.analyzing')} ({morphemeProgress.done} / {morphemeProgress.total})
+                  </span>
+                  <span className="font-mono">
+                    {Math.round(
+                      (morphemeProgress.done / Math.max(1, morphemeProgress.total)) * 100,
+                    )}
+                    %
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--hover-bg)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] transition-all duration-150"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (morphemeProgress.done / Math.max(1, morphemeProgress.total)) * 100,
+                        ),
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+            {bookJobRunning && (
+              <div className="flex items-center gap-2 text-xs">
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-rose-500" />
+                <span
+                  className="min-w-0 flex-1 truncate text-[var(--text-secondary)]"
+                  title={bookJobProgress?.message ?? t('job.preparing')}
+                >
+                  {bookJobProgress?.message ?? t('job.preparing')}
+                </span>
+                {typeof bookJobProgress?.percent === 'number' && (
+                  <span className="shrink-0 font-mono text-[11px]">
+                    {bookJobProgress.percent}%
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={onStopBookJob}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white transition hover:bg-rose-500"
+                >
+                  <Square className="h-3 w-3 fill-current" />
+                  {t('editor.stop')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {findOpen && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2 text-xs">
+            <Search className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <input
+              ref={findInputRef}
+              type="text"
+              value={findQuery}
+              onChange={(e) => setFindQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  jumpToFindMatch(e.shiftKey ? -1 : 1);
+                }
+              }}
+              placeholder={t('editor.findPlaceholder')}
+              className="theme-field w-64 rounded-md px-2.5 py-1 text-xs"
+            />
+            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+              {findQuery.trim()
+                ? matchedLineIndices.length > 0
+                  ? `${findCursor + 1} / ${matchedLineIndices.length}`
+                  : '0 / 0'
+                : ''}
+            </span>
+            <button
+              type="button"
+              disabled={matchedLineIndices.length === 0}
+              onClick={() => jumpToFindMatch(-1)}
+              className="theme-field rounded-md p-1 disabled:opacity-40"
+              title="Shift+Enter"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={matchedLineIndices.length === 0}
+              onClick={() => jumpToFindMatch(1)}
+              className="theme-field rounded-md p-1 disabled:opacity-40"
+              title="Enter"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFindOpen(false);
+                setFindQuery('');
+              }}
+              className="ml-auto rounded-md p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
+              title="Esc"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {document.lines.length > 0 && (playingIndex !== null || bookmarkIndex !== null) && (
+          <div className="h-0.5 w-full shrink-0 bg-[var(--hover-bg)]">
+            <div
+              className="h-full bg-[var(--accent)] transition-all duration-300"
+              style={{
+                width: `${Math.min(
+                  100,
+                  Math.round(
+                    (((playingIndex ?? bookmarkIndex ?? 0) + 1) / document.lines.length) * 100,
+                  ),
+                )}%`,
+              }}
+            />
+          </div>
+        )}
+
+        {displaySettings.writingMode === 'vertical' ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg)]">
+            <div className="border-b border-[var(--border)] px-6 py-1 text-[11px] text-[var(--text-muted)]">
+              {t('editor.verticalHint')}
+            </div>
+            <div
+              ref={setVerticalContainer}
+              onWheel={(e) => {
+                pauseOnWheel(e);
+                if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && verticalContainerRef.current) {
+                  verticalContainerRef.current.scrollLeft -= e.deltaY;
+                }
+              }}
+              className="aozora-vertical-reader flex-1 overflow-x-auto overflow-y-hidden px-12 py-10 text-[var(--text)]"
+              style={{ fontFamily: bodyCssFont }}
+            >
+              <div className="ml-10 border-l border-[var(--border)] pl-8">
+                <h1 className="text-2xl font-bold tracking-widest text-[var(--text)]">
+                  {document.title}
+                </h1>
+                <p className="mt-6 text-base text-[var(--text-secondary)]">{document.author}</p>
+              </div>
+              <div className="space-x-reverse" style={{ fontSize: `${fontPx.body}px` }}>
+                {document.lines.map((line) => {
+                  const isPlaying = playingIndex === line.index;
+                  const isFindActive = activeFindLineIndex === line.index;
+                  const isFindMatched = findOpen && matchedLineSet.has(line.index);
+                  const lite = !nearLines.has(line.index) && !isPlaying && !isFindActive;
+                  const liteSize = lite ? lineSizesRef.current.get(line.index) : undefined;
+                  const tokens = lite
+                    ? undefined
+                    : applyRubyHintsAndDictionary(
+                        lookupTokens(morphemeMap, line.displayText),
+                        line.rubyHints,
+                        dictionary,
+                      );
+                  const useFurigana = effectiveReadingMode === 'furigana' && Boolean(tokens);
+                  return (
+                    <p
+                      key={line.id}
+                      data-line-index={line.index}
+                      data-lite={lite ? 'true' : undefined}
+                      style={liteSize ? { width: `${liteSize}px` } : undefined}
+                      ref={getVerticalLineRef(line.index)}
+                      onClick={() => onStartContinuous(line.index)}
+                      className={`cursor-pointer rounded-md px-1.5 py-1 transition ${
+                        line.type === 'chapter'
+                          ? 'mx-6 font-bold'
+                          : line.isParagraphEnd
+                            ? 'ml-3'
+                            : 'ml-0.5'
+                      } ${
+                        isPlaying
+                          ? 'theme-current-line'
+                          : isFindActive
+                            ? 'bg-amber-500/30 text-white ring-1 ring-amber-400/70'
+                            : isFindMatched
+                              ? 'bg-amber-500/15'
+                              : 'hover:bg-[var(--hover-bg)]'
+                      }`}
+                    >
+                      {tokens && (useFurigana || displaySettings.showHoverReading) ? (
+                        <RubyTokens
+                          tokens={tokens}
+                          furigana={useFurigana}
+                          furiganaLevel={furiganaLevel}
+                          hover={Boolean(displaySettings.showHoverReading)}
+                          hoverGloss={displaySettings.showHoverGloss !== false}
+                        />
+                      ) : (
+                        line.displayText
+                      )}
+                    </p>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            ref={setHorizontalContainer}
+            onWheel={pauseOnWheel}
+            className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-8"
+          >
+            <div
+              className="mx-auto max-w-3xl"
+              style={
+                {
+                  fontFamily: bodyCssFont,
+                  '--aozora-ruby-scale': String(rubyScale),
+                } as React.CSSProperties
+              }
+            >
+              {document.lines.map((line) => {
+                const isEditingReading = editingReadingId === line.id;
+                const isEditingTranslation = editingTranslationId === line.id;
+                const isPlayingLine = playingIndex === line.index;
+                const isFindActiveLine = activeFindLineIndex === line.index;
+                const secondaryLang =
+                  displaySettings.translationLang2 &&
+                  displaySettings.translationLang2 !== displaySettings.translationLang
+                    ? displaySettings.translationLang2
+                    : undefined;
+                const translatingFirst = translatingLangs.includes(
+                  displaySettings.translationLang,
+                );
+                const translatingSecond = Boolean(
+                  secondaryLang && translatingLangs.includes(secondaryLang),
+                );
+                const lite =
+                  !nearLines.has(line.index) &&
+                  !isPlayingLine &&
+                  !isFindActiveLine &&
+                  !isEditingReading &&
+                  !isEditingTranslation &&
+                  synthesizingIndex !== line.index;
+                return (
+                  <ScriptLineCard
+                    key={line.id}
+                    lite={lite}
+                    liteSize={lite ? lineSizesRef.current.get(line.index) : undefined}
+                    line={line}
+                    dictionary={dictionary}
+                    preparedDictionary={preparedDictionary}
+                    tokens={lookupTokens(morphemeMap, line.displayText)}
+                    characters={characters}
+                    characterEntry={characterMap.get(line.character)}
+                    displaySettings={displaySettings}
+                    effectiveReadingMode={effectiveReadingMode}
+                    japaneseBook={japaneseBook}
+                    bookLang={bookLang}
+                    fontPx={fontPx}
+                    translationCssFont={translationCssFont}
+                    isPlaying={playingIndex === line.index}
+                    practiceMode={practiceMode}
+                    practiceRemaining={playingIndex === line.index ? practiceRemaining : null}
+                    onPlayLineRepeat={onPlayLineRepeat}
+                    isSynthesizing={synthesizingIndex === line.index}
+                    isFindActive={activeFindLineIndex === line.index}
+                    isFindMatched={findOpen && matchedLineSet.has(line.index)}
+                    translatingFirst={translatingFirst}
+                    translatingSecond={translatingSecond}
+                    isEditingReading={isEditingReading}
+                    readingDraft={isEditingReading ? readingDraft : ''}
+                    isEditingTranslation={isEditingTranslation}
+                    translationDraft={isEditingTranslation ? translationDraft : ''}
+                    registerLineRef={registerLineRef}
+                    onStartContinuous={onStartContinuous}
+                    onUpdateLineCharacter={onUpdateLineCharacter}
+                    onUpdateLineReading={onUpdateLineReading}
+                    onStartReadingEdit={startReadingEdit}
+                    onChangeReadingDraft={setReadingDraft}
+                    onCommitReadingEdit={commitReadingEdit}
+                    onCancelReadingEdit={() => setEditingReadingId(null)}
+                    onStartTranslationEdit={startTranslationEdit}
+                    onChangeTranslationDraft={setTranslationDraft}
+                    onCommitTranslationEdit={commitTranslationEdit}
+                    onCancelTranslationEdit={() => setEditingTranslationId(null)}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <footer className="theme-bar flex min-h-[76px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-2 text-xs">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={navigatePrev}
+              disabled={currentLineForNav <= 0}
+              className="theme-icon-button h-9 w-9 justify-center !px-0 disabled:opacity-35"
+              title={tl('前の行', 'Previous line')}
+              aria-label={tl('前の行', 'Previous line')}
+            >
+              <SkipBack className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (activePlayback) onTogglePause();
+                else onStartContinuous(playingIndex ?? bookmarkIndex ?? 0);
+              }}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-strong)] text-[var(--on-accent)] shadow-sm transition hover:opacity-90"
+              title={
+                isPaused
+                  ? t('editor.resume')
+                  : activePlayback
+                    ? t('editor.pause')
+                    : bookmarkIndex !== null && bookmarkIndex > 0
+                      ? t('editor.playContinue')
+                      : t('editor.playFromStart')
+              }
+              aria-label={
+                isPaused
+                  ? t('editor.resume')
+                  : activePlayback
+                    ? t('editor.pause')
+                    : bookmarkIndex !== null && bookmarkIndex > 0
+                      ? t('editor.playContinue')
+                      : t('editor.playFromStart')
+              }
+            >
+              {activePlayback && !isPaused ? (
+                <Pause className="h-4 w-4 fill-current" />
+              ) : (
+                <Play className="ml-0.5 h-4 w-4 fill-current" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={navigateNext}
+              disabled={currentLineForNav >= document.lines.length - 1}
+              className="theme-icon-button h-9 w-9 justify-center !px-0 disabled:opacity-35"
+              title={tl('次の行', 'Next line')}
+              aria-label={tl('次の行', 'Next line')}
+            >
+              <SkipForward className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onStop}
+              disabled={!activePlayback}
+              className="theme-icon-button h-9 justify-center text-rose-500 disabled:opacity-35"
+              title={t('editor.stop')}
+              aria-label={t('editor.stop')}
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="hidden text-[11px] font-semibold text-[var(--text-muted)] md:inline">
+              {t('editor.readAloudLabel')}
+            </span>
+            <div className="theme-seg inline-flex overflow-hidden rounded-lg text-[11px]">
+              <button
+                type="button"
+                onClick={() => onSpeechSourceChange('original')}
+                className={`px-2.5 py-1.5 font-medium transition ${
+                  speechSource === 'original' ? 'theme-seg-active' : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                {t('editor.readAloudOriginal')}
+              </button>
+              {hasTranslation && (
+                <button
+                  type="button"
+                  onClick={() => onSpeechSourceChange('translation')}
+                  className={`px-2.5 py-1.5 font-medium transition ${
+                    speechSource === 'translation'
+                      ? 'theme-seg-active'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {displayLanguageName(displaySettings.translationLang, locale)}
+                </button>
+              )}
+              {hasTranslation2 && (
+                <button
+                  type="button"
+                  onClick={() => onSpeechSourceChange('translation2')}
+                  className={`px-2.5 py-1.5 font-medium transition ${
+                    speechSource === 'translation2'
+                      ? 'theme-seg-active'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {displayLanguageName(displaySettings.translationLang2 ?? '', locale)}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5" title={t('editor.practiceTip')}>
+            <Mic className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            <span className="hidden text-[11px] font-semibold text-[var(--text-muted)] lg:inline">
+              {t('editor.practiceLabel')}
+            </span>
+            <select
+              value={practiceMode}
+              onChange={(e) => onPracticeModeChange(e.target.value as PracticeMode)}
+              aria-label={t('editor.practiceLabel')}
+              className="theme-field rounded-lg px-2 py-1.5 text-[11px] font-semibold"
+            >
+              <option value="off">{t('editor.practiceOff')}</option>
+              <option value="gap1">1×</option>
+              <option value="gap2">2×</option>
+              <option value="gap3">3×</option>
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5" title={t('editor.speed')}>
+            <span className="hidden text-[11px] font-semibold text-[var(--text-muted)] lg:inline">
+              {t('editor.speed')}
+            </span>
+            <select
+              value={speedScale}
+              onChange={(e) => onSpeedScaleChange(Number(e.target.value))}
+              aria-label={t('editor.speed')}
+              className="theme-field rounded-lg px-2 py-1.5 text-[11px] font-semibold"
+            >
+              {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((speed) => (
+                <option key={speed} value={speed}>
+                  {speed.toFixed(2).replace(/0$/, '')}×
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div
+            className="flex items-center gap-1.5"
+            title={`${t('editor.volume')} ${Math.round(playbackVolume * 100)}%`}
+          >
+            {playbackVolume <= 0 ? (
+              <VolumeX className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+            ) : playbackVolume < 0.5 ? (
+              <Volume1 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+            )}
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(playbackVolume * 100)}
+              onChange={(e) => onPlaybackVolumeChange(Number(e.target.value) / 100)}
+              aria-label={t('editor.volume')}
+              className="h-1.5 w-20 cursor-pointer accent-[var(--accent)]"
+            />
+          </div>
+
+          {renderSleepTimerControl()}
+
+          <button
+            type="button"
+            onClick={onToggleRepeatSingleLine}
+            className={`theme-icon-button h-9 justify-center ${
+              repeatSingleLine ? 'theme-accent-bg' : ''
+            }`}
+            title={t('editor.repeatLine')}
+            aria-label={t('editor.repeatLine')}
+            aria-pressed={repeatSingleLine}
+          >
+            <Repeat1 className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            disabled={bookJobRunning && !prepareAudio?.running}
+            onClick={() => {
+              if (prepareAudio?.running) {
+                onCancelPrepareAudio();
+              } else {
+                void onPrepareAudio();
+              }
+            }}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+              prepareAudio?.running ? 'theme-accent-bg' : 'theme-field'
+            }`}
+            title={
+              bookJobRunning && !prepareAudio?.running
+                ? t('job.alreadyPreparing')
+                : prepareAudio?.running
+                  ? tl('クリックで中止', 'Click to cancel')
+                  : tl(
+                      '本全体の音声を先に作成して保存します',
+                      'Generate and store the audio for the whole book in advance',
+                    )
+            }
+          >
+            {prepareAudio?.running ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>
+                  {prepareAudio.done}/{prepareAudio.total}
+                </span>
+              </>
+            ) : (
+              <>
+                <Headphones className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">
+                  {prepareAudio
+                    ? tl('音声準備済み', 'Audio ready')
+                    : tl('音声を準備', 'Prepare audio')}
+                </span>
+              </>
+            )}
+          </button>
+
+          <span
+            className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]"
+            aria-live="polite"
+          >
+            {savingLibrary || hasUnsavedChanges ? t('editor.saving') : t('editor.saved')}
+          </span>
+        </footer>
+      </main>
+    </SpeakWordContext.Provider>
+  );
 };
 
 interface ScriptLineCardProps {
@@ -2508,20 +3746,17 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
       (el: HTMLDivElement | null) => registerLineRef(line.index, el),
       [registerLineRef, line.index],
     );
-    const cardClassName = `aozora-script-card group rounded-xl border p-3.5 transition ${
+    const cardClassName = `aozora-line-row group relative rounded-lg px-3 py-2.5 transition ${
       isPlaying
-        ? 'border-indigo-500 bg-indigo-950/40 shadow-md shadow-indigo-950/40'
+        ? 'theme-current-line'
         : isFindActive
-          ? 'border-amber-400 bg-amber-950/30 ring-1 ring-amber-400/60'
+          ? 'bg-amber-500/25 ring-1 ring-amber-500/50'
           : isFindMatched
-            ? 'border-amber-500/40 bg-amber-950/15'
-            : line.type === 'chapter'
-              ? 'border-slate-700/80 bg-slate-900/80'
-              : 'border-slate-800/80 bg-slate-900/40 hover:border-slate-700'
+            ? 'bg-amber-500/10'
+            : 'hover:bg-[var(--hover-bg)]'
     }`;
 
     if (lite) {
-      // 外側の箱は本格表示と同じ要素のまま（切り替えても位置の監視が途切れないように）
       return (
         <div
           ref={setCardRef}
@@ -2530,23 +3765,16 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
           className={`${cardClassName} overflow-hidden`}
           style={liteSize ? { height: `${liteSize}px` } : undefined}
         >
-          <div className="flex items-start gap-3">
-            <div className="flex min-w-8 flex-col items-center pt-0.5 font-sans">
-              <span className="font-mono text-xl font-bold leading-none tabular-nums text-slate-400">
-                {line.index + 1}
-              </span>
-            </div>
-            <p
-              style={{
-                fontSize: `${line.type === 'chapter' ? fontPx.chapter : fontPx.body}px`,
-              }}
-              className={`min-w-0 flex-1 pt-8 leading-relaxed ${
-                line.type === 'chapter' ? 'font-bold text-indigo-200' : 'text-slate-100'
-              }`}
-            >
-              {line.displayText}
-            </p>
-          </div>
+          <p
+            style={{
+              fontSize: `${line.type === 'chapter' ? fontPx.chapter : fontPx.body}px`,
+            }}
+            className={`min-w-0 leading-relaxed text-[var(--text)] ${
+              line.type === 'chapter' ? 'font-bold' : ''
+            }`}
+          >
+            {line.displayText}
+          </p>
         </div>
       );
     }
@@ -2570,40 +3798,31 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
 
     return (
       <div ref={setCardRef} data-line-index={line.index} className={cardClassName}>
-        <div className="flex items-start gap-3">
-          {/* 行番号・再生ボタン列 */}
-          <div className="flex min-w-8 flex-col items-center gap-1.5 pt-0.5 font-sans">
-            <span
-              className={`font-mono text-xl font-bold leading-none tabular-nums ${
-                isPlaying ? 'text-indigo-300' : 'text-slate-400'
-              }`}
-            >
-              {line.index + 1}
-            </span>
+        <div className="flex items-start gap-2">
+          <div
+            className={`flex shrink-0 flex-col items-center gap-1 pt-1 font-sans transition ${
+              isPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+            }`}
+          >
             <button
               type="button"
               onClick={() => onStartContinuous(line.index)}
               disabled={isSynthesizing}
-              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              className={`flex h-7 w-7 items-center justify-center rounded-full transition ${
                 isPlaying
-                  ? 'bg-indigo-500 text-white'
-                  : 'bg-slate-800 text-slate-300 hover:bg-indigo-600 hover:text-white'
+                  ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]'
+                  : 'bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent-strong)] hover:text-[var(--on-accent)]'
               }`}
-              // マウスを乗せたときの「ここから連続再生」の吹き出しは出さない。
-              // 読み上げソフト向けの名前だけ残す
               aria-label={t('editor.playFromHere').replace(/\s*▶\s*$/, '')}
             >
               {isSynthesizing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : isPlaying ? (
-                <Volume2 className="h-4 w-4" />
+                <Volume2 className="h-3.5 w-3.5" />
               ) : (
-                <Play className="h-3.5 w-3.5 fill-current" />
+                <Play className="h-3 w-3 fill-current" />
               )}
             </button>
-            {/* リピートアフター残り回数。再生中は残り、それ以外は設定回数（オフは0）。
-                押すと、その行だけを数字の回数分（0のときは1回）間をあけて
-                繰り返し再生し、再生中は数字が減っていく */}
             {practiceMode !== 'off' && (() => {
               const settingRepeats =
                 practiceMode === 'gap3' ? 3 : practiceMode === 'gap2' ? 2 : practiceMode === 'gap1' ? 1 : 0;
@@ -2619,12 +3838,10 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                       : `Repeat after: ${shown} left. Click to play this line ${playCount} time${playCount === 1 ? '' : 's'}`
                   }
                   title={t('editor.repeatLineTip', { count: playCount })}
-                  className={`flex h-6 w-8 items-center justify-center rounded-md border font-mono text-sm font-bold leading-none tabular-nums transition ${
+                  className={`flex h-5 w-7 items-center justify-center rounded-md border font-mono text-[11px] font-bold leading-none tabular-nums transition ${
                     isPlaying && practiceRemaining !== null
-                      ? 'border-emerald-500/60 bg-emerald-600/25 text-emerald-200'
-                      : settingRepeats > 0
-                        ? 'border-emerald-500/40 bg-slate-800 text-emerald-300 hover:bg-emerald-600/25'
-                        : 'border-slate-700/60 bg-slate-800/60 text-slate-500 hover:text-slate-300'
+                      ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-600'
+                      : 'border-[var(--border)] text-[var(--text-muted)]'
                   }`}
                 >
                   {shown}
@@ -2633,35 +3850,30 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
             })()}
           </div>
 
-          {/* 本文・読み・翻訳（3段カード） */}
-          <div className="min-w-0 flex-1 space-y-2">
+          <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2 font-sans">
               {line.type === 'dialogue' && characters.length > 0 ? (
                 <select
                   value={line.character}
                   onChange={(e) => onUpdateLineCharacter(line.id, e.target.value)}
-                  className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 focus:outline-none"
+                  className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 focus:outline-none"
                   title={locale === 'ja' ? 'このセリフの話者を変更' : 'Change speaker'}
                 >
-                  <option value="セリフ" className="bg-slate-900 text-slate-200">
+                  <option value="セリフ" className="bg-[var(--bg-elevated)] text-[var(--text)]">
                     {locale === 'ja' ? 'セリフ（未割当）' : 'Dialogue (Unassigned)'}
                   </option>
                   {!characterEntry && line.character !== 'セリフ' && (
-                    <option value={line.character} className="bg-slate-900 text-amber-200">
+                    <option value={line.character} className="bg-[var(--bg-elevated)]">
                       {getLocalizedCharacterName(undefined, line.character, locale)}
                     </option>
                   )}
                   {characters.map((ch) => (
-                    <option
-                      key={ch.name}
-                      value={ch.name}
-                      className="bg-slate-900 text-amber-200"
-                    >
+                    <option key={ch.name} value={ch.name} className="bg-[var(--bg-elevated)]">
                       {getLocalizedCharacterName(ch, ch.name, locale)}
                     </option>
                   ))}
                 </select>
-              ) : (
+              ) : line.type === 'chapter' ? (
                 <LineTypeBadge
                   type={line.type}
                   character={
@@ -2670,26 +3882,22 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                       : getLocalizedCharacterName(characterEntry, line.character, locale)
                   }
                 />
-              )}
+              ) : null}
               {line.customReadingText && (
-                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600">
                   {t('editor.readingEdited')}
                 </span>
               )}
             </div>
 
-            {/* 1段目：本文（字幕・表示用） */}
+            {/* 本文 */}
             {displaySettings.showDisplayText && (
               <p
                 style={{
                   fontSize: `${line.type === 'chapter' ? fontPx.chapter : fontPx.body}px`,
                 }}
-                className={`leading-relaxed ${
-                  line.type === 'chapter'
-                    ? 'font-bold text-indigo-200'
-                    : line.type === 'dialogue'
-                      ? 'text-amber-100'
-                      : 'text-slate-100'
+                className={`leading-relaxed text-[var(--text)] ${
+                  line.type === 'chapter' ? 'font-bold' : ''
                 }`}
               >
                 {!japaneseBook && displaySettings.showHoverGloss !== false ? (
@@ -2707,7 +3915,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
               </p>
             )}
 
-            {/* 2段目：読み（音声合成用・編集可能） */}
+            {/* 読み */}
             {displaySettings.showReadingText &&
               (isEditingReading ? (
                 <div className="space-y-1.5 pt-1 font-sans">
@@ -2715,21 +3923,21 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                     value={readingDraft}
                     onChange={(e) => onChangeReadingDraft(e.target.value)}
                     rows={2}
-                    className="w-full rounded-lg border border-indigo-500/60 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none"
+                    className="theme-field w-full rounded-lg px-2.5 py-1.5 text-xs"
                     autoFocus
                   />
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => onCommitReadingEdit(line)}
-                      className="rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500"
+                      className="rounded-md bg-[var(--accent-strong)] px-2.5 py-1 text-[11px] font-semibold text-[var(--on-accent)] hover:opacity-90"
                     >
                       {t('editor.save')}
                     </button>
                     <button
                       type="button"
                       onClick={onCancelReadingEdit}
-                      className="rounded-md bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                      className="theme-field rounded-md px-2.5 py-1 text-[11px]"
                     >
                       {t('editor.cancel')}
                     </button>
@@ -2740,7 +3948,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                           onUpdateLineReading(line.id, undefined);
                           onCancelReadingEdit();
                         }}
-                        className="ml-auto inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200"
+                        className="ml-auto inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text)]"
                       >
                         <RotateCcw className="h-3 w-3" />
                         {t('editor.resetRuby')}
@@ -2749,17 +3957,17 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                   </div>
                 </div>
               ) : (
-                <div className="flex items-start justify-between gap-2 rounded-lg bg-slate-950/60 px-2.5 py-1.5">
+                <div className="group/reading flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     {effectiveReadingMode === 'plain' ? (
                       <p
-                        className="leading-relaxed text-slate-400"
+                        className="leading-relaxed text-[var(--text-secondary)]"
                         style={{ fontSize: `${fontPx.sub}px` }}
                       >
-                        <span className="mr-1.5 font-sans text-[10px] font-semibold text-slate-500">
+                        <span className="mr-1.5 font-sans text-[10px] font-semibold text-[var(--text-muted)]">
                           {t('editor.readingPrefix')}
                         </span>
-                        <span className={hasReadingDiff ? 'text-indigo-300/90' : 'text-slate-400'}>
+                        <span className={hasReadingDiff ? 'text-[var(--accent)]' : undefined}>
                           {effectiveReading}
                         </span>
                       </p>
@@ -2781,7 +3989,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                   <button
                     type="button"
                     onClick={() => onStartReadingEdit(line)}
-                    className="shrink-0 rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
+                    className="shrink-0 rounded p-1 text-[var(--text-muted)] opacity-0 transition hover:text-[var(--text)] group-hover:opacity-100 group-focus-within:opacity-100"
                     title="この行の音声読み上げテキストを修正"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
@@ -2789,7 +3997,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                 </div>
               ))}
 
-            {/* 3段目：翻訳（多言語対訳・編集可能） */}
+            {/* 翻訳 */}
             {displaySettings.showTranslation &&
               (isEditingTranslation ? (
                 <div className="space-y-1.5 pt-1 font-sans">
@@ -2798,58 +4006,54 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                     onChange={(e) => onChangeTranslationDraft(e.target.value)}
                     rows={2}
                     placeholder={`翻訳文 (${displaySettings.translationLang.toUpperCase()}) を入力...`}
-                    style={{ fontFamily: translationCssFont, fontSize: `${fontPx.body}px` }}
-                    className="w-full rounded-lg border border-sky-500/60 bg-slate-950 px-2.5 py-1.5 text-slate-100 focus:outline-none"
+                    style={{ fontFamily: translationCssFont, fontSize: `${fontPx.sub}px` }}
+                    className="theme-field w-full rounded-lg px-2.5 py-1.5 text-xs"
                     autoFocus
                   />
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => onCommitTranslationEdit(line)}
-                      className="rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-500"
+                      className="rounded-md bg-[var(--accent-strong)] px-2.5 py-1 text-[11px] font-semibold text-[var(--on-accent)] hover:opacity-90"
                     >
                       {t('editor.save')}
                     </button>
                     <button
                       type="button"
                       onClick={onCancelTranslationEdit}
-                      className="rounded-md bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                      className="theme-field rounded-md px-2.5 py-1 text-[11px]"
                     >
                       {t('editor.cancel')}
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="space-y-1.5">
-                  <div className="flex items-start justify-between gap-2 rounded-lg border border-sky-500/15 bg-sky-950/20 px-2.5 py-1.5">
+                <div className="space-y-1 pt-0.5">
+                  <div className="flex items-start justify-between gap-2">
                     <p
                       style={{
                         fontFamily: translationCssFont,
-                        fontSize: `${
-                          translationText
-                            ? line.type === 'chapter'
-                              ? fontPx.chapter
-                              : fontPx.body
-                            : fontPx.sub
-                        }px`,
+                        fontSize: `${fontPx.sub}px`,
                       }}
                       className={`leading-relaxed ${
                         translationText && line.type === 'chapter' ? 'font-bold' : ''
                       }`}
                     >
-                      <span className="mr-1.5 font-sans text-[10px] font-semibold text-sky-400">
-                        {t('editor.translationPrefix', {
-                          lang: displaySettings.translationLang.toUpperCase(),
-                        })}
+                      <span
+                        className={`mr-1.5 font-sans text-[9px] font-semibold uppercase text-[var(--text-muted)] transition ${
+                          line.type === 'chapter' ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        }`}
+                      >
+                        {displaySettings.translationLang.toUpperCase()}
                       </span>
                       {translationText ? (
-                        <span className="text-sky-100">{translationText}</span>
+                        <span className="aozora-translation-text">{translationText}</span>
                       ) : translatingFirst ? (
-                        <span className="font-sans italic text-slate-500">
+                        <span className="font-sans italic text-[var(--text-muted)]">
                           {t('editor.translating')}
                         </span>
                       ) : (
-                        <span className="font-sans italic text-slate-500">
+                        <span className="font-sans italic text-[var(--text-muted)]">
                           {t('editor.untranslated')}
                         </span>
                       )}
@@ -2857,47 +4061,37 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                     <button
                       type="button"
                       onClick={() => onStartTranslationEdit(line)}
-                      className="shrink-0 rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-sky-200"
+                      className="shrink-0 rounded p-1 text-[var(--text-muted)] opacity-0 transition hover:text-[var(--text)] group-hover:opacity-100 group-focus-within:opacity-100"
                       title="この行の翻訳を編集"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                   {lang2 && (
-                    <div className="flex items-start justify-between gap-2 rounded-lg border border-emerald-500/15 bg-emerald-950/20 px-2.5 py-1.5">
-                      <p
-                        style={{
-                          fontFamily: translationCssFont,
-                          fontSize: `${
-                            translationText2
-                              ? line.type === 'chapter'
-                                ? fontPx.chapter
-                                : fontPx.body
-                              : fontPx.sub
-                          }px`,
-                        }}
-                        className={`leading-relaxed ${
-                          translationText2 && line.type === 'chapter' ? 'font-bold' : ''
-                        }`}
-                      >
-                        <span className="mr-1.5 font-sans text-[10px] font-semibold text-emerald-400">
-                          {t('editor.translationPrefix', {
-                            lang: lang2.toUpperCase(),
-                          })}
+                    <p
+                      style={{
+                        fontFamily: translationCssFont,
+                        fontSize: `${fontPx.sub}px`,
+                      }}
+                      className={`leading-relaxed ${
+                        translationText2 && line.type === 'chapter' ? 'font-bold' : ''
+                      }`}
+                    >
+                      <span className="mr-1.5 font-sans text-[9px] font-semibold uppercase text-[var(--text-muted)] opacity-0 transition group-hover:opacity-100">
+                        {lang2.toUpperCase()}
+                      </span>
+                      {translationText2 ? (
+                        <span className="aozora-translation-text">{translationText2}</span>
+                      ) : translatingSecond ? (
+                        <span className="font-sans italic text-[var(--text-muted)]">
+                          {t('editor.translating')}
                         </span>
-                        {translationText2 ? (
-                          <span className="text-emerald-100">{translationText2}</span>
-                        ) : translatingSecond ? (
-                          <span className="font-sans italic text-slate-500">
-                            {t('editor.translating')}
-                          </span>
-                        ) : (
-                          <span className="font-sans italic text-slate-500">
-                            {t('editor.untranslated')}
-                          </span>
-                        )}
-                      </p>
-                    </div>
+                      ) : (
+                        <span className="font-sans italic text-[var(--text-muted)]">
+                          {t('editor.untranslated')}
+                        </span>
+                      )}
+                    </p>
                   )}
                 </div>
               ))}

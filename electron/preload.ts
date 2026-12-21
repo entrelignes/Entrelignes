@@ -192,7 +192,7 @@ const api: AozoraApi = {
   },
   setThemeMenu: (theme) => ipcRenderer.send('app:setTheme', theme),
   onChangeTheme: (listener) => {
-    const handler = (_ipcEvent: Electron.IpcRendererEvent, theme: 'default' | 'black' | 'pink') => {
+    const handler = (_ipcEvent: Electron.IpcRendererEvent, theme: 'night' | 'paper' | 'sepia') => {
       listener(theme);
     };
     ipcRenderer.on('app:changeTheme', handler);
