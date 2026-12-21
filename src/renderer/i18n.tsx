@@ -151,6 +151,14 @@ export const JA_MESSAGES = {
   'ai.delete': '削除',
   'ai.saveSettings': '設定を保存',
   'ai.saving': '保存中...',
+  'ai.plamoTitle': 'PLaMo（ローカル / Ollama経由）',
+  'ai.plamoUrlLabel': 'Ollama URL',
+  'ai.plamoModelLabel': 'PLaMoモデル',
+  'ai.plamoAutomatic': '自動（このMacに最適）',
+  'ai.plamoCheck': '確認',
+  'ai.plamoHelp':
+    'ターミナルでモデルをインストール: ollama pull hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M（2B: 軽量・高速、31B: 最高精度・64GB以上のメモリが必要）',
+  'ai.plamoConnected': '接続OK（{count}個のモデルを検出）',
 
   // Script Editor
   'editor.emptyTitle': '青空文庫を読み込んで始めましょう',
@@ -465,6 +473,14 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'ai.delete': 'Remove',
   'ai.saveSettings': 'Save Settings',
   'ai.saving': 'Saving...',
+  'ai.plamoTitle': 'PLaMo (local, via Ollama)',
+  'ai.plamoUrlLabel': 'Ollama URL',
+  'ai.plamoModelLabel': 'PLaMo model',
+  'ai.plamoAutomatic': 'Automatic (best for this Mac)',
+  'ai.plamoCheck': 'Check',
+  'ai.plamoHelp':
+    'Install a model in Terminal: ollama pull hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M (2B: smaller/faster, 31B: best, needs 64 GB+)',
+  'ai.plamoConnected': 'Connected ({count} models found)',
 
   // Script Editor
   'editor.emptyTitle': 'Load a book from Aozora Bunko to begin',

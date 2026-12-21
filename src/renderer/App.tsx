@@ -394,6 +394,8 @@ const DEFAULT_AI_SETTINGS: AiSettingsPublic = {
   openaiModel: 'gpt-4o-mini',
   localBaseUrl: 'http://127.0.0.1:11434/v1',
   localModel: '',
+  plamoBaseUrl: 'http://127.0.0.1:11434',
+  plamoModel: '',
   hasGeminiKey: false,
   hasOpenAiKey: false,
   hasDeepLKey: false,

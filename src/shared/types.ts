@@ -149,7 +149,7 @@ export interface TtsVoiceSettings {
   pauseChapterMs: number;
 }
 
-export type AiProviderId = 'gemini' | 'openai' | 'deepl' | 'local';
+export type AiProviderId = 'gemini' | 'openai' | 'deepl' | 'local' | 'plamo';
 export type LlmProviderId = 'gemini' | 'openai' | 'local';
 
 export interface AiSettingsPublic {
@@ -159,6 +159,8 @@ export interface AiSettingsPublic {
   openaiModel: string;
   localBaseUrl: string;
   localModel: string;
+  plamoBaseUrl: string;
+  plamoModel: string;
   hasGeminiKey: boolean;
   hasOpenAiKey: boolean;
   hasDeepLKey: boolean;
@@ -172,6 +174,8 @@ export interface SaveAiSettingsRequest {
   openaiModel?: string;
   localBaseUrl?: string;
   localModel?: string;
+  plamoBaseUrl?: string;
+  plamoModel?: string;
   /** 空文字なら削除、undefinedなら変更なし */
   geminiApiKey?: string;
   openaiApiKey?: string;
@@ -182,6 +186,12 @@ export interface SaveAiSettingsRequest {
 export interface LocalAiCheckResult {
   connected: boolean;
   baseUrl: string;
+  models: string[];
+  error?: string;
+}
+
+export interface PlamoModelsResult {
+  connected: boolean;
   models: string[];
   error?: string;
 }
@@ -748,6 +758,7 @@ export interface AozoraApi {
   getAiSettings: () => Promise<AiSettingsPublic>;
   saveAiSettings: (req: SaveAiSettingsRequest) => Promise<AiSettingsPublic>;
   checkLocalAi: (baseUrl?: string, apiKeyOverride?: string) => Promise<LocalAiCheckResult>;
+  listPlamoModels: (baseUrl?: string) => Promise<PlamoModelsResult>;
   runAutoCast: (doc: AozoraDocument, targetLang?: string) => Promise<AutoCastResult>;
   runSuggestReadings: (doc: AozoraDocument) => Promise<SuggestReadingsResult>;
   runTranslateDocument: (req: TranslateDocumentRequest) => Promise<TranslateDocumentResult>;

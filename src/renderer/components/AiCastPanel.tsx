@@ -24,6 +24,7 @@ import type {
   CastCharacter,
   LlmProviderId,
   LocalAiCheckResult,
+  PlamoModelsResult,
   SaveAiSettingsRequest,
   TtsVoiceOption,
 } from '@shared/types';
@@ -62,6 +63,11 @@ const LANG_OPTIONS = [
   { code: 'pt', label: 'Português (PT)' },
 ];
 
+function shortPlamoModelName(name: string): string {
+  const match = name.match(/plamo-3-translate-(\d+)b/i);
+  return match ? `PLaMo ${match[1]}B` : name;
+}
+
 export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   aiSettings,
   onSaveAiSettings,
@@ -86,7 +92,8 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
     !aiSettings.hasGeminiKey &&
       !aiSettings.hasOpenAiKey &&
       !aiSettings.hasDeepLKey &&
-      aiSettings.translationProvider !== 'local',
+      aiSettings.translationProvider !== 'local' &&
+      aiSettings.translationProvider !== 'plamo',
   );
   const [llmProvider, setLlmProvider] = useState<LlmProviderId>(aiSettings.llmProvider);
   const [translationProvider, setTranslationProvider] = useState<AiProviderId>(
@@ -100,6 +107,11 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   const [localModels, setLocalModels] = useState<string[]>([]);
   const [checkingLocal, setCheckingLocal] = useState(false);
   const [localCheckResult, setLocalCheckResult] = useState<LocalAiCheckResult | null>(null);
+  const [plamoBaseUrl, setPlamoBaseUrl] = useState(aiSettings.plamoBaseUrl);
+  const [plamoModel, setPlamoModel] = useState(aiSettings.plamoModel);
+  const [plamoModels, setPlamoModels] = useState<string[]>([]);
+  const [checkingPlamo, setCheckingPlamo] = useState(false);
+  const [plamoCheckResult, setPlamoCheckResult] = useState<PlamoModelsResult | null>(null);
 
   const [geminiKeyInput, setGeminiKeyInput] = useState('');
   const [openaiKeyInput, setOpenaiKeyInput] = useState('');
@@ -113,6 +125,8 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
     setOpenaiModel(aiSettings.openaiModel);
     setLocalBaseUrl(aiSettings.localBaseUrl);
     setLocalModel(aiSettings.localModel);
+    setPlamoBaseUrl(aiSettings.plamoBaseUrl);
+    setPlamoModel(aiSettings.plamoModel);
   }, [
     aiSettings.llmProvider,
     aiSettings.translationProvider,
@@ -120,6 +134,8 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
     aiSettings.openaiModel,
     aiSettings.localBaseUrl,
     aiSettings.localModel,
+    aiSettings.plamoBaseUrl,
+    aiSettings.plamoModel,
   ]);
 
   const handleCheckLocalAi = async (overrideUrl?: string) => {
@@ -148,6 +164,28 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
     }
   };
 
+  const handleCheckPlamoModels = async () => {
+    setCheckingPlamo(true);
+    try {
+      const res = await window.aozoraApi.listPlamoModels(plamoBaseUrl);
+      setPlamoCheckResult(res);
+      if (res.connected) {
+        setPlamoModels(res.models);
+        if (plamoModel && !res.models.includes(plamoModel)) {
+          setPlamoModel('');
+        }
+      }
+    } catch (err) {
+      setPlamoCheckResult({
+        connected: false,
+        models: [],
+        error: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setCheckingPlamo(false);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingKeys(true);
@@ -159,6 +197,8 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
         openaiModel,
         localBaseUrl,
         localModel,
+        plamoBaseUrl,
+        plamoModel,
         geminiApiKey: geminiKeyInput ? geminiKeyInput : undefined,
         openaiApiKey: openaiKeyInput ? openaiKeyInput : undefined,
         deeplApiKey: deeplKeyInput ? deeplKeyInput : undefined,
@@ -405,6 +445,7 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
                   <option value="openai">OpenAI</option>
                   <option value="deepl">DeepL API</option>
                   <option value="local">{t('ai.localTitle')}</option>
+                  <option value="plamo">{t('ai.plamoTitle')}</option>
                 </select>
               </div>
             </div>
@@ -518,6 +559,71 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
                         ? `接続OK（${localCheckResult.models.length}個のモデルを検出）`
                         : `Connected (${localCheckResult.models.length} models found)`
                       : localCheckResult.error}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* PLaMo (local, via Ollama) 設定ボックス */}
+            {translationProvider === 'plamo' && (
+              <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-950/20 p-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1 font-semibold text-amber-200">
+                    <Server className="h-3.5 w-3.5 text-amber-400" />
+                    {t('ai.plamoTitle')}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={checkingPlamo}
+                    onClick={() => void handleCheckPlamoModels()}
+                    className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-2.5 w-2.5 ${checkingPlamo ? 'animate-spin' : ''}`} />
+                    {t('ai.plamoCheck')}
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-slate-400">{t('ai.plamoUrlLabel')}</label>
+                  <input
+                    type="text"
+                    value={plamoBaseUrl}
+                    onChange={(e) => setPlamoBaseUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:11434"
+                    className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[10px] text-slate-100 focus:border-amber-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-slate-400">{t('ai.plamoModelLabel')}</label>
+                  <select
+                    value={plamoModel}
+                    onChange={(e) => setPlamoModel(e.target.value)}
+                    className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-100"
+                  >
+                    <option value="">{t('ai.plamoAutomatic')}</option>
+                    {(plamoModel && !plamoModels.includes(plamoModel)
+                      ? [plamoModel, ...plamoModels]
+                      : plamoModels
+                    ).map((m) => (
+                      <option key={m} value={m}>
+                        {shortPlamoModelName(m)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <p className="text-[10px] leading-relaxed text-slate-400">{t('ai.plamoHelp')}</p>
+
+                {plamoCheckResult && (
+                  <p
+                    className={`text-[10px] ${
+                      plamoCheckResult.connected ? 'text-emerald-300' : 'text-amber-300'
+                    }`}
+                  >
+                    {plamoCheckResult.connected
+                      ? t('ai.plamoConnected', { count: plamoCheckResult.models.length })
+                      : plamoCheckResult.error}
                   </p>
                 )}
               </div>

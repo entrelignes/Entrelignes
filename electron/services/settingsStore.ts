@@ -15,6 +15,8 @@ interface StoredSettingsFile {
   openaiModel: string;
   localBaseUrl: string;
   localModel: string;
+  plamoBaseUrl: string;
+  plamoModel: string;
   encryptedKeys: {
     gemini?: string;
     openai?: string;
@@ -37,6 +39,8 @@ export interface ResolvedAiSecrets {
   openaiModel: string;
   localBaseUrl: string;
   localModel: string;
+  plamoBaseUrl: string;
+  plamoModel: string;
   geminiApiKey?: string;
   openaiApiKey?: string;
   deeplApiKey?: string;
@@ -45,6 +49,7 @@ export interface ResolvedAiSecrets {
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 const DEFAULT_LOCAL_BASE_URL = 'http://127.0.0.1:11434/v1';
+const DEFAULT_PLAMO_BASE_URL = 'http://127.0.0.1:11434';
 
 const DEPRECATED_GEMINI_MODELS = new Set([
   'gemini-2.5-flash',
@@ -59,6 +64,8 @@ const DEFAULT_STORED: StoredSettingsFile = {
   openaiModel: 'gpt-4o-mini',
   localBaseUrl: DEFAULT_LOCAL_BASE_URL,
   localModel: '',
+  plamoBaseUrl: DEFAULT_PLAMO_BASE_URL,
+  plamoModel: '',
   encryptedKeys: {},
 };
 
@@ -111,6 +118,8 @@ async function readStore(filePath: string): Promise<StoredSettingsFile> {
       geminiModel,
       localBaseUrl: parsed.localBaseUrl?.trim() || DEFAULT_LOCAL_BASE_URL,
       localModel: parsed.localModel?.trim() ?? '',
+      plamoBaseUrl: parsed.plamoBaseUrl?.trim() || DEFAULT_PLAMO_BASE_URL,
+      plamoModel: parsed.plamoModel?.trim() ?? '',
       encryptedKeys: { ...(parsed.encryptedKeys ?? {}) },
       plainKeys: { ...(parsed.plainKeys ?? {}) },
     };
@@ -151,6 +160,8 @@ export async function getResolvedAiSecrets(userDataDir: string): Promise<Resolve
     openaiModel: stored.openaiModel,
     localBaseUrl: stored.localBaseUrl,
     localModel: stored.localModel,
+    plamoBaseUrl: stored.plamoBaseUrl,
+    plamoModel: stored.plamoModel,
     geminiApiKey: decryptSecret(stored.encryptedKeys.gemini, stored.plainKeys?.gemini),
     openaiApiKey: decryptSecret(stored.encryptedKeys.openai, stored.plainKeys?.openai),
     deeplApiKey: decryptSecret(stored.encryptedKeys.deepl, stored.plainKeys?.deepl),
@@ -167,6 +178,8 @@ export async function getPublicAiSettings(userDataDir: string): Promise<AiSettin
     openaiModel: resolved.openaiModel,
     localBaseUrl: resolved.localBaseUrl,
     localModel: resolved.localModel,
+    plamoBaseUrl: resolved.plamoBaseUrl,
+    plamoModel: resolved.plamoModel,
     hasGeminiKey: Boolean(resolved.geminiApiKey),
     hasOpenAiKey: Boolean(resolved.openaiApiKey),
     hasDeepLKey: Boolean(resolved.deeplApiKey),
@@ -217,6 +230,12 @@ async function doSaveAiSettings(
   }
   if (req.localModel !== undefined) {
     stored.localModel = req.localModel.trim();
+  }
+  if (req.plamoBaseUrl !== undefined) {
+    stored.plamoBaseUrl = req.plamoBaseUrl.trim() || DEFAULT_PLAMO_BASE_URL;
+  }
+  if (req.plamoModel !== undefined) {
+    stored.plamoModel = req.plamoModel.trim();
   }
 
   const updateKey = (

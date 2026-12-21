@@ -1,3 +1,4 @@
+import os from 'node:os';
 import type {
   AiTaskProgressEvent,
   AozoraDocument,
@@ -12,6 +13,13 @@ import type {
 import type { ResolvedAiSecrets } from './settingsStore';
 import { analyzeMorphemesBatch } from './morphemeService';
 import { bookLanguage } from '../../src/shared/bookLanguage';
+import {
+  choosePlamoModel,
+  glossaryFor,
+  listPlamoModels,
+  loadGlossaryFile,
+  translateLinePlamo,
+} from './plamoService';
 
 const LANG_NAMES: Record<string, string> = {
   ja: 'Japanese (日本語)',
@@ -857,6 +865,137 @@ interface TranslateChunkResponse {
   }>;
 }
 
+const PLAMO_MISSING_MODEL_ERROR =
+  'No PLaMo model found in Ollama. Install one with: ollama pull hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M';
+
+function primaryLangCode(lang: string): string {
+  const trimmed = lang.trim().toLowerCase();
+  return trimmed.split(/[-_]/)[0] || trimmed;
+}
+
+async function runPlamoTranslateDocument(
+  doc: AozoraDocument,
+  targetLines: AozoraDocument['lines'],
+  translations: Record<number, string>,
+  targetLang: string,
+  sourceLang: string,
+  secrets: ResolvedAiSecrets,
+  taskState: AiTaskState,
+  onProgress: (ev: AiTaskProgressEvent) => void,
+): Promise<TranslateDocumentResult> {
+  const baseUrl = secrets.plamoBaseUrl.trim() || 'http://127.0.0.1:11434';
+  let model = secrets.plamoModel.trim();
+  if (!model) {
+    const listed = await listPlamoModels(baseUrl);
+    if (listed.connected && listed.models.length > 0) {
+      model = choosePlamoModel(listed.models, os.totalmem()) ?? '';
+    }
+  }
+  if (!model) {
+    throw new Error(PLAMO_MISSING_MODEL_ERROR);
+  }
+
+  const glossaryEntries = await loadGlossaryFile();
+  const plamoSourceLang = primaryLangCode(sourceLang);
+  const plamoTargetLang = primaryLangCode(targetLang);
+  const total = targetLines.length;
+
+  for (let i = 0; i < total; i++) {
+    if (taskState.cancelled) {
+      return {
+        translations,
+        targetLang,
+        translatedCount: Object.keys(translations).length,
+        cancelled: true,
+      };
+    }
+
+    const line = targetLines[i];
+    onProgress({
+      task: 'translate',
+      current: i,
+      total,
+      message: `${i + 1} / ${total} 行目を翻訳しています...`,
+    });
+
+    if (!line.displayText.trim()) continue;
+
+    const pos = doc.lines.indexOf(line);
+    const prevText = pos > 0 ? doc.lines[pos - 1]?.displayText.trim() ?? '' : '';
+    const contextLines = [`Title: ${doc.title} — ${doc.author}`];
+    if (prevText) contextLines.push(prevText);
+    const context = contextLines.join('\n');
+    const glossary = glossaryFor(
+      glossaryEntries,
+      plamoSourceLang,
+      plamoTargetLang,
+      line.displayText,
+    );
+
+    try {
+      const controller = new AbortController();
+      inFlightAiRequests.add(controller);
+      let translated: string;
+      try {
+        translated = await translateLinePlamo(
+          baseUrl,
+          model,
+          line.displayText,
+          plamoSourceLang,
+          plamoTargetLang,
+          glossary,
+          context,
+          controller.signal,
+        );
+      } finally {
+        inFlightAiRequests.delete(controller);
+      }
+      translations[line.index] = translated;
+      if (taskState.cancelled) {
+        return {
+          translations,
+          targetLang,
+          translatedCount: Object.keys(translations).length,
+          cancelled: true,
+        };
+      }
+    } catch (err) {
+      if (taskState.cancelled) {
+        return {
+          translations,
+          targetLang,
+          translatedCount: Object.keys(translations).length,
+          cancelled: true,
+        };
+      }
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const doneCount = Object.keys(translations).length;
+      if (doneCount > 0) {
+        return {
+          translations,
+          targetLang,
+          translatedCount: doneCount,
+          partialError: errMsg,
+        };
+      }
+      throw err;
+    }
+  }
+
+  onProgress({
+    task: 'translate',
+    current: total,
+    total,
+    message: `翻訳が完了しました（${Object.keys(translations).length} 行）`,
+  });
+
+  return {
+    translations,
+    targetLang,
+    translatedCount: Object.keys(translations).length,
+  };
+}
+
 export async function runTranslateDocument(
   req: TranslateDocumentRequest,
   secrets: ResolvedAiSecrets,
@@ -874,6 +1013,18 @@ export async function runTranslateDocument(
   }
 
   const translations: Record<number, string> = {};
+  if (secrets.translationProvider === 'plamo') {
+    return runPlamoTranslateDocument(
+      doc,
+      targetLines,
+      translations,
+      targetLang,
+      sourceLang,
+      secrets,
+      taskState,
+      onProgress,
+    );
+  }
   const isDeepL = secrets.translationProvider === 'deepl';
   const isLocal = secrets.translationProvider === 'local';
   // JSON途切れ・レート制限を避けるためLLMは15行ずつ安全に処理（ローカルAIはクールダウン不要）

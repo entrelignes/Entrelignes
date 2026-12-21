@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AiTaskProgressEvent, AozoraDocument } from '../../src/shared/types';
 import {
   buildTranslationSystemPrompt,
   extractJsonFromText,
   fetchWithRetry,
   normalizeLocalAiUrls,
+  runTranslateDocument,
 } from './aiService';
 
 describe('aiService', () => {
@@ -88,5 +90,83 @@ describe('buildTranslationSystemPrompt', () => {
     expect(prompt).toContain('German');
     expect(prompt).toContain('French');
     expect(prompt).not.toContain('日本');
+  });
+});
+
+describe('runTranslateDocument PLaMo branch', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('translates line by line and maps results by index', async () => {
+    const requests: Array<Record<string, unknown>> = [];
+    const mockFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        messages?: Array<{ role: string; content: string }>;
+      };
+      requests.push(body as Record<string, unknown>);
+      const text = body.messages?.[1]?.content ?? '';
+      const answer = text === 'こんにちは' ? 'Hello' : 'Goodbye<|plamo:tag|>';
+      return new Response(JSON.stringify({ message: { content: answer } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const doc: AozoraDocument = {
+      id: 'plamo-test',
+      title: 'Test',
+      author: 'Author',
+      sourceType: 'sample',
+      language: 'ja',
+      chapters: [],
+      lines: [
+        {
+          id: 'l0',
+          index: 0,
+          type: 'narration',
+          chapterIndex: 0,
+          character: '',
+          displayText: 'こんにちは',
+          readingText: 'こんにちは',
+          isParagraphEnd: true,
+        },
+        {
+          id: 'l1',
+          index: 1,
+          type: 'narration',
+          chapterIndex: 0,
+          character: '',
+          displayText: 'さようなら',
+          readingText: 'さようなら',
+          isParagraphEnd: true,
+        },
+      ],
+    };
+    const secrets = {
+      llmProvider: 'gemini' as const,
+      translationProvider: 'plamo' as const,
+      geminiModel: '',
+      openaiModel: '',
+      localBaseUrl: '',
+      localModel: '',
+      plamoBaseUrl: 'http://127.0.0.1:11434',
+      plamoModel: 'hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M',
+    };
+    const progress: AiTaskProgressEvent[] = [];
+
+    const result = await runTranslateDocument(
+      { document: doc, targetLang: 'en' },
+      secrets,
+      (ev) => progress.push(ev),
+    );
+
+    expect(requests).toHaveLength(2);
+    expect(result.translations).toEqual({ 0: 'Hello', 1: 'Goodbye' });
+    expect(result.translatedCount).toBe(2);
+    expect(result.targetLang).toBe('en');
+    expect(progress.filter((p) => p.task === 'translate').length).toBeGreaterThanOrEqual(2);
   });
 });

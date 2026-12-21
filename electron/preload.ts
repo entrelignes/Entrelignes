@@ -72,6 +72,8 @@ const api: AozoraApi = {
   saveAiSettings: (req: SaveAiSettingsRequest) => ipcRenderer.invoke('ai:saveSettings', req),
   checkLocalAi: (baseUrl?: string, apiKeyOverride?: string) =>
     ipcRenderer.invoke('ai:checkLocal', baseUrl, apiKeyOverride),
+  listPlamoModels: (baseUrl?: string) =>
+    ipcRenderer.invoke('ai:listPlamoModels', baseUrl),
   runAutoCast: (doc: AozoraDocument, targetLang?: string) =>
     ipcRenderer.invoke('ai:autoCast', doc, targetLang),
   runSuggestReadings: (doc: AozoraDocument) => ipcRenderer.invoke('ai:suggestReadings', doc),

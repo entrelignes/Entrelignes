@@ -120,6 +120,7 @@ import {
   synthesizeSpeech,
 } from './services/ttsService';
 import { stopQwenServer } from './services/qwenLocalService';
+import { listPlamoModels } from './services/plamoService';
 import { speechCacheKey, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
 import { listDictionaries, lookupWord, setDictionaryDirs } from './services/wordDictService';
@@ -865,6 +866,12 @@ function registerIpcHandlers() {
       return checkLocalAiServer(targetUrl, key);
     },
   );
+
+  ipcMain.handle('ai:listPlamoModels', async (_event, baseUrl?: string) => {
+    const secrets = await getResolvedAiSecrets(getUserData());
+    const targetUrl = baseUrl?.trim() || secrets.plamoBaseUrl;
+    return listPlamoModels(targetUrl);
+  });
 
   ipcMain.handle('ai:autoCast', async (event, doc: AozoraDocument, targetLang?: string) => {
     const secrets = await getResolvedAiSecrets(getUserData());
