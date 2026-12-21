@@ -59,8 +59,10 @@ import type {
 import { AiCastPanel } from './AiCastPanel';
 import { AozoraCatalogSearch } from './AozoraCatalogSearch';
 import { GutenbergSearch } from './GutenbergSearch';
+import { StarterBooksRow } from './StarterBooksRow';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
+import type { FindBookFocusRequest } from '../searchFocus';
 
 interface SidebarProps {
   engineUrls: Record<TtsEngineId, string>;
@@ -105,6 +107,7 @@ interface SidebarProps {
   onClearSuggestedReadings: () => void;
   aiRunning: boolean;
   aiProgress: AiTaskProgressEvent | null;
+  bookJobRunning?: boolean;
   onCancelAiTask: () => Promise<void>;
   hasDocument: boolean;
   libraryBooks: LibraryBookSummary[];
@@ -113,8 +116,11 @@ interface SidebarProps {
   onOpenLibraryBook: (id: string) => void;
   onDeleteLibraryBook: (id: string) => void;
   onImportPackage: () => void;
+  onOpenLibraryStorage: () => void;
   onOpenAozoraBrowser: () => void;
   showSamples: boolean;
+  findBookRequest?: FindBookFocusRequest | null;
+  onFindBookRequestHandled?: () => void;
   speechSource: 'original' | 'translation';
   onMorphemeEngineChanged?: () => void;
   /** 本文の右クリック「読み辞書に登録」で選ばれた語（読み辞書の入力欄に入れる） */
@@ -161,6 +167,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onClearSuggestedReadings,
   aiRunning,
   aiProgress,
+  bookJobRunning = false,
   onCancelAiTask,
   hasDocument,
   libraryBooks,
@@ -169,8 +176,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenLibraryBook,
   onDeleteLibraryBook,
   onImportPackage,
+  onOpenLibraryStorage,
   onOpenAozoraBrowser,
   showSamples,
+  findBookRequest,
+  onFindBookRequestHandled,
   speechSource,
   onMorphemeEngineChanged,
   dictPrefill,
@@ -247,6 +257,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   // 右クリック「読み辞書に登録」: 辞書タブを開き、選んだ語と（分かれば）読みを入れる
   // 読みが入らなかったときだけ、読みの欄にカーソルを置く
+  useEffect(() => {
+    if (!findBookRequest) return;
+    setActiveTab('source');
+  }, [findBookRequest?.nonce]);
+
   useEffect(() => {
     if (!dictPrefill) return;
     setActiveTab('dict');
@@ -389,7 +404,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <div>
             <h1 className="text-sm font-bold tracking-tight text-slate-100">Entrelignes</h1>
-            <p className="text-[11px] text-slate-400">{t('app.subtitle')}</p>
           </div>
         </div>
       </div>
@@ -457,16 +471,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <BookMarked className="h-3.5 w-3.5 text-emerald-400" />
                   {t('library.title')} ({libraryBooks.length})
                 </span>
-                <button
-                  type="button"
-                  disabled={loadingDoc}
-                  onClick={onImportPackage}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-200 disabled:opacity-50"
-                  title="Import a .elbook package"
-                >
-                  <PackageOpen className="h-3.5 w-3.5" />
-                  {locale === 'ja' ? 'インポート' : 'Import'}
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={onOpenLibraryStorage}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-200"
+                    title={t('library.folderButton')}
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    {t('library.folderButton')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loadingDoc}
+                    onClick={onImportPackage}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-200 disabled:opacity-50"
+                    title="Import a .elbook package"
+                  >
+                    <PackageOpen className="h-3.5 w-3.5" />
+                    {locale === 'ja' ? 'インポート' : 'Import'}
+                  </button>
+                </div>
               </div>
 
               {libraryBooks.length === 0 ? (
@@ -555,11 +580,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {t('source.open50on')}
             </button>
 
+            <StarterBooksRow onLoadUrl={onLoadUrl} loadingDoc={loadingDoc} />
+
             {/* 青空文庫 全作品カタログ検索 */}
-            <AozoraCatalogSearch onSelectUrl={onLoadUrl} loadingDoc={loadingDoc} />
+            <AozoraCatalogSearch
+              onSelectUrl={onLoadUrl}
+              loadingDoc={loadingDoc}
+              focusRequest={findBookRequest?.target === 'aozora' ? findBookRequest : null}
+              onFocusRequestHandled={onFindBookRequestHandled}
+            />
 
             {/* Project Gutenberg 検索 */}
-            <GutenbergSearch onSelectUrl={onLoadUrl} loadingDoc={loadingDoc} />
+            <GutenbergSearch
+              onSelectUrl={onLoadUrl}
+              loadingDoc={loadingDoc}
+              focusRequest={findBookRequest?.target === 'gutenberg' ? findBookRequest : null}
+              onFocusRequestHandled={onFindBookRequestHandled}
+            />
 
             {/* 青空文庫URL入力 */}
             <form onSubmit={handleUrlSubmit} className="space-y-2 border-t border-slate-800 pt-4">
@@ -951,6 +988,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onRunTranslate={onRunTranslate}
             aiRunning={aiRunning}
             aiProgress={aiProgress}
+            bookJobRunning={bookJobRunning}
             onCancelAiTask={onCancelAiTask}
             hasDocument={hasDocument}
           />
@@ -1130,7 +1168,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={!hasDocument || aiRunning}
+                  disabled={!hasDocument || bookJobRunning || aiRunning}
+                  title={bookJobRunning ? t('job.alreadyPreparing') : undefined}
                   onClick={() => void onRunSuggestReadings()}
                   className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600/90 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-500 disabled:opacity-45"
                 >

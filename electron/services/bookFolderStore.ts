@@ -93,31 +93,77 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
-async function findBookFolder(root: string, id: string): Promise<string | null> {
-  const safeId = sanitizeId(id);
+const bookFolderCache = new Map<string, Map<string, string>>();
+
+interface ScannedBookFolder {
+  folder: string;
+  project: SavedBookProject;
+}
+
+async function scanBookFolders(root: string): Promise<ScannedBookFolder[]> {
   let entries: import('node:fs').Dirent[];
   try {
     entries = await fs.readdir(root, { withFileTypes: true });
   } catch {
-    return null;
+    return [];
   }
+  const found: ScannedBookFolder[] = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || isIgnoredEntryName(entry.name)) continue;
     const folder = path.join(root, entry.name);
     try {
       const raw = await fs.readFile(path.join(folder, 'book.json'), 'utf-8');
-      const parsed = JSON.parse(raw) as SavedBookProject;
-      if (parsed && parsed.id && parsed.document) {
-        const parsedSafeId = sanitizeId(parsed.id);
-        if (parsedSafeId === safeId || parsed.id === id) {
-          return folder;
-        }
-      }
+      const parsed = parseBookProject(raw);
+      if (parsed) found.push({ folder, project: parsed });
     } catch {
       // 本ではないフォルダ・壊れた book.json は無視
     }
   }
-  return null;
+  return found;
+}
+
+function setRootFolderCache(root: string, entries: ScannedBookFolder[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const { folder, project } of entries) {
+    const key = sanitizeId(project.id);
+    if (!map.has(key)) map.set(key, folder);
+  }
+  bookFolderCache.set(path.resolve(root), map);
+  return map;
+}
+
+function setCachedBookFolder(root: string, id: string, folder: string): void {
+  const key = path.resolve(root);
+  let map = bookFolderCache.get(key);
+  if (!map) {
+    map = new Map();
+    bookFolderCache.set(key, map);
+  }
+  map.set(sanitizeId(id), folder);
+}
+
+function removeCachedBookFolder(root: string, id: string): void {
+  bookFolderCache.get(path.resolve(root))?.delete(sanitizeId(id));
+}
+
+async function findBookFolder(root: string, id: string): Promise<string | null> {
+  const safeId = sanitizeId(id);
+  const cache = bookFolderCache.get(path.resolve(root));
+  const cached = cache?.get(safeId);
+  if (cached) {
+    try {
+      const raw = await fs.readFile(path.join(cached, 'book.json'), 'utf-8');
+      const parsed = parseBookProject(raw);
+      if (parsed && (sanitizeId(parsed.id) === safeId || parsed.id === id)) {
+        return cached;
+      }
+    } catch {
+      // 消えた・読めないキャッシュは捨ててスキャンし直す
+    }
+    cache?.delete(safeId);
+  }
+  const map = setRootFolderCache(root, await scanBookFolders(root));
+  return map.get(safeId) ?? null;
 }
 
 async function ensureBookFolder(root: string, project: SavedBookProject): Promise<string> {
@@ -126,6 +172,7 @@ async function ensureBookFolder(root: string, project: SavedBookProject): Promis
   if (existing) return existing;
   const folder = path.join(root, buildBookFolderName(project));
   await fs.mkdir(folder, { recursive: true });
+  setCachedBookFolder(root, project.id, folder);
   return folder;
 }
 
@@ -268,6 +315,7 @@ async function saveBookToFolderUnlocked(
   if (Number.isInteger(lastLineIndex) && (lastLineIndex as number) >= 0) {
     await writePositionFile(folder, lastLineIndex as number);
   }
+  setCachedBookFolder(folderRoot, normalized.id, folder);
   return buildLibrarySummary({ ...normalized, lastLineIndex });
 }
 
@@ -287,21 +335,16 @@ export async function listBooksInFolder(
   folderRoot: string,
   catalogCacheDir?: string,
 ): Promise<LibraryBookSummary[]> {
-  let entries: import('node:fs').Dirent[];
   try {
     await fs.mkdir(folderRoot, { recursive: true });
-    entries = await fs.readdir(folderRoot, { withFileTypes: true });
   } catch {
     return [];
   }
+  const found = await scanBookFolders(folderRoot);
+  setRootFolderCache(folderRoot, found);
   const summaries: LibraryBookSummary[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || isIgnoredEntryName(entry.name)) continue;
-    const folder = path.join(folderRoot, entry.name);
+  for (const { folder, project: parsed } of found) {
     try {
-      const raw = await fs.readFile(path.join(folder, 'book.json'), 'utf-8');
-      const parsed = parseBookProject(raw);
-      if (!parsed) continue;
       const newest = await readNewestPosition(folder);
       const project =
         newest !== undefined ? { ...parsed, lastLineIndex: newest } : parsed;
@@ -370,6 +413,7 @@ export async function deleteBookFromFolder(folderRoot: string, id: string): Prom
       // 名前は空いている
     }
     await fs.rename(folder, target);
+    removeCachedBookFolder(folderRoot, id);
   });
 }
 

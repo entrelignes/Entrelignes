@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ExternalLink, Loader2, X } from 'lucide-react';
 import type {
   AiSettingsPublic,
+  LibraryBookSummary,
   LocalToolProgressEvent,
   LocalToolsStatus,
   MachineInfo,
@@ -13,12 +14,17 @@ import type {
 } from '@shared/types';
 import { QWEN_MODEL_DEFAULT, QWEN_MODEL_SMALL } from '@shared/qwenModels';
 import { UI_LOCALES, useI18n, type MessageKey } from '../i18n';
+import { useLibraryStorage } from '../useLibraryStorage';
+import { StarterBooksRow } from './StarterBooksRow';
 
 interface WelcomeWizardProps {
   open: boolean;
   onClose: () => void;
   onOpenHelp: (topicId?: string) => void;
   onFindBook: () => void;
+  onLoadUrl: (url: string) => void;
+  libraryBooks: LibraryBookSummary[];
+  onCopyBooksToFolder: (target: string) => Promise<{ copied: number; skipped: number }>;
   onLibraryChanged: () => Promise<void> | void;
   aiSettings: AiSettingsPublic;
   onSaveAiSettings: (req: SaveAiSettingsRequest) => Promise<boolean>;
@@ -84,6 +90,9 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
   onClose,
   onOpenHelp,
   onFindBook,
+  onLoadUrl,
+  libraryBooks,
+  onCopyBooksToFolder,
   onLibraryChanged,
   aiSettings,
   onSaveAiSettings,
@@ -94,8 +103,6 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
   const [machineInfo, setMachineInfo] = useState<MachineInfo | null>(null);
   const [machineLoading, setMachineLoading] = useState(false);
   const [machineError, setMachineError] = useState(false);
-  const [libraryFolder, setLibraryFolder] = useState<string | null>(null);
-  const [booksLocation, setBooksLocation] = useState<'inside' | 'folder'>('inside');
   const [voiceChoice, setVoiceChoice] = useState<VoiceChoice | null>(null);
   const [translationChoice, setTranslationChoice] = useState<TranslationChoice | null>(null);
   const [plamoSize, setPlaMoSize] = useState<PlamoSize>('8b');
@@ -120,6 +127,20 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     typeof window.aozoraApi?.chooseLibraryFolder === 'function' &&
     typeof window.aozoraApi?.setLibraryFolder === 'function';
 
+  const {
+    libraryFolder,
+    pendingCopyFolder,
+    copyNotice,
+    applyFolder,
+    chooseFolder,
+    copyAndSetFolder,
+  } = useLibraryStorage({
+    libraryBooks,
+    onCopyBooksToFolder,
+    onLibraryChanged,
+    active: open && canChooseLibrary,
+  });
+
   const steps = useMemo<WizardStepId[]>(
     () =>
       canChooseLibrary
@@ -139,8 +160,6 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     setStepIndex(0);
     setMachineInfo(null);
     setMachineError(false);
-    setLibraryFolder(null);
-    setBooksLocation('inside');
     setVoiceChoice(null);
     setTranslationChoice(null);
     setPlaMoSize('8b');
@@ -180,19 +199,6 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
       .finally(() => {
         if (!cancelled) setMachineLoading(false);
       });
-
-    if (canChooseLibrary) {
-      void window.aozoraApi
-        .getLibraryFolder()
-        .then((folder) => {
-          if (cancelled) return;
-          setLibraryFolder(folder);
-          setBooksLocation(folder ? 'folder' : 'inside');
-        })
-        .catch(() => {
-          if (!cancelled) setLibraryFolder(null);
-        });
-    }
 
     void window.aozoraApi
       .getLocalToolsStatus()
@@ -371,6 +377,26 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     }
   }, []);
 
+  const voiceToolsInstalled = Boolean(
+    localStatus && localStatus.uv && localStatus.mlxAudio && localStatus.qwenModelCached,
+  );
+  const installedPlamoSizes = useMemo(() => {
+    if (!localStatus) return [] as PlamoSize[];
+    const found = new Set<PlamoSize>();
+    for (const name of localStatus.plamoModels) {
+      const match = name.match(/plamo-3-translate-(2b|8b|31b)(?:-|:|$)/i);
+      if (match) found.add(match[1].toLowerCase() as PlamoSize);
+    }
+    return (['2b', '8b', '31b'] as PlamoSize[]).filter((size) => found.has(size));
+  }, [localStatus]);
+  const plamoInstalled = installedPlamoSizes.length > 0;
+  const selectedPlamoInstalled = installedPlamoSizes.includes(plamoSize);
+
+  const handleRefreshLocalStatus = useCallback(async () => {
+    const status = await refreshLocalStatus();
+    if (status?.ollama.running) setOllamaNeeded(false);
+  }, [refreshLocalStatus]);
+
   const handleSaveGeminiKey = useCallback(async () => {
     const key = geminiKeyInput.trim();
     if (!key || savingKey) return;
@@ -385,22 +411,6 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
       setSavingKey(false);
     }
   }, [geminiKeyInput, onSaveAiSettings, savingKey]);
-
-  const handleBooksInside = useCallback(async () => {
-    setBooksLocation('inside');
-    await window.aozoraApi.setLibraryFolder(null);
-    setLibraryFolder(null);
-    await onLibraryChanged();
-  }, [onLibraryChanged]);
-
-  const handleBooksChooseFolder = useCallback(async () => {
-    const chosen = await window.aozoraApi.chooseLibraryFolder();
-    if (!chosen) return;
-    await window.aozoraApi.setLibraryFolder(chosen);
-    setLibraryFolder(chosen);
-    setBooksLocation('folder');
-    await onLibraryChanged();
-  }, [onLibraryChanged]);
 
   if (!open) return null;
 
@@ -634,8 +644,10 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
               <p className="text-[13px] leading-relaxed text-slate-300">{t('welcome.booksTitle')}</p>
               <button
                 type="button"
-                onClick={() => void handleBooksInside()}
-                className={radioCardClass(booksLocation === 'inside')}
+                onClick={() => {
+                  if (libraryFolder) void applyFolder(null);
+                }}
+                className={radioCardClass(!libraryFolder)}
               >
                 <div className="font-semibold text-slate-100">{t('welcome.booksInside')}</div>
                 <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
@@ -645,13 +657,9 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (libraryFolder) {
-                    setBooksLocation('folder');
-                  } else {
-                    void handleBooksChooseFolder();
-                  }
+                  if (!libraryFolder) void chooseFolder();
                 }}
-                className={radioCardClass(booksLocation === 'folder')}
+                className={radioCardClass(Boolean(libraryFolder))}
               >
                 <div className="font-semibold text-slate-100">{t('welcome.booksFolder')}</div>
                 <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
@@ -661,17 +669,41 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
                 <button
                   type="button"
-                  onClick={() => void handleBooksChooseFolder()}
+                  onClick={() => void chooseFolder()}
                   className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
                 >
                   {t('welcome.booksChooseFolder')}
                 </button>
                 <span className="break-all text-[11px] text-slate-400">
-                  {booksLocation === 'folder' && libraryFolder
+                  {libraryFolder
                     ? t('welcome.booksCurrent', { path: libraryFolder })
                     : t('welcome.booksInsideCurrent')}
                 </span>
               </div>
+              {pendingCopyFolder && (
+                <div className="space-y-2 rounded-lg border border-indigo-500/40 bg-indigo-950/30 p-3">
+                  <p className="leading-relaxed text-slate-200">
+                    {t('libraryStorage.copyConfirm', { count: libraryBooks.length })}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void copyAndSetFolder(pendingCopyFolder)}
+                      className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
+                    >
+                      {t('libraryStorage.copy')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void applyFolder(pendingCopyFolder)}
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+                    >
+                      {t('libraryStorage.dontCopy')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {copyNotice && <p className="text-[11px] leading-relaxed text-slate-400">{copyNotice}</p>}
             </div>
           )}
 
@@ -739,14 +771,30 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
                   </button>
                   {option.id !== 'online' && voiceChoice === option.id && (
                     <div className="mt-2 space-y-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
-                      <div className="flex flex-wrap gap-2">
+                      {voiceToolsInstalled && (
+                        <p className="flex items-center gap-1.5 text-[11px] text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          {t('welcome.alreadyInstalled')}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           disabled={installRunning}
                           onClick={() => void handleVoiceInstallNow()}
                           className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                         >
-                          {t('welcome.installNow')}
+                          {voiceToolsInstalled
+                            ? t('welcome.checkItWorks')
+                            : t('welcome.installNow')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={installRunning}
+                          onClick={() => void handleRefreshLocalStatus()}
+                          className="text-[11px] text-slate-400 underline hover:text-slate-200 disabled:opacity-50"
+                        >
+                          {t('welcome.checkAgain')}
                         </button>
                       </div>
                       {installProgressBlock('voice')}
@@ -866,6 +914,15 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
                 </button>
                 {translationChoice === 'plamo' && (
                   <div className="mt-2 space-y-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+                    {plamoInstalled && (
+                      <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {t('welcome.alreadyInstalled')}
+                        <span className="text-emerald-200/80">
+                          ({installedPlamoSizes.map((size) => size.toUpperCase()).join(', ')})
+                        </span>
+                      </p>
+                    )}
                     <div className="font-semibold text-slate-200">{t('welcome.translationSize')}</div>
                     <div className="flex flex-wrap gap-2">
                       {(['2b', '8b', '31b'] as PlamoSize[]).map((size) => (
@@ -899,17 +956,27 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
                         </button>
                       ))}
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={installRunning || installDone.plamo}
+                        disabled={installRunning}
                         onClick={() => void handlePlamoInstallNow()}
                         className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                       >
-                        {t('welcome.translationInstallPlamo', {
-                          size: plamoSize.toUpperCase(),
-                          sizeGb: PLAMO_SIZE_GB[plamoSize],
-                        })}
+                        {selectedPlamoInstalled
+                          ? t('welcome.checkItWorks')
+                          : t('welcome.translationInstallPlamo', {
+                              size: plamoSize.toUpperCase(),
+                              sizeGb: PLAMO_SIZE_GB[plamoSize],
+                            })}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={installRunning}
+                        onClick={() => void handleRefreshLocalStatus()}
+                        className="text-[11px] text-slate-400 underline hover:text-slate-200 disabled:opacity-50"
+                      >
+                        {t('welcome.checkAgain')}
                       </button>
                     </div>
 
@@ -1007,10 +1074,9 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
                 {canChooseLibrary && (
                   <li>
                     {t('welcome.doneBooks', {
-                      location:
-                        booksLocation === 'folder' && libraryFolder
-                          ? t('welcome.booksFolderLabel', { path: libraryFolder })
-                          : t('welcome.booksInsideLabel'),
+                      location: libraryFolder
+                        ? t('welcome.booksFolderLabel', { path: libraryFolder })
+                        : t('welcome.booksInsideLabel'),
                     })}
                   </li>
                 )}
@@ -1035,6 +1101,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
                   {t('welcome.findBook')}
                 </button>
               </div>
+              <StarterBooksRow onLoadUrl={onLoadUrl} />
             </div>
           )}
         </div>

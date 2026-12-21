@@ -12,6 +12,7 @@ import {
 import type { LibraryBookSummary } from '@shared/types';
 import { useI18n } from '../i18n';
 import { getHelpTopics, searchHelpTopics, type HelpSection } from '../help/helpContent';
+import { useLibraryStorage } from '../useLibraryStorage';
 
 interface HelpModalProps {
   open: boolean;
@@ -88,10 +89,22 @@ export const HelpModal: React.FC<HelpModalProps> = ({
   const topics = useMemo(() => getHelpTopics(locale), [locale]);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>('getting-started');
-  const [libraryFolder, setLibraryFolder] = useState<string | null>(null);
-  const [pendingCopyFolder, setPendingCopyFolder] = useState<string | null>(null);
-  const [confirmInternal, setConfirmInternal] = useState(false);
-  const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const {
+    libraryFolder,
+    pendingCopyFolder,
+    confirmInternal,
+    setConfirmInternal,
+    copyNotice,
+    setCopyNotice,
+    applyFolder,
+    chooseFolder,
+    copyAndSetFolder,
+  } = useLibraryStorage({
+    libraryBooks,
+    onCopyBooksToFolder,
+    onLibraryChanged,
+    active: open,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -101,13 +114,6 @@ export const HelpModal: React.FC<HelpModalProps> = ({
         ? initialTopic
         : topics[0]?.id ?? 'getting-started',
     );
-    setPendingCopyFolder(null);
-    setConfirmInternal(false);
-    setCopyNotice(null);
-    void window.aozoraApi
-      .getLibraryFolder()
-      .then((folder) => setLibraryFolder(folder))
-      .catch(() => setLibraryFolder(null));
     // initialTopic is only read when the modal opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -117,35 +123,6 @@ export const HelpModal: React.FC<HelpModalProps> = ({
   const filteredTopics = searchHelpTopics(topics, query);
   const selectedTopic =
     filteredTopics.find((topic) => topic.id === selectedId) ?? filteredTopics[0] ?? null;
-
-  const applyFolder = async (folder: string | null) => {
-    await window.aozoraApi.setLibraryFolder(folder);
-    setLibraryFolder(folder);
-    setPendingCopyFolder(null);
-    setConfirmInternal(false);
-    await onLibraryChanged();
-  };
-
-  const handleChooseFolder = async () => {
-    const chosen = await window.aozoraApi.chooseLibraryFolder();
-    if (!chosen) return;
-    setCopyNotice(null);
-    if (libraryBooks.length > 0) {
-      setPendingCopyFolder(chosen);
-    } else {
-      await applyFolder(chosen);
-    }
-  };
-
-  const handleCopyAndSetFolder = async (folder: string) => {
-    try {
-      const result = await onCopyBooksToFolder(folder);
-      await applyFolder(folder);
-      setCopyNotice(t('libraryStorage.copied', { copied: result.copied, skipped: result.skipped }));
-    } catch (err) {
-      setCopyNotice(err instanceof Error ? err.message : String(err));
-    }
-  };
 
   const supportCard = (
     <div className="space-y-2.5 rounded-xl border border-rose-500/35 bg-rose-950/20 p-4">
@@ -196,7 +173,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => void handleCopyAndSetFolder(pendingCopyFolder)}
+              onClick={() => void copyAndSetFolder(pendingCopyFolder)}
               className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
             >
               {t('libraryStorage.copy')}
@@ -234,7 +211,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => void handleChooseFolder()}
+            onClick={() => void chooseFolder()}
             className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
           >
             {t('libraryStorage.chooseFolder')}

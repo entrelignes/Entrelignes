@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Globe, Loader2, Search } from 'lucide-react';
 import type { GutenbergBook, GutenbergSearchResult } from '@shared/types';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
+import type { FindBookFocusRequest } from '../searchFocus';
 
 interface GutenbergSearchProps {
   onSelectUrl: (url: string) => void;
   loadingDoc: boolean;
+  focusRequest?: FindBookFocusRequest | null;
+  onFocusRequestHandled?: () => void;
 }
 
 const LANGUAGES = ['', 'en', 'fr', 'de', 'es', 'it', 'pt'] as const;
@@ -15,8 +18,11 @@ type LanguageCode = (typeof LANGUAGES)[number];
 export const GutenbergSearch: React.FC<GutenbergSearchProps> = ({
   onSelectUrl,
   loadingDoc,
+  focusRequest,
+  onFocusRequestHandled,
 }) => {
   const { locale } = useI18n();
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const [language, setLanguage] = usePersistedState<LanguageCode>(
     'aozora-voice:gutenberg-language',
     'en',
@@ -30,6 +36,15 @@ export const GutenbergSearch: React.FC<GutenbergSearchProps> = ({
   const [hasSearched, setHasSearched] = useState(false);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.target !== 'gutenberg') return;
+    inputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    inputRef.current?.focus();
+    onFocusRequestHandled?.();
+    // Only react to a new focus request
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.nonce]);
 
   const runSearch = async (pageNumber: number, append: boolean) => {
     setSearching(true);
@@ -86,6 +101,7 @@ export const GutenbergSearch: React.FC<GutenbergSearchProps> = ({
         </select>
         <div className="flex gap-1.5">
           <input
+            ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

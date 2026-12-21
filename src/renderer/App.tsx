@@ -58,6 +58,8 @@ import { VocabModal } from './components/VocabModal';
 import { WelcomeWizard } from './components/WelcomeWizard';
 import { useI18n, type MessageKey } from './i18n';
 import { oneOf, usePersistedState } from './persistedState';
+import { isBookJobRunning } from './bookJobState';
+import type { FindBookFocusRequest } from './searchFocus';
 import { bookLanguage } from '@shared/bookLanguage';
 import { hasSpeakableText } from '@shared/speakable';
 import { isQwenModelId, QWEN_MODEL_DEFAULT } from '@shared/qwenModels';
@@ -558,6 +560,8 @@ export default function App() {
   const [browserModalOpen, setBrowserModalOpen] = useState(false);
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [helpInitialTopic, setHelpInitialTopic] = useState<string | null>(null);
+  const [findBookRequest, setFindBookRequest] = useState<FindBookFocusRequest | null>(null);
+  const findBookNonceRef = useRef(0);
   const [welcomeOpen, setWelcomeOpen] = useState(loadWelcomeOpen);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [bookSettingsOpen, setBookSettingsOpen] = useState(false);
@@ -584,6 +588,7 @@ export default function App() {
   const [prepareAudio, setPrepareAudio] = useState<PrepareAudioState | null>(null);
   const prepareAudioCancelRef = useRef(false);
   const prepareAudioRunningRef = useRef(false);
+  const aiRunningRef = useRef(false);
   const [playingIndex, setPlayingIndex] = useState<number | null>(null);
   const [synthesizingIndex, setSynthesizingIndex] = useState<number | null>(null);
   const [isContinuousPlaying, setIsContinuousPlaying] = useState(false);
@@ -942,11 +947,31 @@ export default function App() {
   const handleWelcomeFindBook = useCallback(() => {
     markWelcomeDone();
     setWelcomeOpen(false);
-    setBrowserModalOpen(true);
-  }, [markWelcomeDone]);
+    setCompactMode(false);
+    setDisplaySettings((prev) => {
+      if (!prev.sidebarCollapsed) return prev;
+      const next = { ...prev, sidebarCollapsed: false };
+      try {
+        localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify(next));
+      } catch {
+        // 無視
+      }
+      return next;
+    });
+    findBookNonceRef.current += 1;
+    setFindBookRequest({
+      target: localeRef.current === 'ja' ? 'aozora' : 'gutenberg',
+      nonce: findBookNonceRef.current,
+    });
+  }, [markWelcomeDone, setCompactMode]);
 
   const handleOpenHelp = useCallback(() => {
     setHelpInitialTopic(null);
+    setHelpModalOpen(true);
+  }, []);
+
+  const handleOpenLibraryStorage = useCallback(() => {
+    setHelpInitialTopic('library');
     setHelpModalOpen(true);
   }, []);
 
@@ -1561,7 +1586,7 @@ export default function App() {
   );
 
   const handlePrepareAudio = useCallback(async () => {
-    if (prepareAudioRunningRef.current) return;
+    if (prepareAudioRunningRef.current || aiRunningRef.current) return;
     prepareAudioRunningRef.current = true;
     prepareAudioCancelRef.current = false;
 
@@ -2253,7 +2278,9 @@ export default function App() {
 
   const handleRunAutoCast = async () => {
     if (!document) return;
+    if (aiRunningRef.current || prepareAudioRunningRef.current) return;
     const sourceDocId = document.id;
+    aiRunningRef.current = true;
     setAiRunning(true);
     setErrorMessage(null);
     setInfoMessage(null);
@@ -2290,6 +2317,7 @@ export default function App() {
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
     } finally {
+      aiRunningRef.current = false;
       setAiRunning(false);
       setAiProgress(null);
     }
@@ -2341,9 +2369,11 @@ export default function App() {
   ) => {
     const sourceDoc = documentRef.current;
     if (!sourceDoc) return;
+    if (aiRunningRef.current || prepareAudioRunningRef.current) return;
     const sourceDocId = sourceDoc.id;
     const targetLang = opts?.targetLang ?? translationLangRef.current;
     const provider = opts?.provider ?? aiSettingsRef.current.translationProvider;
+    aiRunningRef.current = true;
     setAiRunning(true);
     setErrorMessage(null);
     setInfoMessage(null);
@@ -2432,6 +2462,7 @@ export default function App() {
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
     } finally {
+      aiRunningRef.current = false;
       setAiRunning(false);
       setAiProgress(null);
     }
@@ -2439,7 +2470,9 @@ export default function App() {
 
   const handleRunSuggestReadings = async () => {
     if (!document) return;
+    if (aiRunningRef.current || prepareAudioRunningRef.current) return;
     const sourceDocId = document.id;
+    aiRunningRef.current = true;
     setAiRunning(true);
     setErrorMessage(null);
     setInfoMessage(null);
@@ -2471,6 +2504,7 @@ export default function App() {
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
     } finally {
+      aiRunningRef.current = false;
       setAiRunning(false);
       setAiProgress(null);
     }
@@ -2479,6 +2513,14 @@ export default function App() {
   const handleCancelAiTask = async () => {
     await window.aozoraApi.cancelAiTask();
   };
+
+  const handleStopBookJob = useCallback(() => {
+    if (aiRunningRef.current) {
+      void window.aozoraApi.cancelAiTask();
+    } else if (prepareAudioRunningRef.current) {
+      handleCancelPrepareAudio();
+    }
+  }, [handleCancelPrepareAudio]);
 
   const handleInstallAivisHubModel = async (input: string): Promise<boolean> => {
     setInstallingAivisModel(true);
@@ -2554,6 +2596,7 @@ export default function App() {
   };
 
   const handleWizardStart = async (plan: BookWizardPlan) => {
+    if (aiRunningRef.current || prepareAudioRunningRef.current) return;
     setWizardOpen(false);
     const startDoc = documentRef.current;
     if (!startDoc) return;
@@ -2656,6 +2699,11 @@ export default function App() {
         }
       }
     });
+  };
+
+  const handleWelcomeLoadUrl = (url: string) => {
+    closeWelcome();
+    handleLoadUrl(url);
   };
 
   const handleLoadLocalFile = () => {
@@ -3036,6 +3084,25 @@ export default function App() {
     );
   };
 
+  const bookJobRunning = isBookJobRunning(aiRunning, Boolean(prepareAudio?.running));
+  const bookJobProgress = aiRunning
+    ? {
+        message: aiProgress?.message ?? t('job.preparing'),
+        percent:
+          aiProgress && aiProgress.total > 0
+            ? Math.round((aiProgress.current / aiProgress.total) * 100)
+            : null,
+      }
+    : prepareAudio?.running
+      ? {
+          message: `${t('job.preparing')} (${prepareAudio.done}/${prepareAudio.total})`,
+          percent:
+            prepareAudio.total > 0
+              ? Math.round((prepareAudio.done / prepareAudio.total) * 100)
+              : null,
+        }
+      : null;
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
       {errorMessage && (
@@ -3112,6 +3179,8 @@ export default function App() {
           <Sidebar
             dictPrefill={dictPrefill}
             onDictPrefillConsumed={() => setDictPrefill(null)}
+            findBookRequest={findBookRequest}
+            onFindBookRequestHandled={() => setFindBookRequest(null)}
             engineUrls={engineUrls}
             onEngineUrlChange={handleEngineUrlChange}
             engineStatus={engineStatus}
@@ -3153,6 +3222,7 @@ export default function App() {
             onClearSuggestedReadings={() => setSuggestedReadings([])}
             aiRunning={aiRunning}
             aiProgress={aiProgress}
+            bookJobRunning={bookJobRunning}
             onCancelAiTask={handleCancelAiTask}
             hasDocument={document !== null}
             libraryBooks={libraryBooks}
@@ -3161,6 +3231,7 @@ export default function App() {
             onOpenLibraryBook={handleOpenLibraryBook}
             onDeleteLibraryBook={(id) => void handleDeleteLibraryBook(id)}
             onImportPackage={() => void handleImportPackage()}
+            onOpenLibraryStorage={handleOpenLibraryStorage}
             onOpenAozoraBrowser={() => setBrowserModalOpen(true)}
             showSamples={displaySettings.showSamples ?? true}
             speechSource={speechSource}
@@ -3203,6 +3274,9 @@ export default function App() {
           onUpdateLineCharacter={handleUpdateLineCharacter}
           onOpenExportModal={() => setExportModalOpen(true)}
           prepareAudio={prepareAudio}
+          bookJobRunning={bookJobRunning}
+          bookJobProgress={bookJobProgress}
+          onStopBookJob={handleStopBookJob}
           onPrepareAudio={handlePrepareAudio}
           onCancelPrepareAudio={handleCancelPrepareAudio}
           onOpenBookWizard={() => setWizardOpen(true)}
@@ -3260,6 +3334,9 @@ export default function App() {
         onClose={closeWelcome}
         onOpenHelp={handleWelcomeOpenHelp}
         onFindBook={handleWelcomeFindBook}
+        onLoadUrl={handleWelcomeLoadUrl}
+        libraryBooks={libraryBooks}
+        onCopyBooksToFolder={handleCopyBooksToFolder}
         onLibraryChanged={refreshLibrary}
         aiSettings={aiSettings}
         onSaveAiSettings={handleSaveAiSettings}
@@ -3313,6 +3390,7 @@ export default function App() {
         engineUrls={engineUrls}
         speechSource={speechSource}
         translationLang={displaySettings.translationLang}
+        bookJobRunning={bookJobRunning}
         onLanguageChange={handleWizardLanguageChange}
         onClose={() => setWizardOpen(false)}
         onStart={handleWizardStart}
@@ -3329,6 +3407,7 @@ export default function App() {
         speechSource={speechSource}
         translationLang={displaySettings.translationLang}
         prepareAudio={prepareAudio}
+        bookJobRunning={bookJobRunning}
         onClose={() => setBookSettingsOpen(false)}
         onChange={applyBookChanges}
         onRunTranslate={handleSettingsRunTranslate}

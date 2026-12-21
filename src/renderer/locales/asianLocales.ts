@@ -279,7 +279,7 @@ export const ZH_MESSAGES: Partial<Record<MessageKey, string>> = {
   'libraryStorage.showInFinder': 'Show in Finder',
   'libraryStorage.useInternal': "Use the app's internal folder",
   'libraryStorage.tip':
-    'Tip: choose a folder synced by Syncthing or iCloud Drive to see the same books on all your Macs.',
+    'Tip: choose a folder in iCloud Drive (or another synced folder) to see the same books on all your Macs.',
   'libraryStorage.copyConfirm': 'Copy your {count} books there?',
   'libraryStorage.copy': 'Copy',
   'libraryStorage.dontCopy': "Don't copy",
@@ -585,7 +585,7 @@ export const ZH_TW_MESSAGES: Partial<Record<MessageKey, string>> = {
   'libraryStorage.showInFinder': 'Show in Finder',
   'libraryStorage.useInternal': "Use the app's internal folder",
   'libraryStorage.tip':
-    'Tip: choose a folder synced by Syncthing or iCloud Drive to see the same books on all your Macs.',
+    'Tip: choose a folder in iCloud Drive (or another synced folder) to see the same books on all your Macs.',
   'libraryStorage.copyConfirm': 'Copy your {count} books there?',
   'libraryStorage.copy': 'Copy',
   'libraryStorage.dontCopy': "Don't copy",
@@ -891,7 +891,7 @@ export const KO_MESSAGES: Partial<Record<MessageKey, string>> = {
   'libraryStorage.showInFinder': 'Show in Finder',
   'libraryStorage.useInternal': "Use the app's internal folder",
   'libraryStorage.tip':
-    'Tip: choose a folder synced by Syncthing or iCloud Drive to see the same books on all your Macs.',
+    'Tip: choose a folder in iCloud Drive (or another synced folder) to see the same books on all your Macs.',
   'libraryStorage.copyConfirm': 'Copy your {count} books there?',
   'libraryStorage.copy': 'Copy',
   'libraryStorage.dontCopy': "Don't copy",

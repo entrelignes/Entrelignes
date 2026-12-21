@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Headphones, Languages, X } from 'lucide-react';
 import { bookLanguage } from '@shared/bookLanguage';
 import { TTS_ENGINE_PRESETS, type TtsEngineId } from '@shared/ttsEngines';
-import { getLocalizedVoiceLabel } from '@shared/ttsEngineLocales';
+import { getLocalizedEngineName, getLocalizedVoiceLabel } from '@shared/ttsEngineLocales';
 import { resolveVoiceForLanguage } from '@shared/ttsVoiceMatcher';
 import type {
   AiProviderId,
@@ -40,6 +40,7 @@ interface BookWizardProps {
   engineUrls: Record<TtsEngineId, string>;
   speechSource: 'original' | 'translation';
   translationLang: string;
+  bookJobRunning?: boolean;
   onLanguageChange: (lang: string) => void;
   onClose: () => void;
   onStart: (plan: BookWizardPlan) => void | Promise<void>;
@@ -55,6 +56,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   engineUrls,
   speechSource,
   translationLang,
+  bookJobRunning = false,
   onLanguageChange,
   onClose,
   onStart,
@@ -289,6 +291,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   };
 
   const handleStart = () => {
+    if (bookJobRunning) return;
     const langs = [target1, target2].filter((lang): lang is string => Boolean(lang));
     void onStart({
       language: effectiveLanguage,
@@ -515,7 +518,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                     >
                       {TTS_ENGINE_PRESETS.map((preset) => (
                         <option key={preset.id} value={preset.id}>
-                          {preset.name}
+                          {getLocalizedEngineName(preset, locale)}
                         </option>
                       ))}
                     </select>
@@ -627,8 +630,10 @@ export const BookWizard: React.FC<BookWizardProps> = ({
             ) : (
               <button
                 type="button"
+                disabled={bookJobRunning}
+                title={bookJobRunning ? t('job.alreadyPreparing') : undefined}
                 onClick={handleStart}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t('wizard.start')}
               </button>

@@ -1,19 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Database, Loader2, RefreshCw, Search } from 'lucide-react';
 import type { AozoraCatalogItem, AozoraCatalogStatus } from '@shared/types';
 import { useI18n } from '../i18n';
 import { usePersistedState } from '../persistedState';
+import type { FindBookFocusRequest } from '../searchFocus';
 
 interface AozoraCatalogSearchProps {
   onSelectUrl: (url: string) => void;
   loadingDoc: boolean;
+  focusRequest?: FindBookFocusRequest | null;
+  onFocusRequestHandled?: () => void;
 }
 
 export const AozoraCatalogSearch: React.FC<AozoraCatalogSearchProps> = ({
   onSelectUrl,
   loadingDoc,
+  focusRequest,
+  onFocusRequestHandled,
 }) => {
   const { locale, t } = useI18n();
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const showRomaji = locale !== 'ja';
   const [status, setStatus] = useState<AozoraCatalogStatus>({
     loaded: false,
@@ -44,6 +50,15 @@ export const AozoraCatalogSearch: React.FC<AozoraCatalogSearchProps> = ({
       }
     })();
   }, []);
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.target !== 'aozora') return;
+    inputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    inputRef.current?.focus();
+    onFocusRequestHandled?.();
+    // Only react to a new focus request
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.nonce]);
 
   const handleSync = async (forceRefresh = false) => {
     setSyncing(true);
@@ -109,6 +124,7 @@ export const AozoraCatalogSearch: React.FC<AozoraCatalogSearchProps> = ({
       <form onSubmit={(e) => void handleSearch(e)} className="space-y-2">
         <div className="flex gap-1.5">
           <input
+            ref={inputRef}
             type="text"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}

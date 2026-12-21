@@ -2,13 +2,35 @@ import type { UiLocale } from './locales';
 import { getEnginePreset, type TtsEngineId, type TtsEnginePreset } from './ttsEngines';
 import type { CastCharacter, TtsVoiceOption } from './types';
 
-const NON_JA_ENGINE_NAMES: Partial<Record<TtsEngineId, string>> = {
-  voiceger: 'Voiceger (Multilingual)',
-  kokoro: 'Kokoro TTS (OSS)',
-  'qwen-local': 'Qwen3-TTS (local)',
-  'edge-tts': 'Microsoft Edge TTS (Free)',
-  'google-tts': 'Google TTS (Free)',
-  'openai-tts': 'OpenAI TTS (Paid)',
+const ENGINE_NAMES: Record<'en' | 'fr', Record<TtsEngineId, string>> = {
+  en: {
+    voicevox: 'VOICEVOX',
+    'voicevox-nemo': 'VOICEVOX Nemo',
+    aivisspeech: 'AivisSpeech',
+    sharevox: 'SHAREVOX',
+    coeiroink: 'COEIROINK (v2)',
+    'style-bert-vits2': 'Style-Bert-VITS2',
+    voiceger: 'Voiceger (Multilingual)',
+    kokoro: 'Kokoro TTS (OSS)',
+    'qwen-local': 'Qwen3-TTS (local, free, multilingual)',
+    'edge-tts': 'Microsoft Edge TTS (Free)',
+    'google-tts': 'Google TTS (Free)',
+    'openai-tts': 'OpenAI TTS (Paid)',
+  },
+  fr: {
+    voicevox: 'VOICEVOX',
+    'voicevox-nemo': 'VOICEVOX Nemo',
+    aivisspeech: 'AivisSpeech',
+    sharevox: 'SHAREVOX',
+    coeiroink: 'COEIROINK (v2)',
+    'style-bert-vits2': 'Style-Bert-VITS2',
+    voiceger: 'Voiceger (multilingue)',
+    kokoro: 'Kokoro TTS (open source)',
+    'qwen-local': 'Qwen3-TTS (local, gratuit, multilingue)',
+    'edge-tts': 'Microsoft Edge TTS (gratuit)',
+    'google-tts': 'Google TTS (gratuit)',
+    'openai-tts': 'OpenAI TTS (payant)',
+  },
 };
 
 interface EngineLocaleText {
@@ -251,8 +273,8 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
       guideHint: 'Lancez Kokoro-FastAPI (port 8880) ou saisissez l’URL Colab, puis cliquez sur « Vérifier ».',
     },
     'qwen-local': {
-      description: 'Free local multilingual TTS running on Apple Silicon. Works offline without an internet connection.',
-      guideHint: 'Install with `uv tool install \'mlx-audio[tts,server]\'`. The app starts the server automatically.',
+      description: 'Synthèse vocale multilingue locale gratuite sur Apple Silicon. Fonctionne hors ligne sans connexion Internet.',
+      guideHint: 'Installez avec `uv tool install \'mlx-audio[tts,server]\'`. L’application démarre le serveur automatiquement.',
     },
     'edge-tts': {
       description: 'Voix neuronales Microsoft gratuites sans clé API (japonais, français, anglais, etc.).',
@@ -471,7 +493,8 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
 
 export function getLocalizedEngineName(preset: TtsEnginePreset, locale: UiLocale): string {
   if (locale === 'ja') return preset.name;
-  return NON_JA_ENGINE_NAMES[preset.id] ?? preset.name;
+  const names = locale === 'fr' ? ENGINE_NAMES.fr : ENGINE_NAMES.en;
+  return names[preset.id] ?? preset.name;
 }
 
 export function getLocalizedEngineDescription(engineId: TtsEngineId, locale: UiLocale): string {

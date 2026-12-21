@@ -94,6 +94,11 @@ export interface PrepareAudioState {
   errors: number;
 }
 
+export interface BookJobProgress {
+  message: string;
+  percent: number | null;
+}
+
 interface ScriptEditorProps {
   document: AozoraDocument | null;
   dictionary: DictionaryEntry[];
@@ -132,6 +137,9 @@ interface ScriptEditorProps {
   onUpdateLineCharacter: (lineId: string, character: string) => void;
   onOpenExportModal: () => void;
   prepareAudio: PrepareAudioState | null;
+  bookJobRunning?: boolean;
+  bookJobProgress?: BookJobProgress | null;
+  onStopBookJob?: () => void;
   onPrepareAudio: () => void;
   onCancelPrepareAudio: () => void;
   onOpenBookWizard: () => void;
@@ -245,6 +253,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onUpdateLineCharacter,
   onOpenExportModal,
   prepareAudio,
+  bookJobRunning = false,
+  bookJobProgress = null,
+  onStopBookJob,
   onPrepareAudio,
   onCancelPrepareAudio,
   onOpenBookWizard,
@@ -1473,6 +1484,31 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
           </div>
         </div>
 
+        {bookJobRunning && (
+          <div className="flex min-w-0 items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-xs">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-rose-300" />
+            <span
+              className="min-w-0 max-w-[260px] truncate text-rose-100"
+              title={bookJobProgress?.message ?? t('job.preparing')}
+            >
+              {bookJobProgress?.message ?? t('job.preparing')}
+            </span>
+            {typeof bookJobProgress?.percent === 'number' && (
+              <span className="shrink-0 font-mono text-[11px] text-rose-200">
+                {bookJobProgress.percent}%
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onStopBookJob}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              {t('editor.stop')}
+            </button>
+          </div>
+        )}
+
         {/* 再生・書き出しコントロール＆JA/EN切替（表示設定バー切替で題名・作者以外を畳む） */}
         {!displaySettings.displayToolbarCollapsed && (
         <div className="flex flex-wrap items-center gap-2">
@@ -1639,6 +1675,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
 
           <button
             type="button"
+            disabled={bookJobRunning && !prepareAudio?.running}
             onClick={() => {
               if (prepareAudio?.running) {
                 onCancelPrepareAudio();
@@ -1646,18 +1683,20 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 void onPrepareAudio();
               }
             }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
               prepareAudio?.running
                 ? 'bg-indigo-600/30 text-indigo-100 ring-1 ring-indigo-500/50 hover:bg-indigo-600/40'
                 : 'border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-700'
             }`}
             title={
-              prepareAudio?.running
-                ? tl('クリックで中止', 'Click to cancel')
-                : tl(
-                    '本全体の音声を先に作成して保存します（再生が途切れず、オフラインでも再生できます）',
-                    'Generate and store the audio for the whole book in advance (no lag, works offline)',
-                  )
+              bookJobRunning && !prepareAudio?.running
+                ? t('job.alreadyPreparing')
+                : prepareAudio?.running
+                  ? tl('クリックで中止', 'Click to cancel')
+                  : tl(
+                      '本全体の音声を先に作成して保存します（再生が途切れず、オフラインでも再生できます）',
+                      'Generate and store the audio for the whole book in advance (no lag, works offline)',
+                    )
             }
           >
             {prepareAudio?.running ? (

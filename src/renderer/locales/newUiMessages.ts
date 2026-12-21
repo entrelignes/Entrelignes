@@ -96,7 +96,7 @@ export const NEW_UI_MESSAGES_EN: Record<NewUiKey, string> = {
   'wizard.audioSpeed': 'Speed',
   'wizard.noVoices': 'No voices found. Check that the engine is running.',
   'wizard.prepareAudioNow':
-    'Prepare all audio now (takes a while, then plays instantly and works offline)',
+    'Prepare all audio now (takes a while; you can start reading and listening as soon as the first lines are ready)',
   'wizard.summaryTranslateAudio':
     'Entrelignes will translate {count} lines into {langs} with {engine}, then prepare the audio with {voice}.',
   'wizard.summaryTranslateOnly':
@@ -170,7 +170,7 @@ export const NEW_UI_MESSAGES_FR: Record<NewUiKey, string> = {
   'wizard.audioSpeed': 'Vitesse',
   'wizard.noVoices': 'Aucune voix trouvée. Vérifiez que le moteur est démarré.',
   'wizard.prepareAudioNow':
-    'Préparer tout l’audio maintenant (prend du temps, puis lecture instantanée et hors ligne)',
+    'Préparer tout l’audio maintenant (cela prend du temps ; vous pouvez commencer à lire et à écouter dès que les premières lignes sont prêtes)',
   'wizard.summaryTranslateAudio':
     'Entrelignes va traduire {count} lignes en {langs} avec {engine}, puis préparer l’audio avec {voice}.',
   'wizard.summaryTranslateOnly':

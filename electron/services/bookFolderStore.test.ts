@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   ManifestVoice,
   SavedBookProject,
@@ -78,6 +78,7 @@ const voice: ManifestVoice = {
 };
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(
     tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
   );
@@ -283,6 +284,29 @@ describe('bookFolderStore', () => {
       cacheDir: freshCache,
     });
     expect(importedAgain).toEqual({ imported: 0, cached: 1, missing: 0 });
+  });
+
+  it('caches folder lookups and does not re-read other books for a second id', async () => {
+    const root = await makeTempDir();
+    for (const id of ['book-a', 'book-b']) {
+      const folder = path.join(root, `Folder — ${id}`);
+      await fs.mkdir(folder, { recursive: true });
+      await fs.writeFile(
+        path.join(folder, 'book.json'),
+        JSON.stringify(makeProject({ id })),
+        'utf-8',
+      );
+    }
+
+    const first = await loadBookFromFolder(root, 'book-a');
+    expect(first.id).toBe('book-a');
+
+    const readSpy = vi.spyOn(fs, 'readFile');
+    const second = await loadBookFromFolder(root, 'book-b');
+    expect(second.id).toBe('book-b');
+    const readPaths = readSpy.mock.calls.map(([file]) => String(file));
+    expect(readPaths.some((file) => file.includes('book-a'))).toBe(false);
+    expect(readPaths.some((file) => file.includes('book-b'))).toBe(true);
   });
 
   it('copies books to a new folder and skips existing ids from an internal library', async () => {

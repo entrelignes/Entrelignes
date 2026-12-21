@@ -46,6 +46,7 @@ interface BookSettingsModalProps {
   speechSource: 'original' | 'translation';
   translationLang: string;
   prepareAudio: PrepareAudioState | null;
+  bookJobRunning?: boolean;
   onClose: () => void;
   onChange: (changes: {
     document?: AozoraDocument;
@@ -101,6 +102,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
   speechSource,
   translationLang,
   prepareAudio,
+  bookJobRunning = false,
   onClose,
   onChange,
   onRunTranslate,
@@ -317,8 +319,11 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
 
   if (!open || !doc) return null;
 
+  const jobRunning = bookJobRunning || Boolean(prepareAudio?.running);
+  const jobBlockedTitle = jobRunning ? t('job.alreadyPreparing') : undefined;
+
   const runBusy = async (action: () => Promise<void>) => {
-    if (busy) return;
+    if (busy || jobRunning) return;
     setBusy(true);
     try {
       await action();
@@ -638,7 +643,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                     </select>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || jobRunning}
+                      title={jobBlockedTitle}
                       onClick={() => startRedoTranslation(lang, redoEngine)}
                       className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                     >
@@ -680,7 +686,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                 </select>
                 <button
                   type="button"
-                  disabled={busy || !addLang}
+                  disabled={busy || !addLang || jobRunning}
+                  title={jobBlockedTitle}
                   onClick={handleAddLanguage}
                   className="rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
                 >
@@ -714,7 +721,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
-                  disabled={busy || prepareAudio?.running}
+                  disabled={busy || jobRunning}
+                  title={jobBlockedTitle}
                   onClick={handlePrepareAllAudio}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
                 >
@@ -786,7 +794,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={busy || !audioFormVoiceId}
+                disabled={busy || !audioFormVoiceId || jobRunning}
+                title={jobBlockedTitle}
                 onClick={() =>
                   setDialog({
                     kind: 'audio',

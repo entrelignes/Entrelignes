@@ -732,9 +732,16 @@ export const AozoraBrowserModal: React.FC<AozoraBrowserModalProps> = ({
                 </div>
                 <div className="flex-1 overflow-y-auto p-2">
                   {loadingList ? (
-                    <div className="flex items-center justify-center gap-2 py-12 text-xs text-slate-400">
-                      <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
-                      読み込み中...
+                    <div className="flex flex-col items-center justify-center gap-2 py-12 text-center text-xs text-slate-400">
+                      <span className="flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+                        読み込み中...
+                      </span>
+                      {!catalogStatus.loaded && (
+                        <p className="text-[11px] text-slate-500">
+                          {t('browser.firstLoadDownloading')}
+                        </p>
+                      )}
                     </div>
                   ) : authors.length === 0 ? (
                     <div className="py-12 text-center text-xs text-slate-500">
@@ -800,9 +807,16 @@ export const AozoraBrowserModal: React.FC<AozoraBrowserModalProps> = ({
 
                 <div className="flex-1 overflow-y-auto p-4">
                   {loadingWorks ? (
-                    <div className="flex items-center justify-center gap-2 py-12 text-xs text-slate-400">
-                      <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
-                      作品一覧を読み込み中...
+                    <div className="flex flex-col items-center justify-center gap-2 py-12 text-center text-xs text-slate-400">
+                      <span className="flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+                        作品一覧を読み込み中...
+                      </span>
+                      {!catalogStatus.loaded && (
+                        <p className="text-[11px] text-slate-500">
+                          {t('browser.firstLoadDownloading')}
+                        </p>
+                      )}
                     </div>
                   ) : authorWorks.length === 0 ? (
                     <div className="py-12 text-center text-xs text-slate-500">
@@ -876,9 +890,16 @@ export const AozoraBrowserModal: React.FC<AozoraBrowserModalProps> = ({
 
               <div className="flex-1 overflow-y-auto p-4">
                 {loadingList && works.length === 0 ? (
-                  <div className="flex items-center justify-center gap-2 py-12 text-xs text-slate-400">
-                    <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
-                    作品一覧を読み込み中...
+                  <div className="flex flex-col items-center justify-center gap-2 py-12 text-center text-xs text-slate-400">
+                    <span className="flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+                      作品一覧を読み込み中...
+                    </span>
+                    {!catalogStatus.loaded && (
+                      <p className="text-[11px] text-slate-500">
+                        {t('browser.firstLoadDownloading')}
+                      </p>
+                    )}
                   </div>
                 ) : works.length === 0 ? (
                   <div className="py-12 text-center text-xs text-slate-500">

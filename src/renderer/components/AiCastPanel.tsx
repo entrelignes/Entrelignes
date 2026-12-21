@@ -47,6 +47,7 @@ interface AiCastPanelProps {
   onRunTranslate: (onlyMissing: boolean) => Promise<void>;
   aiRunning: boolean;
   aiProgress: AiTaskProgressEvent | null;
+  bookJobRunning?: boolean;
   onCancelAiTask: () => Promise<void>;
   hasDocument: boolean;
 }
@@ -84,10 +85,13 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   onRunTranslate,
   aiRunning,
   aiProgress,
+  bookJobRunning = false,
   onCancelAiTask,
   hasDocument,
 }) => {
   const { locale, t } = useI18n();
+  const jobRunning = bookJobRunning || aiRunning;
+  const jobBlockedTitle = bookJobRunning ? t('job.alreadyPreparing') : undefined;
   const [showKeyForm, setShowKeyForm] = useState(
     !aiSettings.hasGeminiKey &&
       !aiSettings.hasOpenAiKey &&
@@ -274,7 +278,8 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
         <div className="flex gap-1.5">
           <button
             type="button"
-            disabled={!hasDocument || aiRunning}
+            disabled={!hasDocument || jobRunning}
+            title={jobBlockedTitle}
             onClick={() => void onRunAutoCast()}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-amber-500 disabled:opacity-50"
           >
@@ -362,7 +367,7 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
         <select
           value={translationLang}
           onChange={(e) => onTranslationLangChange(e.target.value)}
-          disabled={aiRunning}
+          disabled={jobRunning}
           className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
         >
           {LANG_OPTIONS.map((l) => (
@@ -375,7 +380,8 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
-            disabled={!hasDocument || aiRunning}
+            disabled={!hasDocument || jobRunning}
+            title={jobBlockedTitle}
             onClick={() => void onRunTranslate(true)}
             className="flex items-center justify-center gap-1 rounded-lg bg-sky-600 px-2.5 py-2 text-[11px] font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50"
           >
@@ -388,7 +394,8 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
           </button>
           <button
             type="button"
-            disabled={!hasDocument || aiRunning}
+            disabled={!hasDocument || jobRunning}
+            title={jobBlockedTitle}
             onClick={() => void onRunTranslate(false)}
             className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
           >

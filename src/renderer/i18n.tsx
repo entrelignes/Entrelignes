@@ -33,6 +33,7 @@ export const JA_MESSAGES = {
     '読み込んだ本は右上の「マイライブラリに保存」ボタン（または Ctrl+S）でいつでも保存できます。',
   'library.linesUnit': '行',
   'library.deleteTitle': 'マイライブラリから削除',
+  'library.folderButton': '保存先…',
 
   // Source Tab
   'source.open50on': '作家別・作品別 50音一覧から探す',
@@ -44,6 +45,8 @@ export const JA_MESSAGES = {
   'source.localButton': '.txt / .html / .zip / .epub を選択',
   'source.samplesTitle': '名作サンプル',
   'source.offlineDemo': 'オフラインデモ',
+  'starter.title': '短い名作で試す',
+  'starter.notFound': '青空文庫のカタログでこの本が見つかりませんでした。',
 
   // Catalog Search
   'catalog.title': '青空文庫 作品検索',
@@ -126,6 +129,8 @@ export const JA_MESSAGES = {
 
   // AI & Cast Tab
   'ai.cancelTask': '処理を中断',
+  'job.alreadyPreparing': 'この本を準備中です — 完了を待つか停止を押してください',
+  'job.preparing': 'この本を準備中…',
   'ai.castTitle': '登場人物の声分け（配役）',
   'ai.castDesc':
     'AIが小説のセリフから登場人物を自動推定し、キャラごとに別々の声を割り当てられます。',
@@ -304,6 +309,8 @@ export const JA_MESSAGES = {
     '※ 濁音・半濁音は清音に含まれます（例：太宰治「だ」→「た」、宮沢賢治「み」→「み」）。',
   'browser.pickWork': 'この本を読み込む →',
   'browser.loadMore': 'さらに表示（残り {count} 件）',
+  'browser.firstLoadDownloading':
+    '青空文庫のカタログをダウンロード中です（初回のみ、約20秒）…',
 
   // Help Modal
   'help.button': 'ヘルプ',
@@ -331,7 +338,7 @@ export const JA_MESSAGES = {
   'libraryStorage.showInFinder': 'Finder で表示',
   'libraryStorage.useInternal': 'アプリ内のフォルダを使う',
   'libraryStorage.tip':
-    'ヒント: Syncthing や iCloud Drive で同期しているフォルダを選ぶと、すべての Mac で同じ本を表示できます。',
+    'ヒント: iCloud Drive（または他の同期フォルダ）を選ぶと、すべての Mac で同じ本を表示できます。',
   'libraryStorage.copyConfirm': 'このフォルダに {count} 冊の本をコピーしますか？',
   'libraryStorage.copy': 'コピーする',
   'libraryStorage.dontCopy': 'コピーしない',
@@ -386,7 +393,7 @@ export const JA_MESSAGES = {
   'wizard.audioSpeed': '速さ',
   'wizard.noVoices': '声が見つかりません。エンジンが起動しているか確認してください。',
   'wizard.prepareAudioNow':
-    '今すぐ全音声を準備する（時間はかかりますが、すぐ再生でき、オフラインでも使えます）',
+    '今すぐ全音声を準備する（時間はかかりますが、最初の数行が準備できたらすぐに読み始めたり聞いたりできます）',
   'wizard.summaryTranslateAudio':
     'Entrelignes は {count} 行を {engine} で {langs} に翻訳し、その後 {voice} で音声を準備します。',
   'wizard.summaryTranslateOnly': 'Entrelignes は {count} 行を {engine} で {langs} に翻訳します。',
@@ -447,7 +454,7 @@ export const JA_MESSAGES = {
   'welcome.booksInside': 'アプリの中（いちばん簡単）',
   'welcome.booksInsideDesc': '本はこのMacのアプリ内に保存されます。',
   'welcome.booksFolder': '自分で選んだフォルダ',
-  'welcome.booksFolderDesc': 'Syncthing や iCloud Drive で複数のMacと共有できます。',
+  'welcome.booksFolderDesc': 'iCloud Drive（または他の同期フォルダ）を使って複数のMacと共有できます。',
   'welcome.booksChooseFolder': 'フォルダを選ぶ…',
   'welcome.booksCurrent': '現在: {path}',
   'welcome.booksInsideCurrent': '現在: アプリの中',
@@ -468,6 +475,9 @@ export const JA_MESSAGES = {
   'welcome.voiceQwenDesc': '最高品質・オフラインで使える・約3 GB。',
   'welcome.voiceQwenSmall': '小さいローカル音声',
   'welcome.voiceQwenSmallDesc': '約1 GB・メモリ8 GBのMac向け。',
+  'welcome.alreadyInstalled': 'このMacにインストール済み',
+  'welcome.checkItWorks': '動作を確認',
+  'welcome.checkAgain': '再確認',
   'welcome.installNow': '今すぐインストール',
   'welcome.installLater': 'あとで自分でインストールする',
   'welcome.howToInstall': '自分でインストールする方法',
@@ -562,6 +572,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
     'Save any loaded book anytime with the "Save to Library" button (or Ctrl+S).',
   'library.linesUnit': 'lines',
   'library.deleteTitle': 'Remove from My Library',
+  'library.folderButton': 'Library folder…',
 
   // Source Tab
   'source.open50on': 'Browse Aozora 50-on Index (Authors / Works)',
@@ -573,6 +584,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'source.localButton': 'Choose .txt / .html / .zip / .epub',
   'source.samplesTitle': 'Classic Samples',
   'source.offlineDemo': 'Offline Demo',
+  'starter.title': 'Try a short classic',
+  'starter.notFound': 'Could not find this book in the Aozora catalogue.',
 
   // Catalog Search
   'catalog.title': 'Aozora Catalog Search',
@@ -655,6 +668,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
 
   // AI & Cast Tab
   'ai.cancelTask': 'Cancel task',
+  'job.alreadyPreparing': 'Already preparing this book — wait or press Stop',
+  'job.preparing': 'Preparing this book…',
   'ai.castTitle': 'Character Voice Casting',
   'ai.castDesc':
     'AI detects characters from dialogue lines so you can assign a distinct voice to each character.',
@@ -833,6 +848,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
     'Note: Voiced kana (da/ga/ba/pa) are grouped under their base kana (e.g. Dazai "da" → "た").',
   'browser.pickWork': 'Load book →',
   'browser.loadMore': 'Load more ({count} remaining)',
+  'browser.firstLoadDownloading':
+    'Downloading the Aozora Bunko catalogue (first time only, about 20 seconds)…',
 
   // Help Modal
   'help.button': 'Help',
@@ -860,7 +877,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'libraryStorage.showInFinder': 'Show in Finder',
   'libraryStorage.useInternal': "Use the app's internal folder",
   'libraryStorage.tip':
-    'Tip: choose a folder synced by Syncthing or iCloud Drive to see the same books on all your Macs.',
+    'Tip: choose a folder in iCloud Drive (or another synced folder) to see the same books on all your Macs.',
   'libraryStorage.copyConfirm': 'Copy your {count} books there?',
   'libraryStorage.copy': 'Copy',
   'libraryStorage.dontCopy': "Don't copy",
@@ -915,7 +932,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'wizard.audioSpeed': 'Speed',
   'wizard.noVoices': 'No voices found. Check that the engine is running.',
   'wizard.prepareAudioNow':
-    'Prepare all audio now (takes a while, then plays instantly and works offline)',
+    'Prepare all audio now (takes a while; you can start reading and listening as soon as the first lines are ready)',
   'wizard.summaryTranslateAudio':
     'Entrelignes will translate {count} lines into {langs} with {engine}, then prepare the audio with {voice}.',
   'wizard.summaryTranslateOnly':
@@ -979,7 +996,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'welcome.booksInside': 'Inside the app (simplest)',
   'welcome.booksInsideDesc': 'Books stay in this app on this Mac.',
   'welcome.booksFolder': 'In a folder I choose',
-  'welcome.booksFolderDesc': 'To share between my Macs with Syncthing or iCloud Drive.',
+  'welcome.booksFolderDesc':
+    'To share between my Macs using a folder in iCloud Drive (or another synced folder).',
   'welcome.booksChooseFolder': 'Choose a folder…',
   'welcome.booksCurrent': 'Current: {path}',
   'welcome.booksInsideCurrent': 'Current: inside the app',
@@ -1000,6 +1018,9 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'welcome.voiceQwenDesc': 'Best quality, works offline, ~3 GB.',
   'welcome.voiceQwenSmall': 'Small local voice',
   'welcome.voiceQwenSmallDesc': '~1 GB, for Macs with 8 GB.',
+  'welcome.alreadyInstalled': 'Already installed on this Mac',
+  'welcome.checkItWorks': 'Check it works',
+  'welcome.checkAgain': 'Check again',
   'welcome.installNow': 'Install now',
   'welcome.installLater': "I'll install it later myself",
   'welcome.howToInstall': 'How to install it yourself',
