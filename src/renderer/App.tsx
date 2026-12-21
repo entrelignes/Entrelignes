@@ -20,10 +20,12 @@ import type {
   AiTaskProgressEvent,
   AozoraDocument,
   AppUpdateInfo,
+  BookAudioItem,
   CastCharacter,
   DictionaryEntry,
   DisplaySettings,
   LibraryBookSummary,
+  LibraryCopyBookAudio,
   ManifestVoice,
   MorphemeToken,
   SaveAiSettingsRequest,
@@ -863,6 +865,37 @@ export default function App() {
     }
   }, []);
 
+  const buildAudioPayloadForProject = useCallback(
+    (project: SavedBookProject): { audio: BookAudioItem[]; voice: ManifestVoice } => {
+      const settings = voiceSettingsRef.current;
+      const ctx: SpeechRequestContext = {
+        settings,
+        baseUrl: engineUrlsRef.current[settings.engine],
+        useTranslation: speechSourceRef.current === 'translation',
+        translationLang: translationLangRef.current,
+        bookLanguage: bookLanguage(project.document),
+        voices: voicesRef.current,
+        dictionary: dictionaryRef.current,
+      };
+      const audio: BookAudioItem[] = [];
+      project.document.lines.forEach((line, lineIndex) => {
+        const request = buildSpeechRequest(line, ctx);
+        if (request) audio.push({ lineIndex, request });
+      });
+      const voice: ManifestVoice = {
+        engine: settings.engine,
+        voiceId: settings.voiceId,
+        speedScale: settings.speedScale,
+        pitchScale: settings.pitchScale,
+        intonationScale: settings.intonationScale,
+        volumeScale: settings.volumeScale,
+        styleWeight: settings.styleWeight,
+      };
+      return { audio, voice };
+    },
+    [],
+  );
+
   const buildCurrentProject = useCallback((): SavedBookProject | null => {
     const doc = documentRef.current;
     if (!doc) return null;
@@ -890,7 +923,8 @@ export default function App() {
       const settings = voiceSettingsRef.current;
       const project = buildCurrentProject();
       if (!project) return true;
-      await window.aozoraApi.saveLibraryBook(project);
+      const { audio, voice } = buildAudioPayloadForProject(project);
+      await window.aozoraApi.saveLibraryBook(project, audio, voice);
       saveLastOpenedBook({ kind: 'library', id: project.id });
       // 保存している間に編集が入っていたら、その編集はまだ保存されていないので「未保存」のままにする
       const unchangedDuringSave =
@@ -910,7 +944,7 @@ export default function App() {
     } finally {
       setSavingLibrary(false);
     }
-  }, [buildCurrentProject, refreshLibrary]);
+  }, [buildAudioPayloadForProject, buildCurrentProject, refreshLibrary]);
 
   // 未保存状態をメインプロセスへ同期（ウィンドウ終了時の確認ダイアログ用）
   useEffect(() => {
@@ -1402,14 +1436,16 @@ export default function App() {
     };
     const seen = new Set<string>();
     const requests: SynthesizeRequest[] = [];
-    for (const line of documentRef.current?.lines ?? []) {
+    const audioPayload: BookAudioItem[] = [];
+    (documentRef.current?.lines ?? []).forEach((line, lineIndex) => {
       const req = buildSpeechRequest(line, ctx);
-      if (!req) continue;
+      if (!req) return;
+      audioPayload.push({ lineIndex, request: req });
       const key = speechRequestKey(req);
-      if (seen.has(key)) continue;
+      if (seen.has(key)) return;
       seen.add(key);
       requests.push(req);
-    }
+    });
 
     const total = requests.length;
     let done = 0;
@@ -1448,8 +1484,25 @@ export default function App() {
       prepareAudioRunningRef.current = false;
       publish(false);
     }
+    if (!prepareAudioCancelRef.current) {
+      const project = buildCurrentProject();
+      if (project) {
+        const voice: ManifestVoice = {
+          engine: settings.engine,
+          voiceId: settings.voiceId,
+          speedScale: settings.speedScale,
+          pitchScale: settings.pitchScale,
+          intonationScale: settings.intonationScale,
+          volumeScale: settings.volumeScale,
+          styleWeight: settings.styleWeight,
+        };
+        void window.aozoraApi
+          .syncLibraryAudio(project, audioPayload, voice)
+          .catch(() => undefined);
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [buildCurrentProject]);
 
   const handleCancelPrepareAudio = useCallback(() => {
     prepareAudioCancelRef.current = true;
@@ -2471,6 +2524,52 @@ export default function App() {
     }
   };
 
+  const handleCopyBooksToFolder = useCallback(async (target: string) => {
+    const globalSettings = voiceSettingsRef.current;
+    const audioByBook: Record<string, LibraryCopyBookAudio> = {};
+    for (const book of libraryBooksRef.current) {
+      try {
+        const project = await window.aozoraApi.loadLibraryBook(book.id);
+        const bookSettings: TtsVoiceSettings = {
+          ...globalSettings,
+          engine: project.engine,
+          voiceId: project.voiceId,
+          dialogueVoiceId: project.dialogueVoiceId ?? null,
+          characterVoiceMap: project.characterVoiceMap ?? {},
+        };
+        const ctx: SpeechRequestContext = {
+          settings: bookSettings,
+          baseUrl: engineUrlsRef.current[project.engine],
+          useTranslation: false,
+          translationLang: translationLangRef.current,
+          bookLanguage: bookLanguage(project.document),
+          voices: voicesRef.current,
+          dictionary: project.dictionary ?? [],
+        };
+        const audio: BookAudioItem[] = [];
+        project.document.lines.forEach((line, lineIndex) => {
+          const request = buildSpeechRequest(line, ctx);
+          if (request) audio.push({ lineIndex, request });
+        });
+        audioByBook[project.id] = {
+          audio,
+          voice: {
+            engine: project.engine,
+            voiceId: project.voiceId,
+            speedScale: bookSettings.speedScale,
+            pitchScale: bookSettings.pitchScale,
+            intonationScale: bookSettings.intonationScale,
+            volumeScale: bookSettings.volumeScale,
+            styleWeight: bookSettings.styleWeight,
+          },
+        };
+      } catch {
+        // 読み込めない本は音声なしでコピーされる
+      }
+    }
+    return window.aozoraApi.copyBooksToFolder(target, audioByBook);
+  }, []);
+
   const handleExportPackage = useCallback(async () => {
     try {
       if (hasUnsavedChanges) {
@@ -2888,6 +2987,9 @@ export default function App() {
         open={helpModalOpen}
         onClose={() => setHelpModalOpen(false)}
         onOpenExternalUrl={(url) => void window.aozoraApi.openExternalUrl(url)}
+        libraryBooks={libraryBooks}
+        onLibraryChanged={refreshLibrary}
+        onCopyBooksToFolder={handleCopyBooksToFolder}
       />
 
       <UnsavedConfirmModal

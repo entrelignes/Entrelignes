@@ -609,10 +609,25 @@ export interface ManifestVoice {
   styleWeight: number;
 }
 
+export interface BookAudioItem {
+  lineIndex: number;
+  request: SynthesizeRequest;
+}
+
 export interface BookPackageExportRequest {
   project: SavedBookProject;
-  audio: Array<{ lineIndex: number; request: SynthesizeRequest }>;
+  audio: BookAudioItem[];
   voice: ManifestVoice;
+}
+
+export interface LibraryCopyBookAudio {
+  audio: BookAudioItem[];
+  voice?: ManifestVoice;
+}
+
+export interface LibraryCopyResult {
+  copied: number;
+  skipped: number;
 }
 
 export interface BookPackageExportResult {
@@ -774,11 +789,29 @@ export interface AozoraApi {
   openFolderInExplorer: (folderPath: string) => Promise<void>;
   openExternalUrl: (url: string) => Promise<void>;
   listLibraryBooks: () => Promise<LibraryBookSummary[]>;
-  saveLibraryBook: (project: SavedBookProject) => Promise<LibraryBookSummary>;
+  saveLibraryBook: (
+    project: SavedBookProject,
+    audio?: BookAudioItem[],
+    voice?: ManifestVoice,
+  ) => Promise<LibraryBookSummary>;
   loadLibraryBook: (id: string) => Promise<SavedBookProject>;
   deleteLibraryBook: (id: string) => Promise<void>;
   /** 保存済みの本の再生位置だけを更新する（閉じても続きから読めるように） */
   updateLibraryBookPosition: (id: string, lastLineIndex: number) => Promise<void>;
+  /** 音声準備完了後などに、準備済み音声をライブラリの本フォルダへ MP3 書き出しする */
+  syncLibraryAudio: (
+    project: SavedBookProject,
+    audio: BookAudioItem[],
+    voice?: ManifestVoice,
+  ) => Promise<void>;
+  getLibraryFolder: () => Promise<string | null>;
+  chooseLibraryFolder: () => Promise<string | null>;
+  setLibraryFolder: (folderPath: string | null) => Promise<void>;
+  revealLibraryFolder: () => Promise<void>;
+  copyBooksToFolder: (
+    target: string,
+    audioByBook?: Record<string, LibraryCopyBookAudio>,
+  ) => Promise<LibraryCopyResult>;
   exportBookPackage: (req: BookPackageExportRequest) => Promise<BookPackageExportResult | null>;
   importBookPackage: () => Promise<BookPackageImportResult | null>;
   analyzeMorphemesBatch: (texts: string[]) => Promise<Record<string, MorphemeToken[]>>;

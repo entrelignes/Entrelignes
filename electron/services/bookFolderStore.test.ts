@@ -1,0 +1,327 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type {
+  ManifestVoice,
+  SavedBookProject,
+  SynthesizeRequest,
+} from '../../src/shared/types';
+import { createSilenceWavBuffer } from './audiobookExporter';
+import {
+  buildBookFolderName,
+  copyBooksToFolder,
+  deleteBookFromFolder,
+  exportAudioForBookInFolder,
+  getMachineName,
+  importAudioFromBookFolder,
+  listBooksInFolder,
+  loadBookFromFolder,
+  saveBookToFolder,
+  updatePositionInFolder,
+} from './bookFolderStore';
+import { saveLibraryBook } from './libraryService';
+import { speechCacheKey } from './speechCache';
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix = 'book-folder-test-'): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function makeProject(overrides: Partial<SavedBookProject> = {}): SavedBookProject {
+  const id = overrides.id ?? 'book-test';
+  return {
+    id,
+    savedAt: '2026-01-01T00:00:00.000Z',
+    document: {
+      id,
+      title: 'Folder Test',
+      author: 'Tester',
+      sourceType: 'sample',
+      language: 'ja',
+      chapters: [{ index: 1, title: 'Chapter 1', startLineIndex: 0 }],
+      lines: [
+        {
+          id: 'line-0',
+          index: 0,
+          type: 'narration',
+          chapterIndex: 1,
+          character: '',
+          displayText: '一行目',
+          readingText: 'いちぎょうめ',
+          translations: { en: 'First line' },
+          isParagraphEnd: true,
+        },
+      ],
+    },
+    characters: [],
+    characterVoiceMap: {},
+    dictionary: [],
+    engine: 'voicevox',
+    voiceId: 'voice-default',
+    dialogueVoiceId: null,
+    ...overrides,
+  };
+}
+
+const voice: ManifestVoice = {
+  engine: 'voicevox',
+  voiceId: 'voice-default',
+  speedScale: 1,
+  pitchScale: 0,
+  intonationScale: 1,
+  volumeScale: 1,
+  styleWeight: 1,
+};
+
+afterEach(async () => {
+  await Promise.all(
+    tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
+  );
+});
+
+describe('bookFolderStore', () => {
+  it('saves, lists and loads a book folder round trip', async () => {
+    const root = await makeTempDir();
+    const project = makeProject({ lastLineIndex: 5 });
+    const summary = await saveBookToFolder(root, project, { appVersion: '1.2.3' });
+    expect(summary.title).toBe('Folder Test');
+    expect(summary.translatedLangs).toEqual(['en']);
+
+    const folderName = buildBookFolderName(project);
+    expect(folderName).toBe('Folder Test — book-test');
+    const folder = path.join(root, folderName);
+    const bookJson = JSON.parse(await fs.readFile(path.join(folder, 'book.json'), 'utf-8'));
+    expect('lastLineIndex' in bookJson).toBe(false);
+    expect(bookJson.id).toBe('book-test');
+    const manifest = JSON.parse(await fs.readFile(path.join(folder, 'manifest.json'), 'utf-8'));
+    expect(manifest.format).toBe('entrelignes-book-package');
+    expect(manifest.version).toBe(1);
+    expect(manifest.audio).toEqual([]);
+    expect(manifest.appVersion).toBe('1.2.3');
+
+    const positions = await fs.readdir(path.join(folder, 'positions'));
+    expect(positions).toEqual([`${getMachineName()}.json`]);
+    const pos = JSON.parse(
+      await fs.readFile(path.join(folder, 'positions', `${getMachineName()}.json`), 'utf-8'),
+    );
+    expect(pos.lastLineIndex).toBe(5);
+    expect(typeof pos.updatedAt).toBe('string');
+
+    const list = await listBooksInFolder(root);
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toBe('book-test');
+    expect(list[0].lastLineIndex).toBe(5);
+
+    const loaded = await loadBookFromFolder(root, 'book-test');
+    expect(loaded.document.title).toBe('Folder Test');
+    expect(loaded.lastLineIndex).toBe(5);
+    expect(loaded.voiceId).toBe('voice-default');
+  });
+
+  it('writes positions to this machine file and loads the newest position', async () => {
+    const root = await makeTempDir();
+    const project = makeProject({ id: 'book-pos' });
+    await saveBookToFolder(root, project);
+    const folder = path.join(root, buildBookFolderName(project));
+
+    await updatePositionInFolder(root, 'book-pos', 12);
+    const machinePath = path.join(folder, 'positions', `${getMachineName()}.json`);
+    const machinePos = JSON.parse(await fs.readFile(machinePath, 'utf-8'));
+    expect(machinePos.lastLineIndex).toBe(12);
+
+    const otherPath = path.join(folder, 'positions', 'other-mac.json');
+    await fs.writeFile(
+      otherPath,
+      JSON.stringify({ lastLineIndex: 99, updatedAt: '2000-01-01T00:00:00.000Z' }),
+      'utf-8',
+    );
+    expect((await loadBookFromFolder(root, 'book-pos')).lastLineIndex).toBe(12);
+
+    await fs.writeFile(
+      otherPath,
+      JSON.stringify({ lastLineIndex: 20, updatedAt: '2999-01-01T00:00:00.000Z' }),
+      'utf-8',
+    );
+    expect((await loadBookFromFolder(root, 'book-pos')).lastLineIndex).toBe(20);
+
+    await updatePositionInFolder(root, 'book-pos', -1);
+    expect((await loadBookFromFolder(root, 'book-pos')).lastLineIndex).toBe(20);
+  });
+
+  it('keeps one folder when the title changes, found by id', async () => {
+    const root = await makeTempDir();
+    await saveBookToFolder(root, makeProject({ id: 'book-rename' }));
+    const before = (await fs.readdir(root, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+    expect(before).toHaveLength(1);
+
+    const renamed = makeProject({ id: 'book-rename' });
+    renamed.document = { ...renamed.document, title: 'Brand New Title' };
+    await saveBookToFolder(root, renamed);
+
+    const after = (await fs.readdir(root, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+    expect(after).toEqual(before);
+    const list = await listBooksInFolder(root);
+    expect(list).toHaveLength(1);
+    expect(list[0].title).toBe('Brand New Title');
+    const loaded = await loadBookFromFolder(root, 'book-rename');
+    expect(loaded.document.title).toBe('Brand New Title');
+  });
+
+  it('moves deleted books into .trash instead of deleting them', async () => {
+    const root = await makeTempDir();
+    const project = makeProject({ id: 'book-trash' });
+    await saveBookToFolder(root, project);
+    const folderName = buildBookFolderName(project);
+
+    await deleteBookFromFolder(root, 'book-trash');
+    expect(await listBooksInFolder(root)).toHaveLength(0);
+    expect(await fs.readdir(root)).toContain('.trash');
+    const trashed = await fs.readdir(path.join(root, '.trash'));
+    expect(trashed.some((name) => name.startsWith(folderName))).toBe(true);
+    const trashedDir = path.join(root, '.trash', trashed[0]);
+    const bookJson = JSON.parse(await fs.readFile(path.join(trashedDir, 'book.json'), 'utf-8'));
+    expect(bookJson.id).toBe('book-trash');
+
+    await deleteBookFromFolder(root, 'does-not-exist');
+  });
+
+  it('ignores Syncthing conflict files and folders', async () => {
+    const root = await makeTempDir();
+    const project = makeProject({ id: 'book-conflict' });
+    await saveBookToFolder(root, project);
+    const folder = path.join(root, buildBookFolderName(project));
+
+    const conflictProject = makeProject({ id: 'book-conflict-copy' });
+    const conflictDir = path.join(root, 'Conflict.sync-conflict-20260101-000000');
+    await fs.mkdir(conflictDir, { recursive: true });
+    await fs.writeFile(
+      path.join(conflictDir, 'book.json'),
+      JSON.stringify(conflictProject),
+      'utf-8',
+    );
+
+    await fs.mkdir(path.join(folder, 'positions'), { recursive: true });
+    const conflictPos = path.join(
+      folder,
+      'positions',
+      `${getMachineName()}.sync-conflict-20260101-000000.json`,
+    );
+    await fs.writeFile(
+      conflictPos,
+      JSON.stringify({ lastLineIndex: 999, updatedAt: '2999-01-01T00:00:00.000Z' }),
+      'utf-8',
+    );
+
+    const list = await listBooksInFolder(root);
+    expect(list.map((book) => book.id)).toEqual(['book-conflict']);
+    expect((await loadBookFromFolder(root, 'book-conflict')).lastLineIndex).toBeUndefined();
+  });
+
+  it('exports prepared audio as MP3 and imports it back into a fresh cache', async () => {
+    const root = await makeTempDir();
+    const cacheDir = await makeTempDir('book-folder-cache-');
+    const freshCache = await makeTempDir('book-folder-fresh-cache-');
+    const project = makeProject({ id: 'book-audio' });
+    await saveBookToFolder(root, project, { voice, appVersion: '1.2.3' });
+
+    const request: SynthesizeRequest = {
+      engine: 'voicevox',
+      baseUrl: 'http://127.0.0.1:50021',
+      text: '一行目',
+      voiceId: 'voice-default',
+      speedScale: 1,
+      pitchScale: 0,
+      intonationScale: 1,
+      volumeScale: 1,
+      styleWeight: 1,
+    };
+    const key = speechCacheKey(request);
+    await fs.writeFile(
+      path.join(cacheDir, `${key}.wav`),
+      createSilenceWavBuffer(40, 24000, 1, 16),
+    );
+
+    const exported = await exportAudioForBookInFolder(root, 'book-audio', {
+      audio: [{ lineIndex: 0, request }],
+      voice,
+      cacheDir,
+      appVersion: '1.2.3',
+    });
+    expect(exported).toEqual({ exported: 1, missing: 0, skipped: 0 });
+
+    const folder = path.join(root, buildBookFolderName(project));
+    const mp3Path = path.join(folder, 'audio', `${key}.mp3`);
+    expect((await fs.stat(mp3Path)).isFile()).toBe(true);
+    const manifest = JSON.parse(await fs.readFile(path.join(folder, 'manifest.json'), 'utf-8'));
+    expect(manifest.audio).toEqual([
+      { lineIndex: 0, key, file: `audio/${key}.mp3` },
+    ]);
+
+    const again = await exportAudioForBookInFolder(root, 'book-audio', {
+      audio: [{ lineIndex: 0, request }],
+      voice,
+      cacheDir,
+      appVersion: '1.2.3',
+    });
+    expect(again).toEqual({ exported: 0, missing: 0, skipped: 1 });
+
+    const imported = await importAudioFromBookFolder(root, 'book-audio', {
+      cacheDir: freshCache,
+    });
+    expect(imported).toEqual({ imported: 1, cached: 0, missing: 0 });
+    expect((await fs.stat(path.join(freshCache, `${key}.wav`))).isFile()).toBe(true);
+
+    const importedAgain = await importAudioFromBookFolder(root, 'book-audio', {
+      cacheDir: freshCache,
+    });
+    expect(importedAgain).toEqual({ imported: 0, cached: 1, missing: 0 });
+  });
+
+  it('copies books to a new folder and skips existing ids from an internal library', async () => {
+    const sourceDir = await makeTempDir('book-folder-source-');
+    const targetDir = await makeTempDir('book-folder-target-');
+    const cacheDir = await makeTempDir('book-folder-empty-cache-');
+    await saveLibraryBook(sourceDir, makeProject({ id: 'book-one' }));
+    await saveLibraryBook(sourceDir, makeProject({ id: 'book-two' }));
+    await saveBookToFolder(targetDir, makeProject({ id: 'book-one' }));
+
+    const result = await copyBooksToFolder(targetDir, {
+      sourceLibraryDir: sourceDir,
+      cacheDir,
+      appVersion: '1.2.3',
+    });
+    expect(result).toEqual({ copied: 1, skipped: 1 });
+    const targetBooks = await listBooksInFolder(targetDir);
+    expect(targetBooks.map((book) => book.id).sort()).toEqual(['book-one', 'book-two']);
+    expect(await listBooksInFolder(sourceDir)).toHaveLength(0);
+    expect(await fs.readdir(sourceDir)).toContain('book-one.json');
+    expect(await fs.readdir(sourceDir)).toContain('book-two.json');
+  });
+
+  it('copies books from another folder library without deleting the source', async () => {
+    const sourceRoot = await makeTempDir('book-folder-src-root-');
+    const targetRoot = await makeTempDir('book-folder-dst-root-');
+    const cacheDir = await makeTempDir('book-folder-empty-cache-');
+    await saveBookToFolder(sourceRoot, makeProject({ id: 'book-one' }));
+    await saveBookToFolder(sourceRoot, makeProject({ id: 'book-two' }));
+    await saveBookToFolder(targetRoot, makeProject({ id: 'book-one' }));
+
+    const result = await copyBooksToFolder(targetRoot, {
+      sourceFolderRoot: sourceRoot,
+      sourceLibraryDir: sourceRoot,
+      cacheDir,
+      appVersion: '1.2.3',
+    });
+    expect(result).toEqual({ copied: 1, skipped: 1 });
+    expect(await listBooksInFolder(targetRoot)).toHaveLength(2);
+    expect(await listBooksInFolder(sourceRoot)).toHaveLength(2);
+  });
+});

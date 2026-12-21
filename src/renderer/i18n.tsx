@@ -313,6 +313,24 @@ export const JA_MESSAGES = {
   'help.tipsCredit':
     '• 生成した音声を動画やポッドキャストで公開する際は、各音声合成キャラクターの利用規約およびクレジット表記ルールをご確認ください。',
 
+  // Library storage
+  'libraryStorage.title': 'ライブラリの保存先',
+  'libraryStorage.current': '本の保存先: {path}',
+  'libraryStorage.internal': 'アプリ内（既定）',
+  'libraryStorage.chooseFolder': 'フォルダを選ぶ…',
+  'libraryStorage.showInFinder': 'Finder で表示',
+  'libraryStorage.useInternal': 'アプリ内のフォルダを使う',
+  'libraryStorage.tip':
+    'ヒント: Syncthing や iCloud Drive で同期しているフォルダを選ぶと、すべての Mac で同じ本を表示できます。',
+  'libraryStorage.copyConfirm': 'このフォルダに {count} 冊の本をコピーしますか？',
+  'libraryStorage.copy': 'コピーする',
+  'libraryStorage.dontCopy': 'コピーしない',
+  'libraryStorage.useInternalConfirm':
+    'アプリ内のフォルダに戻しますか？選んだフォルダにある本は移動も削除もされません。',
+  'libraryStorage.confirm': '続ける',
+  'libraryStorage.cancel': 'キャンセル',
+  'libraryStorage.copied': '{copied} 冊をコピーしました（スキップ {skipped} 冊）。',
+
   // Top Notices
   'notice.savedLibrary': '「{title}」をマイライブラリに保存しました。',
   'notice.openedLibrary': 'マイライブラリから「{title}」を開きました。',
@@ -634,6 +652,24 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'help.tipsShortcut': '• Press Ctrl+S (or click Save) to save readings, cast, and translations to My Library.',
   'help.tipsCredit':
     '• Before publishing generated audio (YouTube, podcasts, etc.), please check the license and credit rules of each TTS voice character.',
+
+  // Library storage
+  'libraryStorage.title': 'Library storage',
+  'libraryStorage.current': 'Books are stored in: {path}',
+  'libraryStorage.internal': 'inside the app (default)',
+  'libraryStorage.chooseFolder': 'Choose a folder…',
+  'libraryStorage.showInFinder': 'Show in Finder',
+  'libraryStorage.useInternal': "Use the app's internal folder",
+  'libraryStorage.tip':
+    'Tip: choose a folder synced by Syncthing or iCloud Drive to see the same books on all your Macs.',
+  'libraryStorage.copyConfirm': 'Copy your {count} books there?',
+  'libraryStorage.copy': 'Copy',
+  'libraryStorage.dontCopy': "Don't copy",
+  'libraryStorage.useInternalConfirm':
+    "Switch back to the app's internal folder? Books in the chosen folder will not be moved or deleted.",
+  'libraryStorage.confirm': 'Continue',
+  'libraryStorage.cancel': 'Cancel',
+  'libraryStorage.copied': 'Copied {copied} books (skipped {skipped}).',
 
   // Top Notices
   'notice.savedLibrary': 'Saved "{title}" to My Library.',

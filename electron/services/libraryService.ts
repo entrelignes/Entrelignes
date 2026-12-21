@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { LibraryBookSummary, SavedBookProject } from '../../src/shared/types';
 import { lookupCatalogRomaji } from './aozoraCatalogService';
 
-function sanitizeId(id: string): string {
+export function sanitizeId(id: string): string {
   const safe = id.replace(/[^a-zA-Z0-9_-]/g, '_');
   if (!safe) {
     throw new Error('無効なライブラリIDです。');
@@ -61,11 +61,10 @@ export async function saveLibraryBook(
   return serializeLibraryWrite(() => saveLibraryBookSerialized(libraryDir, project, catalogCacheDir));
 }
 
-async function saveLibraryBookSerialized(
-  libraryDir: string,
+export async function normalizeSavedBookProject(
   project: SavedBookProject,
   catalogCacheDir?: string,
-): Promise<LibraryBookSummary> {
+): Promise<SavedBookProject> {
   const safeId = sanitizeId(project.id);
   let doc = project.document;
   if (catalogCacheDir && (!doc.titleRomaji || !doc.authorRomaji)) {
@@ -83,12 +82,21 @@ async function saveLibraryBookSerialized(
     }
   }
 
-  const normalized: SavedBookProject = {
+  return {
     ...project,
     document: doc,
     id: safeId,
     savedAt: new Date().toISOString(),
   };
+}
+
+async function saveLibraryBookSerialized(
+  libraryDir: string,
+  project: SavedBookProject,
+  catalogCacheDir?: string,
+): Promise<LibraryBookSummary> {
+  const safeId = sanitizeId(project.id);
+  const normalized = await normalizeSavedBookProject(project, catalogCacheDir);
 
   await fs.mkdir(libraryDir, { recursive: true });
   const targetPath = path.join(libraryDir, `${safeId}.json`);

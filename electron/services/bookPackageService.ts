@@ -39,7 +39,7 @@ export interface PackageManifest {
   audio: Array<{ lineIndex: number; key: string; file: string }>;
 }
 
-function collectTranslatedLangs(doc: AozoraDocument): string[] {
+export function collectTranslatedLangs(doc: AozoraDocument): string[] {
   const langs = new Set<string>();
   for (const line of doc.lines) {
     if (!line.translations) continue;
@@ -50,7 +50,7 @@ function collectTranslatedLangs(doc: AozoraDocument): string[] {
   return Array.from(langs);
 }
 
-function isSafeZipEntryName(name: string): boolean {
+export function isSafeZipEntryName(name: string): boolean {
   if (!name) return false;
   if (name.includes('..')) return false;
   if (name.startsWith('/') || name.startsWith('\\')) return false;
@@ -58,8 +58,71 @@ function isSafeZipEntryName(name: string): boolean {
   return !path.posix.isAbsolute(name) && !path.win32.isAbsolute(name);
 }
 
-function isSafeCacheKey(key: string): boolean {
+export function isSafeCacheKey(key: string): boolean {
   return /^[a-zA-Z0-9_-]+$/.test(key);
+}
+
+export async function encodeWavToMp3(wavPath: string, mp3Path: string): Promise<void> {
+  await runFfmpeg([
+    '-y',
+    '-i',
+    wavPath,
+    '-codec:a',
+    'libmp3lame',
+    '-b:a',
+    '64k',
+    '-ac',
+    '1',
+    mp3Path,
+  ]);
+}
+
+export async function decodeMp3ToWav(mp3Path: string, wavPath: string): Promise<void> {
+  await runFfmpeg([
+    '-y',
+    '-i',
+    mp3Path,
+    '-ar',
+    '24000',
+    '-ac',
+    '1',
+    '-c:a',
+    'pcm_s16le',
+    wavPath,
+  ]);
+}
+
+export function buildPackageManifest(opts: {
+  project: SavedBookProject;
+  voice: ManifestVoice;
+  audio: PackageManifest['audio'];
+  appVersion: string;
+  createdAt?: string;
+}): PackageManifest {
+  const { project, voice, audio, appVersion, createdAt } = opts;
+  return {
+    format: PACKAGE_FORMAT,
+    version: PACKAGE_VERSION,
+    createdAt: createdAt ?? new Date().toISOString(),
+    appVersion,
+    title: project.document.title,
+    author: project.document.author,
+    language: project.document.language ?? 'ja',
+    translatedLangs: collectTranslatedLangs(project.document),
+    voice,
+    audio,
+  };
+}
+
+export function isValidPackageManifest(value: unknown): value is PackageManifest {
+  if (!value || typeof value !== 'object') return false;
+  const manifest = value as Partial<PackageManifest>;
+  return (
+    typeof manifest.format === 'string' &&
+    ACCEPTED_PACKAGE_FORMATS.includes(manifest.format) &&
+    manifest.version === PACKAGE_VERSION &&
+    Array.isArray(manifest.audio)
+  );
 }
 
 export async function exportBookPackage(opts: {
@@ -101,18 +164,7 @@ export async function exportBookPackage(opts: {
 
       const wavPath = path.join(cacheDir, `${key}.wav`);
       const mp3Path = path.join(tempDir, `${key}.mp3`);
-      await runFfmpeg([
-        '-y',
-        '-i',
-        wavPath,
-        '-codec:a',
-        'libmp3lame',
-        '-b:a',
-        '64k',
-        '-ac',
-        '1',
-        mp3Path,
-      ]);
+      await encodeWavToMp3(wavPath, mp3Path);
       const mp3 = await fs.readFile(mp3Path);
       const file = `audio/${key}.mp3`;
       zip.addFile(file, mp3);
@@ -120,18 +172,12 @@ export async function exportBookPackage(opts: {
       audioFiles += 1;
     }
 
-    const manifest: PackageManifest = {
-      format: PACKAGE_FORMAT,
-      version: PACKAGE_VERSION,
-      createdAt: new Date().toISOString(),
-      appVersion,
-      title: project.document.title,
-      author: project.document.author,
-      language: project.document.language ?? 'ja',
-      translatedLangs: collectTranslatedLangs(project.document),
+    const manifest = buildPackageManifest({
+      project,
       voice,
       audio: audioEntries,
-    };
+      appVersion,
+    });
 
     zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
     zip.addFile('book.json', Buffer.from(JSON.stringify(project, null, 2), 'utf8'));
@@ -185,11 +231,7 @@ export async function importBookPackage(opts: {
   } catch {
     throw new Error('パッケージの manifest.json を読み込めませんでした。');
   }
-  if (
-    !manifest ||
-    !ACCEPTED_PACKAGE_FORMATS.includes(manifest.format) ||
-    manifest.version !== PACKAGE_VERSION
-  ) {
+  if (!isValidPackageManifest(manifest)) {
     throw new Error('対応していないパッケージ形式またはバージョンです。');
   }
 
@@ -263,18 +305,7 @@ export async function importBookPackage(opts: {
       const mp3Path = path.join(tempDir, `${item.key}.mp3`);
       const wavOutPath = path.join(tempDir, `${item.key}.wav`);
       await fs.writeFile(mp3Path, audioEntry.getData());
-      await runFfmpeg([
-        '-y',
-        '-i',
-        mp3Path,
-        '-ar',
-        '24000',
-        '-ac',
-        '1',
-        '-c:a',
-        'pcm_s16le',
-        wavOutPath,
-      ]);
+      await decodeMp3ToWav(mp3Path, wavOutPath);
       const wav = await fs.readFile(wavOutPath);
       const tmpWav = `${wavPath}.${process.pid}.${Date.now()}.tmp`;
       await fs.writeFile(tmpWav, wav);

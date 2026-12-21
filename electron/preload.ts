@@ -106,11 +106,29 @@ const api: AozoraApi = {
   openFolderInExplorer: (folderPath: string) => ipcRenderer.invoke('app:openFolder', folderPath),
   openExternalUrl: (url: string) => ipcRenderer.invoke('app:openExternal', url),
   listLibraryBooks: () => ipcRenderer.invoke('library:list'),
-  saveLibraryBook: (project: SavedBookProject) => ipcRenderer.invoke('library:save', project),
+  saveLibraryBook: (
+    project: SavedBookProject,
+    audio?: import('../src/shared/types').BookAudioItem[],
+    voice?: import('../src/shared/types').ManifestVoice,
+  ) => ipcRenderer.invoke('library:save', project, audio, voice),
   loadLibraryBook: (id: string) => ipcRenderer.invoke('library:load', id),
   deleteLibraryBook: (id: string) => ipcRenderer.invoke('library:delete', id),
   updateLibraryBookPosition: (id: string, lastLineIndex: number) =>
     ipcRenderer.invoke('library:updatePosition', id, lastLineIndex),
+  syncLibraryAudio: (
+    project: SavedBookProject,
+    audio: import('../src/shared/types').BookAudioItem[],
+    voice?: import('../src/shared/types').ManifestVoice,
+  ) => ipcRenderer.invoke('library:syncAudio', project, audio, voice),
+  getLibraryFolder: () => ipcRenderer.invoke('settings:getLibraryFolder'),
+  chooseLibraryFolder: () => ipcRenderer.invoke('settings:chooseLibraryFolder'),
+  setLibraryFolder: (folderPath: string | null) =>
+    ipcRenderer.invoke('settings:setLibraryFolder', folderPath),
+  revealLibraryFolder: () => ipcRenderer.invoke('settings:revealLibraryFolder'),
+  copyBooksToFolder: (
+    target: string,
+    audioByBook?: Record<string, import('../src/shared/types').LibraryCopyBookAudio>,
+  ) => ipcRenderer.invoke('library:copyBooksToFolder', target, audioByBook),
   exportBookPackage: (req: BookPackageExportRequest) =>
     ipcRenderer.invoke('package:export', req),
   importBookPackage: () => ipcRenderer.invoke('package:import'),

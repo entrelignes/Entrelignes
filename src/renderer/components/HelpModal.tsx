@@ -1,17 +1,73 @@
-import React from 'react';
-import { BookOpen, ExternalLink, Heart, HelpCircle, Info, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BookOpen, ExternalLink, FolderOpen, Heart, HelpCircle, Info, X } from 'lucide-react';
+import type { LibraryBookSummary } from '@shared/types';
 import { useI18n } from '../i18n';
 
 interface HelpModalProps {
   open: boolean;
   onClose: () => void;
   onOpenExternalUrl: (url: string) => void;
+  libraryBooks: LibraryBookSummary[];
+  onLibraryChanged: () => Promise<void> | void;
+  onCopyBooksToFolder: (target: string) => Promise<{ copied: number; skipped: number }>;
 }
 
-export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose, onOpenExternalUrl }) => {
+export const HelpModal: React.FC<HelpModalProps> = ({
+  open,
+  onClose,
+  onOpenExternalUrl,
+  libraryBooks,
+  onLibraryChanged,
+  onCopyBooksToFolder,
+}) => {
   const { t, locale } = useI18n();
+  const [libraryFolder, setLibraryFolder] = useState<string | null>(null);
+  const [pendingCopyFolder, setPendingCopyFolder] = useState<string | null>(null);
+  const [confirmInternal, setConfirmInternal] = useState(false);
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setPendingCopyFolder(null);
+    setConfirmInternal(false);
+    setCopyNotice(null);
+    void window.aozoraApi
+      .getLibraryFolder()
+      .then((folder) => setLibraryFolder(folder))
+      .catch(() => setLibraryFolder(null));
+  }, [open]);
+
   if (!open) return null;
   const isJa = locale === 'ja';
+
+  const applyFolder = async (folder: string | null) => {
+    await window.aozoraApi.setLibraryFolder(folder);
+    setLibraryFolder(folder);
+    setPendingCopyFolder(null);
+    setConfirmInternal(false);
+    await onLibraryChanged();
+  };
+
+  const handleChooseFolder = async () => {
+    const chosen = await window.aozoraApi.chooseLibraryFolder();
+    if (!chosen) return;
+    setCopyNotice(null);
+    if (libraryBooks.length > 0) {
+      setPendingCopyFolder(chosen);
+    } else {
+      await applyFolder(chosen);
+    }
+  };
+
+  const handleCopyAndSetFolder = async (folder: string) => {
+    try {
+      const result = await onCopyBooksToFolder(folder);
+      await applyFolder(folder);
+      setCopyNotice(t('libraryStorage.copied', { copied: result.copied, skipped: result.skipped }));
+    } catch (err) {
+      setCopyNotice(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   return (
     <div data-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
@@ -73,6 +129,94 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose, onOpenExter
               <li>{t('help.guideStep3')}</li>
               <li>{t('help.guideStep4')}</li>
             </ul>
+          </div>
+
+          {/* ライブラリの保存先 */}
+          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+            <div className="flex items-center gap-1.5 font-semibold text-slate-200">
+              <FolderOpen className="h-3.5 w-3.5 text-indigo-400" />
+              <span>{t('libraryStorage.title')}</span>
+            </div>
+            <p className="break-all leading-relaxed text-slate-300">
+              {t('libraryStorage.current', {
+                path: libraryFolder ?? t('libraryStorage.internal'),
+              })}
+            </p>
+            {pendingCopyFolder ? (
+              <div className="space-y-2 rounded-lg border border-indigo-500/40 bg-indigo-950/30 p-3">
+                <p className="leading-relaxed text-slate-200">
+                  {t('libraryStorage.copyConfirm', { count: libraryBooks.length })}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyAndSetFolder(pendingCopyFolder)}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
+                  >
+                    {t('libraryStorage.copy')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void applyFolder(pendingCopyFolder)}
+                    className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    {t('libraryStorage.dontCopy')}
+                  </button>
+                </div>
+              </div>
+            ) : confirmInternal ? (
+              <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-950/20 p-3">
+                <p className="leading-relaxed text-slate-200">
+                  {t('libraryStorage.useInternalConfirm')}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void applyFolder(null)}
+                    className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500"
+                  >
+                    {t('libraryStorage.confirm')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmInternal(false)}
+                    className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    {t('libraryStorage.cancel')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleChooseFolder()}
+                  className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
+                >
+                  {t('libraryStorage.chooseFolder')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void window.aozoraApi.revealLibraryFolder()}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+                >
+                  {t('libraryStorage.showInFinder')}
+                </button>
+                <button
+                  type="button"
+                  disabled={libraryFolder === null}
+                  onClick={() => {
+                    setCopyNotice(null);
+                    setConfirmInternal(true);
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {t('libraryStorage.useInternal')}
+                </button>
+              </div>
+            )}
+            {copyNotice && <p className="leading-relaxed text-slate-400">{copyNotice}</p>}
+            <p className="leading-relaxed text-slate-400">{t('libraryStorage.tip')}</p>
           </div>
 
           {/* ヒント・クレジット */}

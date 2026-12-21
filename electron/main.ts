@@ -79,6 +79,18 @@ import {
   saveLibraryBook,
   updateLibraryBookPosition,
 } from './services/libraryService';
+import { loadAppSettings, setLibraryFolder as saveLibraryFolderSetting } from './services/appSettings';
+import {
+  copyBooksToFolder,
+  deleteBookFromFolder,
+  exportAudioForBookInFolder,
+  importAudioFromBookFolder,
+  listBooksInFolder,
+  loadBookFromFolder,
+  saveBookToFolder,
+  updatePositionInFolder,
+  type CopyBooksAudioByBook,
+} from './services/bookFolderStore';
 import {
   cancelExtraMorphemeInstall,
   getExtraMorphemeEngineStatuses,
@@ -970,21 +982,99 @@ function registerIpcHandlers() {
 
   // マイライブラリ（保存・一覧・読込・削除）
   const getLibraryDir = () => path.join(getUserData(), 'library');
+  const getAudioCacheDir = () => path.join(getUserData(), 'audio-cache');
+  const getLibraryFolder = async () => (await loadAppSettings(getUserData())).libraryFolder;
+
+  const libraryRouter = {
+    list: async () => {
+      const folder = await getLibraryFolder();
+      return folder
+        ? listBooksInFolder(folder, getCatalogCacheDir())
+        : listLibraryBooks(getLibraryDir(), getCatalogCacheDir());
+    },
+    save: async (
+      project: SavedBookProject,
+      audio?: unknown,
+      voice?: unknown,
+    ) => {
+      const folder = await getLibraryFolder();
+      const audioItems = Array.isArray(audio)
+        ? (audio as import('../src/shared/types').BookAudioItem[])
+        : undefined;
+      const manifestVoice = voice as import('../src/shared/types').ManifestVoice | undefined;
+      if (folder) {
+        const summary = await saveBookToFolder(folder, project, {
+          catalogCacheDir: getCatalogCacheDir(),
+          voice: manifestVoice,
+          appVersion: app.getVersion(),
+        });
+        if (audioItems && audioItems.length > 0) {
+          void exportAudioForBookInFolder(folder, project.id, {
+            audio: audioItems,
+            voice: manifestVoice,
+            cacheDir: getAudioCacheDir(),
+            appVersion: app.getVersion(),
+          }).catch((err) => {
+            diagLog(`library audio export failed: ${err instanceof Error ? err.message : String(err)}`);
+          });
+        }
+        return summary;
+      }
+      return saveLibraryBook(getLibraryDir(), project, getCatalogCacheDir());
+    },
+    load: async (id: string) => {
+      const folder = await getLibraryFolder();
+      if (folder) {
+        const project = await loadBookFromFolder(folder, id);
+        void importAudioFromBookFolder(folder, id, {
+          cacheDir: getAudioCacheDir(),
+          onProgress: (progress) => {
+            if (progress.done === progress.total || progress.done % 50 === 0) {
+              diagLog(`library audio import ${progress.done}/${progress.total}`);
+            }
+          },
+        }).catch((err) => {
+          diagLog(`library audio import failed: ${err instanceof Error ? err.message : String(err)}`);
+        });
+        return project;
+      }
+      return loadLibraryBook(getLibraryDir(), id);
+    },
+    delete: async (id: string) => {
+      const folder = await getLibraryFolder();
+      if (folder) {
+        await deleteBookFromFolder(folder, id);
+      } else {
+        await deleteLibraryBook(getLibraryDir(), id);
+      }
+    },
+    updatePosition: async (id: string, lastLineIndex: number) => {
+      const folder = await getLibraryFolder();
+      if (folder) {
+        await updatePositionInFolder(folder, id, lastLineIndex);
+      } else {
+        await updateLibraryBookPosition(getLibraryDir(), id, lastLineIndex);
+      }
+    },
+  };
 
   ipcMain.handle('library:list', async () => {
-    return listLibraryBooks(getLibraryDir(), getCatalogCacheDir());
+    return libraryRouter.list();
   });
 
-  ipcMain.handle('library:save', async (_event, project: SavedBookProject) => {
-    return saveLibraryBook(getLibraryDir(), project, getCatalogCacheDir());
-  });
+  ipcMain.handle(
+    'library:save',
+    async (_event, project: SavedBookProject, audio?: unknown, voice?: unknown) => {
+      return libraryRouter.save(project, audio, voice);
+    },
+  );
 
   ipcMain.handle('library:load', async (_event, id: string) => {
-    return loadLibraryBook(getLibraryDir(), id);
+    return libraryRouter.load(id);
   });
 
   ipcMain.handle('library:delete', async (_event, id: string) => {
-    await deleteLibraryBook(getLibraryDir(), id);
+    await libraryRouter.delete(id);
   });
 
   // 再生位置だけの更新（アプリを閉じても続きから読めるよう、再生に合わせて呼ばれる）
@@ -992,9 +1082,74 @@ function registerIpcHandlers() {
     'library:updatePosition',
     async (_event, id: string, lastLineIndex: number) => {
       if (typeof id !== 'string' || !id) return;
-      await updateLibraryBookPosition(getLibraryDir(), id, lastLineIndex);
+      await libraryRouter.updatePosition(id, lastLineIndex);
     },
   );
+
+  // 音声準備の完了後、準備済み音声を選んだフォルダの本フォルダへ MP3 で書き出す
+  ipcMain.handle('library:syncAudio', async (_event, project, audio, voice) => {
+    const folder = await getLibraryFolder();
+    if (!folder || !project || typeof project !== 'object' || !Array.isArray(audio)) return;
+    const projectTyped = project as SavedBookProject;
+    if (typeof projectTyped.id !== 'string' || !projectTyped.id) return;
+    const manifestVoice = voice as import('../src/shared/types').ManifestVoice | undefined;
+    void exportAudioForBookInFolder(folder, projectTyped.id, {
+      audio: audio as import('../src/shared/types').BookAudioItem[],
+      voice: manifestVoice,
+      cacheDir: getAudioCacheDir(),
+      appVersion: app.getVersion(),
+    }).catch((err) => {
+      diagLog(`library audio sync failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  });
+
+  ipcMain.handle('library:copyBooksToFolder', async (_event, target: string, audioByBook) => {
+    if (typeof target !== 'string' || !target.trim()) {
+      return { copied: 0, skipped: 0 };
+    }
+    const currentFolder = await getLibraryFolder();
+    return copyBooksToFolder(target, {
+      sourceFolderRoot: currentFolder,
+      sourceLibraryDir: getLibraryDir(),
+      cacheDir: getAudioCacheDir(),
+      appVersion: app.getVersion(),
+      catalogCacheDir: getCatalogCacheDir(),
+      audioByBook:
+        audioByBook && typeof audioByBook === 'object'
+          ? (audioByBook as Record<string, CopyBooksAudioByBook>)
+          : undefined,
+    });
+  });
+
+  // ライブラリ保存先フォルダの設定
+  ipcMain.handle('settings:getLibraryFolder', async () => {
+    return getLibraryFolder();
+  });
+
+  ipcMain.handle('settings:chooseLibraryFolder', async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'ライブラリの保存先フォルダを選択',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+
+  ipcMain.handle('settings:setLibraryFolder', async (_event, folderPath: string | null) => {
+    if (folderPath !== null && typeof folderPath !== 'string') return;
+    const next = folderPath === null || !folderPath.trim() ? null : folderPath.trim();
+    if (next) {
+      await fs.promises.mkdir(next, { recursive: true });
+    }
+    await saveLibraryFolderSetting(getUserData(), next);
+  });
+
+  ipcMain.handle('settings:revealLibraryFolder', async () => {
+    const folder = await getLibraryFolder();
+    const target = folder ?? getLibraryDir();
+    await fs.promises.mkdir(target, { recursive: true });
+    await shell.openPath(target);
+  });
 
   ipcMain.handle('package:export', async (_event, req: BookPackageExportRequest) => {
     const rawTitle = req?.project?.document?.title ?? 'book';
@@ -1027,13 +1182,13 @@ function registerIpcHandlers() {
       filters: [{ name: 'Entrelignes book', extensions: ['elbook', 'avbook'] }],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
-    const books = await listLibraryBooks(getLibraryDir(), getCatalogCacheDir());
+    const books = await libraryRouter.list();
     return importBookPackage({
       filePath: result.filePaths[0],
       libraryDir: getLibraryDir(),
       cacheDir: path.join(getUserData(), 'audio-cache'),
       existingIds: books.map((book) => book.id),
-      save: (project) => saveLibraryBook(getLibraryDir(), project, getCatalogCacheDir()),
+      save: (project) => libraryRouter.save(project),
     });
   });
 
