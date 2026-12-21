@@ -101,6 +101,8 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'job.alreadyPreparing':
     'Ce livre est déjà en cours de préparation — attendez ou appuyez sur Arrêter',
   'job.preparing': 'Préparation de ce livre…',
+  'job.preparingShort': 'Préparation…',
+  'job.audioShort': 'audio',
   'ai.castTitle': 'Distribution vocale des personnages',
   'ai.castDesc': 'L’IA détecte les personnages dans les dialogues pour attribuer une voix distincte à chacun.',
   'ai.runCast': 'Casting auto IA',
@@ -174,6 +176,7 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'editor.readingPrefix': 'Lecture :',
   'editor.translationPrefix': 'Trad. ({lang}) :',
   'editor.untranslated': 'Non traduit (cliquez sur éditer ou traduisez en lot dans l’onglet Casting IA)',
+  'editor.translating': 'traduction…',
   'editor.save': 'Enregistrer',
   'editor.cancel': 'Annuler',
   'editor.resetRuby': 'Rétablir ruby auto',

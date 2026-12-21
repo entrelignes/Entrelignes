@@ -18,6 +18,7 @@ import type {
   SaveAiSettingsRequest,
   SavedBookProject,
   SynthesizeRequest,
+  TranslateDocumentMultiRequest,
   TranslateDocumentRequest,
   TtsEngineId,
   WorkLevelInfo,
@@ -82,6 +83,8 @@ const api: AozoraApi = {
     ipcRenderer.invoke('ai:autoCast', doc, targetLang),
   runSuggestReadings: (doc: AozoraDocument) => ipcRenderer.invoke('ai:suggestReadings', doc),
   runTranslateDocument: (req: TranslateDocumentRequest) => ipcRenderer.invoke('ai:translate', req),
+  runTranslateDocumentMulti: (req: TranslateDocumentMultiRequest) =>
+    ipcRenderer.invoke('ai:translateMulti', req),
   cancelAiTask: () => ipcRenderer.invoke('ai:cancel'),
   onAiProgress: (listener: (event: AiTaskProgressEvent) => void) => {
     const handler = (_ipcEvent: Electron.IpcRendererEvent, data: AiTaskProgressEvent) => {

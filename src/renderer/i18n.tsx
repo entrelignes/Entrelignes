@@ -131,6 +131,8 @@ export const JA_MESSAGES = {
   'ai.cancelTask': '処理を中断',
   'job.alreadyPreparing': 'この本を準備中です — 完了を待つか停止を押してください',
   'job.preparing': 'この本を準備中…',
+  'job.preparingShort': '準備中…',
+  'job.audioShort': '音声',
   'ai.castTitle': '登場人物の声分け（配役）',
   'ai.castDesc':
     'AIが小説のセリフから登場人物を自動推定し、キャラごとに別々の声を割り当てられます。',
@@ -219,6 +221,7 @@ export const JA_MESSAGES = {
   'editor.readingPrefix': '読み:',
   'editor.translationPrefix': '翻訳 ({lang}):',
   'editor.untranslated': '未翻訳（右の編集ボタンで入力、または「AI配役」タブで一括翻訳）',
+  'editor.translating': '翻訳中…',
   'editor.save': '保存',
   'editor.cancel': 'キャンセル',
   'editor.resetRuby': '自動ルビに戻す',
@@ -670,6 +673,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'ai.cancelTask': 'Cancel task',
   'job.alreadyPreparing': 'Already preparing this book — wait or press Stop',
   'job.preparing': 'Preparing this book…',
+  'job.preparingShort': 'Preparing…',
+  'job.audioShort': 'audio',
   'ai.castTitle': 'Character Voice Casting',
   'ai.castDesc':
     'AI detects characters from dialogue lines so you can assign a distinct voice to each character.',
@@ -759,6 +764,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'editor.translationPrefix': 'Trans ({lang}):',
   'editor.untranslated':
     'Not translated yet (click edit to enter, or batch-translate in the AI Cast tab)',
+  'editor.translating': 'translating…',
   'editor.save': 'Save',
   'editor.cancel': 'Cancel',
   'editor.resetRuby': 'Reset to auto ruby',

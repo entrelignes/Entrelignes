@@ -7,9 +7,14 @@ import type {
   LocalAiCheckResult,
   SuggestedReadingEntry,
   SuggestReadingsResult,
+  TranslateDocumentMultiRequest,
+  TranslateDocumentMultiResult,
   TranslateDocumentRequest,
   TranslateDocumentResult,
 } from '../../src/shared/types';
+import { orderFromStart } from '../../src/shared/preparation';
+
+export { orderFromStart } from '../../src/shared/preparation';
 import type { ResolvedAiSecrets } from './settingsStore';
 import { analyzeMorphemesBatch } from './morphemeService';
 import { bookLanguage } from '../../src/shared/bookLanguage';
@@ -873,164 +878,150 @@ function primaryLangCode(lang: string): string {
   return trimmed.split(/[-_]/)[0] || trimmed;
 }
 
-async function runPlamoTranslateDocument(
+interface TranslateLangsOutcome {
+  translations: Record<string, Record<number, string>>;
+  cancelled?: boolean;
+  partialError?: string;
+}
+
+function lineNeedsTranslation(
+  line: AozoraDocument['lines'][number],
+  lang: string,
+  onlyMissing: boolean,
+): boolean {
+  return !onlyMissing || !line.translations?.[lang]?.trim();
+}
+
+async function runTranslateDocumentLangs(
   doc: AozoraDocument,
-  targetLines: AozoraDocument['lines'],
-  translations: Record<number, string>,
-  targetLang: string,
-  sourceLang: string,
+  targetLangs: string[],
+  onlyMissing: boolean,
+  startIndex: number | undefined,
   secrets: ResolvedAiSecrets,
   taskState: AiTaskState,
   onProgress: (ev: AiTaskProgressEvent) => void,
-): Promise<TranslateDocumentResult> {
-  const baseUrl = secrets.plamoBaseUrl.trim() || 'http://127.0.0.1:11434';
-  let model = secrets.plamoModel.trim();
-  if (!model) {
-    const listed = await listPlamoModels(baseUrl);
-    if (listed.connected && listed.models.length > 0) {
-      model = choosePlamoModel(listed.models, os.totalmem()) ?? '';
-    }
-  }
-  if (!model) {
-    throw new Error(PLAMO_MISSING_MODEL_ERROR);
-  }
+): Promise<TranslateLangsOutcome> {
+  const translations: Record<string, Record<number, string>> = {};
+  for (const lang of targetLangs) translations[lang] = {};
+  if (targetLangs.length === 0) return { translations };
 
-  const glossaryEntries = await loadGlossaryFile();
-  const plamoSourceLang = primaryLangCode(sourceLang);
-  const plamoTargetLang = primaryLangCode(targetLang);
-  const total = targetLines.length;
-
-  for (let i = 0; i < total; i++) {
-    if (taskState.cancelled) {
-      return {
-        translations,
-        targetLang,
-        translatedCount: Object.keys(translations).length,
-        cancelled: true,
-      };
-    }
-
-    const line = targetLines[i];
-    onProgress({
-      task: 'translate',
-      current: i,
-      total,
-      message: `${i + 1} / ${total} 行目を翻訳しています...`,
-    });
-
-    if (!line.displayText.trim()) continue;
-
-    const pos = doc.lines.indexOf(line);
-    const prevText = pos > 0 ? doc.lines[pos - 1]?.displayText.trim() ?? '' : '';
-    const contextLines = [`Title: ${doc.title} — ${doc.author}`];
-    if (prevText) contextLines.push(prevText);
-    const context = contextLines.join('\n');
-    const glossary = glossaryFor(
-      glossaryEntries,
-      plamoSourceLang,
-      plamoTargetLang,
-      line.displayText,
+  const sourceLang = bookLanguage(doc);
+  const ordered = orderFromStart(doc.lines.length, startIndex);
+  const candidates = ordered
+    .map((pos) => ({ pos, line: doc.lines[pos] }))
+    .filter(
+      (item): item is { pos: number; line: AozoraDocument['lines'][number] } =>
+        Boolean(
+          item.line &&
+            item.line.displayText.trim() &&
+            targetLangs.some((lang) => lineNeedsTranslation(item.line!, lang, onlyMissing)),
+        ),
     );
+  const totalDone = () =>
+    targetLangs.reduce((sum, lang) => sum + Object.keys(translations[lang]).length, 0);
 
-    try {
-      const controller = new AbortController();
-      inFlightAiRequests.add(controller);
-      let translated: string;
-      try {
-        translated = await translateLinePlamo(
-          baseUrl,
-          model,
-          line.displayText,
+  if (candidates.length === 0) return { translations };
+
+  if (secrets.translationProvider === 'plamo') {
+    const baseUrl = secrets.plamoBaseUrl.trim() || 'http://127.0.0.1:11434';
+    let model = secrets.plamoModel.trim();
+    if (!model) {
+      const listed = await listPlamoModels(baseUrl);
+      if (listed.connected && listed.models.length > 0) {
+        model = choosePlamoModel(listed.models, os.totalmem()) ?? '';
+      }
+    }
+    if (!model) {
+      throw new Error(PLAMO_MISSING_MODEL_ERROR);
+    }
+
+    const glossaryEntries = await loadGlossaryFile();
+    const plamoSourceLang = primaryLangCode(sourceLang);
+    const total = candidates.length;
+
+    for (let i = 0; i < total; i++) {
+      if (taskState.cancelled) return { translations, cancelled: true };
+
+      const { pos, line } = candidates[i];
+      const langsForLine = targetLangs.filter((lang) =>
+        lineNeedsTranslation(line, lang, onlyMissing),
+      );
+      const prevText = pos > 0 ? doc.lines[pos - 1]?.displayText.trim() ?? '' : '';
+      const contextLines = [`Title: ${doc.title} — ${doc.author}`];
+      if (prevText) contextLines.push(prevText);
+      const context = contextLines.join('\n');
+
+      for (const lang of langsForLine) {
+        if (taskState.cancelled) return { translations, cancelled: true };
+
+        onProgress({
+          task: 'translate',
+          current: i,
+          total,
+          message: `${i + 1} / ${total} 行目を翻訳しています...`,
+          lang,
+        });
+
+        const plamoTargetLang = primaryLangCode(lang);
+        const glossary = glossaryFor(
+          glossaryEntries,
           plamoSourceLang,
           plamoTargetLang,
-          glossary,
-          context,
-          controller.signal,
+          line.displayText,
         );
-      } finally {
-        inFlightAiRequests.delete(controller);
+
+        try {
+          const controller = new AbortController();
+          inFlightAiRequests.add(controller);
+          let translated: string;
+          try {
+            translated = await translateLinePlamo(
+              baseUrl,
+              model,
+              line.displayText,
+              plamoSourceLang,
+              plamoTargetLang,
+              glossary,
+              context,
+              controller.signal,
+            );
+          } finally {
+            inFlightAiRequests.delete(controller);
+          }
+          translations[lang][line.index] = translated;
+          onProgress({
+            task: 'translate',
+            current: i,
+            total,
+            message: `${i + 1} / ${total} 行目を翻訳しました`,
+            partial: { [line.index]: translated },
+            lang,
+          });
+          if (taskState.cancelled) return { translations, cancelled: true };
+        } catch (err) {
+          if (taskState.cancelled) return { translations, cancelled: true };
+          const errMsg = err instanceof Error ? err.message : String(err);
+          if (totalDone() > 0) return { translations, partialError: errMsg };
+          throw err;
+        }
       }
-      translations[line.index] = translated;
-      if (taskState.cancelled) {
-        return {
-          translations,
-          targetLang,
-          translatedCount: Object.keys(translations).length,
-          cancelled: true,
-        };
-      }
-    } catch (err) {
-      if (taskState.cancelled) {
-        return {
-          translations,
-          targetLang,
-          translatedCount: Object.keys(translations).length,
-          cancelled: true,
-        };
-      }
-      const errMsg = err instanceof Error ? err.message : String(err);
-      const doneCount = Object.keys(translations).length;
-      if (doneCount > 0) {
-        return {
-          translations,
-          targetLang,
-          translatedCount: doneCount,
-          partialError: errMsg,
-        };
-      }
-      throw err;
     }
+
+    onProgress({
+      task: 'translate',
+      current: total,
+      total,
+      message: `翻訳が完了しました（${totalDone()} 行）`,
+    });
+
+    return { translations };
   }
 
-  onProgress({
-    task: 'translate',
-    current: total,
-    total,
-    message: `翻訳が完了しました（${Object.keys(translations).length} 行）`,
-  });
-
-  return {
-    translations,
-    targetLang,
-    translatedCount: Object.keys(translations).length,
-  };
-}
-
-export async function runTranslateDocument(
-  req: TranslateDocumentRequest,
-  secrets: ResolvedAiSecrets,
-  onProgress: (ev: AiTaskProgressEvent) => void,
-): Promise<TranslateDocumentResult> {
-  const taskState = beginAiTask();
-  const { document: doc, targetLang, onlyMissing = true } = req;
-  const sourceLang = bookLanguage(doc);
-
-  const targetLines = doc.lines.filter(
-    (l) => !onlyMissing || !l.translations?.[targetLang]?.trim(),
-  );
-  if (targetLines.length === 0) {
-    return { translations: {}, targetLang, translatedCount: 0 };
-  }
-
-  const translations: Record<number, string> = {};
-  if (secrets.translationProvider === 'plamo') {
-    return runPlamoTranslateDocument(
-      doc,
-      targetLines,
-      translations,
-      targetLang,
-      sourceLang,
-      secrets,
-      taskState,
-      onProgress,
-    );
-  }
   const isDeepL = secrets.translationProvider === 'deepl';
   const isLocal = secrets.translationProvider === 'local';
   // JSON途切れ・レート制限を避けるためLLMは15行ずつ安全に処理（ローカルAIはクールダウン不要）
   const CHUNK_SIZE = isDeepL ? 35 : isLocal ? 12 : 15;
   const CHUNK_COOLDOWN_MS = isLocal ? 0 : isDeepL ? 300 : 1200;
-  const langDisplay = LANG_NAMES[targetLang] ?? targetLang;
 
   const llmSecrets: ResolvedAiSecrets = {
     ...secrets,
@@ -1042,17 +1033,26 @@ export async function runTranslateDocument(
           : 'gemini',
   };
 
-  const systemPrompt = buildTranslationSystemPrompt(sourceLang, targetLang);
+  const langConfigs: Record<string, { systemPrompt: string; langDisplay: string }> = {};
+  for (const lang of targetLangs) {
+    langConfigs[lang] = {
+      systemPrompt: buildTranslationSystemPrompt(sourceLang, lang),
+      langDisplay: LANG_NAMES[lang] ?? lang,
+    };
+  }
 
   const translateLlmChunkWithSplit = async (
-    chunk: typeof targetLines,
+    chunk: AozoraDocument['lines'],
+    lang: string,
+    progressCurrent: number,
     notifyRetry: RetryOptions['onRetry'],
   ): Promise<void> => {
+    const config = langConfigs[lang];
     const userPrompt = JSON.stringify(
       {
         title: doc.title,
         author: doc.author,
-        targetLanguage: langDisplay,
+        targetLanguage: config.langDisplay,
         ...(sourceLang !== 'ja' ? { sourceLanguage: sourceLanguageName(sourceLang) } : {}),
         lines: chunk.map((l) => ({
           index: l.index,
@@ -1065,10 +1065,17 @@ export async function runTranslateDocument(
       2,
     );
 
-    const raw = await callLlmJson(llmSecrets, systemPrompt, userPrompt, notifyRetry, taskState);
+    const raw = await callLlmJson(
+      llmSecrets,
+      config.systemPrompt,
+      userPrompt,
+      notifyRetry,
+      taskState,
+    );
     try {
       const parsed = extractJsonFromText<TranslateChunkResponse>(raw);
       let added = 0;
+      const addedMap: Record<number, string> = {};
       // AI が今回渡した範囲の外の行番号を返した場合（番号の振り直しなど）は、別の行を上書きしないよう無視する
       const chunkIndexSet = new Set(chunk.map((l) => l.index));
       for (const item of parsed.translations ?? []) {
@@ -1077,20 +1084,32 @@ export async function runTranslateDocument(
           chunkIndexSet.has(item.index) &&
           item.text?.trim()
         ) {
-          translations[item.index] = item.text.trim();
+          const text = item.text.trim();
+          translations[lang][item.index] = text;
+          addedMap[item.index] = text;
           added++;
         }
       }
       if (added === 0 && chunk.length > 1) {
         throw new Error('翻訳結果が空でした');
       }
+      if (added > 0) {
+        onProgress({
+          task: 'translate',
+          current: progressCurrent,
+          total: candidates.length,
+          message: `${lang.toUpperCase()} の翻訳を進めています...`,
+          partial: addedMap,
+          lang,
+        });
+      }
     } catch (parseErr) {
       // JSONパース失敗・空応答時はチャンクを半分に割って自動復旧を試みる
       if (chunk.length > 1 && !taskState.cancelled) {
         const mid = Math.ceil(chunk.length / 2);
-        await translateLlmChunkWithSplit(chunk.slice(0, mid), notifyRetry);
+        await translateLlmChunkWithSplit(chunk.slice(0, mid), lang, progressCurrent, notifyRetry);
         if (!taskState.cancelled) {
-          await translateLlmChunkWithSplit(chunk.slice(mid), notifyRetry);
+          await translateLlmChunkWithSplit(chunk.slice(mid), lang, progressCurrent, notifyRetry);
         }
         return;
       }
@@ -1098,91 +1117,164 @@ export async function runTranslateDocument(
     }
   };
 
-  for (let i = 0; i < targetLines.length; i += CHUNK_SIZE) {
-    if (taskState.cancelled) {
-      return {
-        translations,
-        targetLang,
-        translatedCount: Object.keys(translations).length,
-        cancelled: true,
-      };
-    }
+  const total = candidates.length;
+  for (let i = 0; i < total; i += CHUNK_SIZE) {
+    if (taskState.cancelled) return { translations, cancelled: true };
 
-    const chunk = targetLines.slice(i, i + CHUNK_SIZE);
-    onProgress({
-      task: 'translate',
-      current: i,
-      total: targetLines.length,
-      message: `${i + 1}〜${Math.min(i + CHUNK_SIZE, targetLines.length)} / ${targetLines.length} 行目を翻訳しています...`,
-    });
+    const chunk = candidates.slice(i, i + CHUNK_SIZE).map((item) => item.line);
 
-    const notifyRetry: RetryOptions['onRetry'] = (attempt, max, delayMs, reason) => {
+    for (const lang of targetLangs) {
+      if (taskState.cancelled) return { translations, cancelled: true };
+
+      const chunkForLang = chunk.filter((line) =>
+        lineNeedsTranslation(line, lang, onlyMissing),
+      );
+      if (chunkForLang.length === 0) continue;
+
       onProgress({
         task: 'translate',
         current: i,
-        total: targetLines.length,
-        message: `${reason}のため ${Math.round(delayMs / 1000)}秒後に再試行します (${attempt}/${max})...`,
+        total,
+        message: `${i + 1}〜${Math.min(i + CHUNK_SIZE, total)} / ${total} 行目を翻訳しています... (${lang.toUpperCase()})`,
+        lang,
       });
-    };
 
-    try {
-      if (isDeepL) {
-        if (!secrets.deeplApiKey) {
-          throw new Error('DeepL APIキーが設定されていません。「AI・配役」タブで登録してください。');
-        }
-        const out = await translateBatchWithDeepL(
-          secrets.deeplApiKey,
-          chunk.map((l) => l.displayText),
-          targetLang,
-          sourceLang,
-          notifyRetry,
-          taskState,
-        );
-        // DeepL が送った分より少ない訳文を返した場合、位置対応が信用できない。
-        // 黙って欠けたまま成功扱いにせず、エラーとして部分保存・再開に倒す
-        if (out.length !== chunk.length) {
-          throw new Error(
-            `DeepL の応答件数が一致しませんでした（${out.length}/${chunk.length}件）。`,
-          );
-        }
-        chunk.forEach((line, idx) => {
-          if (out[idx]) translations[line.index] = out[idx];
+      const notifyRetry: RetryOptions['onRetry'] = (attempt, max, delayMs, reason) => {
+        onProgress({
+          task: 'translate',
+          current: i,
+          total,
+          message: `${reason}のため ${Math.round(delayMs / 1000)}秒後に再試行します (${attempt}/${max})...`,
+          lang,
         });
-      } else {
-        await translateLlmChunkWithSplit(chunk, notifyRetry);
+      };
+
+      try {
+        if (isDeepL) {
+          if (!secrets.deeplApiKey) {
+            throw new Error(
+              'DeepL APIキーが設定されていません。「AI・配役」タブで登録してください。',
+            );
+          }
+          const out = await translateBatchWithDeepL(
+            secrets.deeplApiKey,
+            chunkForLang.map((l) => l.displayText),
+            lang,
+            sourceLang,
+            notifyRetry,
+            taskState,
+          );
+          // DeepL が送った分より少ない訳文を返した場合、位置対応が信用できない。
+          // 黙って欠けたまま成功扱いにせず、エラーとして部分保存・再開に倒す
+          if (out.length !== chunkForLang.length) {
+            throw new Error(
+              `DeepL の応答件数が一致しませんでした（${out.length}/${chunkForLang.length}件）。`,
+            );
+          }
+          const addedMap: Record<number, string> = {};
+          chunkForLang.forEach((line, idx) => {
+            if (out[idx]) {
+              translations[lang][line.index] = out[idx];
+              addedMap[line.index] = out[idx];
+            }
+          });
+          if (Object.keys(addedMap).length > 0) {
+            onProgress({
+              task: 'translate',
+              current: i,
+              total,
+              message: `${lang.toUpperCase()} の翻訳を進めています...`,
+              partial: addedMap,
+              lang,
+            });
+          }
+        } else {
+          await translateLlmChunkWithSplit(chunkForLang, lang, i, notifyRetry);
+        }
+      } catch (err) {
+        if (taskState.cancelled) return { translations, cancelled: true };
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (totalDone() > 0) {
+          // 途中まで翻訳できた分は失わずに返し、次回「未翻訳を翻訳」で続きから再開できるようにする
+          return { translations, partialError: errMsg };
+        }
+        throw err;
       }
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      const doneCount = Object.keys(translations).length;
-      if (doneCount > 0) {
-        // 途中まで翻訳できた分は失わずに返し、次回「未翻訳を翻訳」で続きから再開できるようにする
-        return {
-          translations,
-          targetLang,
-          translatedCount: doneCount,
-          partialError: errMsg,
-        };
-      }
-      throw err;
     }
 
     // 次のチャンクへ進む前に軽いクールダウンを挟み、レート制限・混雑エラーを予防
-    if (i + CHUNK_SIZE < targetLines.length && !taskState.cancelled) {
-      await sleepCancelable(CHUNK_COOLDOWN_MS);
+    if (i + CHUNK_SIZE < total && !taskState.cancelled) {
+      await sleepCancelable(CHUNK_COOLDOWN_MS, taskState);
     }
   }
 
   onProgress({
     task: 'translate',
-    current: targetLines.length,
-    total: targetLines.length,
-    message: `翻訳が完了しました（${Object.keys(translations).length} 行）`,
+    current: total,
+    total,
+    message: `翻訳が完了しました（${totalDone()} 行）`,
   });
 
+  return { translations };
+}
+
+export async function runTranslateDocument(
+  req: TranslateDocumentRequest,
+  secrets: ResolvedAiSecrets,
+  onProgress: (ev: AiTaskProgressEvent) => void,
+): Promise<TranslateDocumentResult> {
+  const taskState = beginAiTask();
+  const { document: doc, targetLang, onlyMissing = true, startIndex } = req;
+  const outcome = await runTranslateDocumentLangs(
+    doc,
+    [targetLang],
+    onlyMissing,
+    startIndex,
+    secrets,
+    taskState,
+    onProgress,
+  );
+  const translations = outcome.translations[targetLang] ?? {};
   return {
     translations,
     targetLang,
     translatedCount: Object.keys(translations).length,
+    ...(outcome.cancelled ? { cancelled: true } : {}),
+    ...(outcome.partialError ? { partialError: outcome.partialError } : {}),
+  };
+}
+
+export async function runTranslateDocumentMulti(
+  req: TranslateDocumentMultiRequest,
+  secrets: ResolvedAiSecrets,
+  onProgress: (ev: AiTaskProgressEvent) => void,
+): Promise<TranslateDocumentMultiResult> {
+  const taskState = beginAiTask();
+  const { document: doc, targetLangs: rawTargetLangs, onlyMissing = true, startIndex } = req;
+  const targetLangs = Array.from(new Set(rawTargetLangs.filter((lang) => Boolean(lang))));
+  const outcome = await runTranslateDocumentLangs(
+    doc,
+    targetLangs,
+    onlyMissing,
+    startIndex,
+    secrets,
+    taskState,
+    onProgress,
+  );
+  const translatedCounts: Record<string, number> = {};
+  let translatedCount = 0;
+  for (const lang of targetLangs) {
+    const count = Object.keys(outcome.translations[lang] ?? {}).length;
+    translatedCounts[lang] = count;
+    translatedCount += count;
+  }
+  return {
+    translations: outcome.translations,
+    targetLangs,
+    translatedCounts,
+    translatedCount,
+    ...(outcome.cancelled ? { cancelled: true } : {}),
+    ...(outcome.partialError ? { partialError: outcome.partialError } : {}),
   };
 }
 

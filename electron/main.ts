@@ -37,6 +37,7 @@ import type {
   SavedBookProject,
   SynthesizeRequest,
   ThemeId,
+  TranslateDocumentMultiRequest,
   TranslateDocumentRequest,
   TtsEngineId,
 } from '../src/shared/types';
@@ -46,6 +47,7 @@ import {
   runAutoCast,
   runSuggestReadings,
   runTranslateDocument,
+  runTranslateDocumentMulti,
 } from './services/aiService';
 import {
   browseAozoraAuthors,
@@ -920,6 +922,13 @@ function registerIpcHandlers() {
   ipcMain.handle('ai:translate', async (event, req: TranslateDocumentRequest) => {
     const secrets = await getResolvedAiSecrets(getUserData());
     return runTranslateDocument(req, secrets, (progress) => {
+      sendProgress(event.sender, 'ai:progress', progress);
+    });
+  });
+
+  ipcMain.handle('ai:translateMulti', async (event, req: TranslateDocumentMultiRequest) => {
+    const secrets = await getResolvedAiSecrets(getUserData());
+    return runTranslateDocumentMulti(req, secrets, (progress) => {
       sendProgress(event.sender, 'ai:progress', progress);
     });
   });

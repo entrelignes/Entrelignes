@@ -62,6 +62,8 @@ import { isBookJobRunning } from './bookJobState';
 import type { FindBookFocusRequest } from './searchFocus';
 import { bookLanguage } from '@shared/bookLanguage';
 import { hasSpeakableText } from '@shared/speakable';
+import { mergePartialTranslations } from '@shared/translationPartial';
+import { nextAudioScheduleStep, orderFromStart } from '@shared/preparation';
 import { isQwenModelId, QWEN_MODEL_DEFAULT } from '@shared/qwenModels';
 import { translationModelForEngine } from './translationEngines';
 import { extractSentenceContaining } from '@shared/sentence';
@@ -81,6 +83,20 @@ type NoticePayload =
   | string
   | { key: MessageKey; params?: Record<string, string | number> }
   | null;
+
+interface PreparationJobProgress {
+  translated: Record<string, number>;
+  audio: number;
+  total: number;
+}
+
+interface PreparationJob {
+  kind: 'prepare';
+  langs: string[];
+  audio: boolean;
+  startedAt: number;
+  progress: PreparationJobProgress;
+}
 
 // ipcRenderer.invoke の失敗は "Error invoking remote method 'tts:synthesize': Error: ..." と
 // 前置きが付くので、バナーには本来のエラーメッセージだけを表示する
@@ -589,6 +605,16 @@ export default function App() {
   const prepareAudioCancelRef = useRef(false);
   const prepareAudioRunningRef = useRef(false);
   const aiRunningRef = useRef(false);
+  const [job, setJob] = useState<PreparationJob | null>(null);
+  const jobRef = useRef<PreparationJob | null>(null);
+  const jobRunningRef = useRef(false);
+  const translationActiveRef = useRef(false);
+  const jobTranslatedSetsRef = useRef<Map<string, Set<number>>>(new Map());
+  const pendingPartialsRef = useRef<Map<string, Record<number, string>>>(new Map());
+  const partialFlushHandleRef = useRef<number | null>(null);
+  const autosaveRunningRef = useRef(false);
+  const autosaveAgainRef = useRef(false);
+  const autosavePendingNewLinesRef = useRef(0);
   const [playingIndex, setPlayingIndex] = useState<number | null>(null);
   const [synthesizingIndex, setSynthesizingIndex] = useState<number | null>(null);
   const [isContinuousPlaying, setIsContinuousPlaying] = useState(false);
@@ -765,18 +791,21 @@ export default function App() {
   const engineUrlsRef = useRef<Record<TtsEngineId, string>>(engineUrls);
   const speechSourceRef = useRef<'original' | 'translation'>(speechSource);
   const translationLangRef = useRef<string>(displaySettings.translationLang);
+  const displaySettingsRef = useRef<DisplaySettings>(displaySettings);
   const charactersRef = useRef<CastCharacter[]>(characters);
   const voicesRef = useRef<TtsVoiceOption[]>(voices);
   const localeRef = useRef(locale);
   const aiSettingsRef = useRef<AiSettingsPublic>(aiSettings);
 
   documentRef.current = document;
+  jobRef.current = job;
   voiceSettingsRef.current = voiceSettings;
   dictionaryRef.current = effectiveDictionary;
   bookDictionaryRef.current = bookDictionary;
   engineUrlsRef.current = engineUrls;
   speechSourceRef.current = speechSource;
   translationLangRef.current = displaySettings.translationLang;
+  displaySettingsRef.current = displaySettings;
   charactersRef.current = characters;
   voicesRef.current = voices;
   localeRef.current = locale;
@@ -784,6 +813,7 @@ export default function App() {
 
   const handleDisplaySettingsChange = useCallback((next: DisplaySettings) => {
     translationLangRef.current = next.translationLang;
+    displaySettingsRef.current = next;
     setDisplaySettings(next);
     try {
       localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify(next));
@@ -1030,37 +1060,173 @@ export default function App() {
     };
   }, []);
 
-  const saveCurrentToLibrary = useCallback(async (): Promise<boolean> => {
-    const doc = documentRef.current;
-    if (!doc) return true;
-    setSavingLibrary(true);
-    setErrorMessage(null);
-    try {
-      const settings = voiceSettingsRef.current;
-      const project = buildCurrentProject();
-      if (!project) return true;
-      const { audio, voice } = buildAudioPayloadForProject(project);
-      await window.aozoraApi.saveLibraryBook(project, audio, voice);
-      saveLastOpenedBook({ kind: 'library', id: project.id });
-      // 保存している間に編集が入っていたら、その編集はまだ保存されていないので「未保存」のままにする
-      const unchangedDuringSave =
-        documentRef.current === doc &&
-        charactersRef.current === project.characters &&
-        bookDictionaryRef.current === project.dictionary &&
-        voiceSettingsRef.current.characterVoiceMap === settings.characterVoiceMap;
-      if (unchangedDuringSave) setHasUnsavedChanges(false);
-      await refreshLibrary();
-      setInfoMessage({ key: 'notice.savedLibrary', params: { title: doc.title } });
-      return true;
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : { key: 'notice.saveFailed' },
-      );
-      return false;
-    } finally {
-      setSavingLibrary(false);
+  const saveCurrentToLibrary = useCallback(
+    async (options?: { silent?: boolean }): Promise<boolean> => {
+      const doc = documentRef.current;
+      if (!doc) return true;
+      setSavingLibrary(true);
+      setErrorMessage(null);
+      try {
+        const settings = voiceSettingsRef.current;
+        const project = buildCurrentProject();
+        if (!project) return true;
+        const { audio, voice } = buildAudioPayloadForProject(project);
+        await window.aozoraApi.saveLibraryBook(project, audio, voice);
+        saveLastOpenedBook({ kind: 'library', id: project.id });
+        // 保存している間に編集が入っていたら、その編集はまだ保存されていないので「未保存」のままにする
+        const unchangedDuringSave =
+          documentRef.current === doc &&
+          charactersRef.current === project.characters &&
+          bookDictionaryRef.current === project.dictionary &&
+          voiceSettingsRef.current.characterVoiceMap === settings.characterVoiceMap;
+        if (unchangedDuringSave) setHasUnsavedChanges(false);
+        await refreshLibrary();
+        if (!options?.silent) {
+          setInfoMessage({ key: 'notice.savedLibrary', params: { title: doc.title } });
+        }
+        return true;
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error ? err.message : { key: 'notice.saveFailed' },
+        );
+        return false;
+      } finally {
+        setSavingLibrary(false);
+      }
+    },
+    [buildAudioPayloadForProject, buildCurrentProject, refreshLibrary],
+  );
+
+  const triggerAutosave = useCallback((): Promise<void> => {
+    if (autosaveRunningRef.current) {
+      autosaveAgainRef.current = true;
+      return Promise.resolve();
     }
-  }, [buildAudioPayloadForProject, buildCurrentProject, refreshLibrary]);
+    autosaveRunningRef.current = true;
+    return (async () => {
+      try {
+        await saveCurrentToLibrary({ silent: true });
+      } finally {
+        autosaveRunningRef.current = false;
+        if (autosaveAgainRef.current) {
+          autosaveAgainRef.current = false;
+          void triggerAutosave();
+        }
+      }
+    })();
+  }, [saveCurrentToLibrary]);
+
+  const currentReadingStartIndex = useCallback((): number => {
+    const lines = documentRef.current?.lines ?? [];
+    if (lines.length === 0) return 0;
+    const raw = playingIndexRef.current ?? bookmarkIndexRef.current ?? 0;
+    return Math.max(0, Math.min(raw, lines.length - 1));
+  }, []);
+
+  const flushPendingPartials = useCallback((): boolean => {
+    const pending = pendingPartialsRef.current;
+    if (pending.size === 0) return false;
+    const snapshot = Array.from(pending.entries());
+    pending.clear();
+    const base = documentRef.current;
+    if (!base) return false;
+
+    let merged = base;
+    let newCount = 0;
+    for (const [lang, partial] of snapshot) {
+      let lineSet = jobTranslatedSetsRef.current.get(lang);
+      if (!lineSet) {
+        lineSet = new Set<number>();
+        jobTranslatedSetsRef.current.set(lang, lineSet);
+      }
+      for (const key of Object.keys(partial)) {
+        const idx = Number(key);
+        if (!Number.isFinite(idx)) continue;
+        if (!lineSet.has(idx)) {
+          lineSet.add(idx);
+          newCount += 1;
+        }
+      }
+      merged = mergePartialTranslations(merged, lang, partial);
+    }
+
+    if (merged !== base) {
+      documentRef.current = merged;
+      setHasUnsavedChanges(true);
+      setDocument((prev) => {
+        if (!prev || prev.id !== merged.id) return prev;
+        let next = prev;
+        for (const [lang, partial] of snapshot) {
+          next = mergePartialTranslations(next, lang, partial);
+        }
+        return next;
+      });
+    }
+
+    const sets = jobTranslatedSetsRef.current;
+    setJob((prev) => {
+      if (!prev) return prev;
+      const translated = { ...prev.progress.translated };
+      for (const lang of prev.langs) {
+        const set = sets.get(lang);
+        if (set) translated[lang] = set.size;
+      }
+      return { ...prev, progress: { ...prev.progress, translated } };
+    });
+
+    if (newCount > 0) {
+      autosavePendingNewLinesRef.current += newCount;
+      if (autosavePendingNewLinesRef.current >= 50) {
+        autosavePendingNewLinesRef.current = 0;
+        void triggerAutosave();
+      }
+    }
+    return merged !== base;
+  }, [triggerAutosave]);
+
+  const queuePartialTranslations = useCallback(
+    (lang: string, partial: Record<number, string>) => {
+      const pending = pendingPartialsRef.current;
+      const previous = pending.get(lang) ?? {};
+      pending.set(lang, { ...previous, ...partial });
+      if (partialFlushHandleRef.current !== null) return;
+      if (typeof window.requestAnimationFrame === 'function') {
+        partialFlushHandleRef.current = window.requestAnimationFrame(() => {
+          partialFlushHandleRef.current = null;
+          flushPendingPartials();
+        });
+      } else {
+        partialFlushHandleRef.current = window.setTimeout(() => {
+          partialFlushHandleRef.current = null;
+          flushPendingPartials();
+        }, 300);
+      }
+    },
+    [flushPendingPartials],
+  );
+
+  const markTranslatedLines = useCallback((lang: string, indices: number[]) => {
+    if (indices.length === 0) return;
+    let set = jobTranslatedSetsRef.current.get(lang);
+    if (!set) {
+      set = new Set<number>();
+      jobTranslatedSetsRef.current.set(lang, set);
+    }
+    for (const idx of indices) {
+      if (Number.isFinite(idx)) set.add(idx);
+    }
+    const count = set.size;
+    setJob((prev) => {
+      if (!prev || !prev.langs.includes(lang)) return prev;
+      return {
+        ...prev,
+        progress: {
+          ...prev.progress,
+          translated: { ...prev.progress.translated, [lang]: count },
+        },
+      };
+    });
+  }, []);
 
   const applyBookChanges = useCallback(
     async (changes: {
@@ -1328,14 +1494,24 @@ export default function App() {
 
     const unsubscribeAi = window.aozoraApi.onAiProgress((ev) => {
       setAiProgress(ev);
+      if (ev.partial && ev.lang) {
+        queuePartialTranslations(ev.lang, ev.partial);
+      }
     });
 
     return () => {
       unsubscribeAi();
+      if (partialFlushHandleRef.current !== null) {
+        if (typeof window.cancelAnimationFrame === 'function') {
+          window.cancelAnimationFrame(partialFlushHandleRef.current);
+        }
+        window.clearTimeout(partialFlushHandleRef.current);
+        partialFlushHandleRef.current = null;
+      }
       audioCacheRef.current.forEach((blobUrl) => URL.revokeObjectURL(blobUrl));
       audioCacheRef.current.clear();
     };
-  }, [refreshEngine]);
+  }, [queuePartialTranslations, refreshEngine]);
 
   const stopPlayback = useCallback(() => {
     playSessionRef.current += 1;
@@ -1585,91 +1761,195 @@ export default function App() {
     [resolveVoiceId],
   );
 
-  const handlePrepareAudio = useCallback(async () => {
-    if (prepareAudioRunningRef.current || aiRunningRef.current) return;
-    prepareAudioRunningRef.current = true;
-    prepareAudioCancelRef.current = false;
+  const runPrepareAudioCore = useCallback(
+    async (opts?: { startIndex?: number }): Promise<void> => {
+      if (prepareAudioRunningRef.current) return;
+      prepareAudioRunningRef.current = true;
+      prepareAudioCancelRef.current = false;
 
-    const settings = voiceSettingsRef.current;
-    const baseUrl = engineUrlsRef.current[settings.engine];
-    const ctx: SpeechRequestContext = {
-      settings,
-      baseUrl,
-      useTranslation: speechSourceRef.current === 'translation',
-      translationLang: translationLangRef.current,
-      bookLanguage: bookLanguage(documentRef.current),
-      voices: voicesRef.current,
-      dictionary: dictionaryRef.current,
-    };
-    const seen = new Set<string>();
-    const requests: SynthesizeRequest[] = [];
-    const audioPayload: BookAudioItem[] = [];
-    (documentRef.current?.lines ?? []).forEach((line, lineIndex) => {
-      const req = buildSpeechRequest(line, ctx);
-      if (!req) return;
-      audioPayload.push({ lineIndex, request: req });
-      const key = speechRequestKey(req);
-      if (seen.has(key)) return;
-      seen.add(key);
-      requests.push(req);
-    });
+      const settings = voiceSettingsRef.current;
+      const baseUrl = engineUrlsRef.current[settings.engine];
+      const speechSourceAtStart = speechSourceRef.current;
+      const translationLangAtStart = translationLangRef.current;
+      const docIdAtStart = documentRef.current?.id ?? null;
+      const makeCtx = (doc: AozoraDocument): SpeechRequestContext => ({
+        settings,
+        baseUrl,
+        useTranslation: speechSourceAtStart === 'translation',
+        translationLang: translationLangAtStart,
+        bookLanguage: bookLanguage(doc),
+        voices: voicesRef.current,
+        dictionary: dictionaryRef.current,
+      });
 
-    const total = requests.length;
-    let done = 0;
-    let cached = 0;
-    let errors = 0;
-    setPrepareAudio({ running: true, done, total, cached, errors });
-    const publish = (running: boolean) => {
-      setPrepareAudio({ running, done, total, cached, errors });
-    };
+      const orderedPositions = orderFromStart(
+        documentRef.current?.lines.length ?? 0,
+        opts?.startIndex,
+      );
+      const pending = orderedPositions.slice();
+      const total = pending.length;
+      let done = 0;
+      let cached = 0;
+      let errors = 0;
+      setPrepareAudio({ running: true, done, total, cached, errors });
+      setJob((prev) =>
+        prev && prev.audio
+          ? { ...prev, progress: { ...prev.progress, audio: done } }
+          : prev,
+      );
+      const publish = (running: boolean) => {
+        setPrepareAudio({ running, done, total, cached, errors });
+        setJob((prev) =>
+          prev && prev.audio
+            ? { ...prev, progress: { ...prev.progress, audio: done } }
+            : prev,
+        );
+      };
 
-    const concurrency = settings.engine === 'edge-tts' || settings.engine === 'openai-tts' ? 4 : 1;
-    let nextIndex = 0;
-    const worker = async () => {
-      for (;;) {
-        if (prepareAudioCancelRef.current) return;
-        const index = nextIndex++;
-        if (index >= requests.length) return;
-        const req = requests[index];
-        try {
-          if (await window.aozoraApi.hasCachedSpeech(req)) {
-            cached += 1;
-          } else {
-            await window.aozoraApi.synthesizeSpeech(req);
+      const concurrency =
+        settings.engine === 'edge-tts' || settings.engine === 'openai-tts' ? 4 : 1;
+      const seenKeys = new Set<string>();
+      const synthesisPromises = new Map<string, Promise<void>>();
+
+      const worker = async () => {
+        for (;;) {
+          if (prepareAudioCancelRef.current) return;
+          const currentDoc = documentRef.current;
+          if (!currentDoc || (docIdAtStart && currentDoc.id !== docIdAtStart)) return;
+          const step = nextAudioScheduleStep({
+            pending,
+            lines: currentDoc.lines,
+            speechSource: speechSourceAtStart,
+            translationLang: translationLangAtStart,
+            translationRunning: translationActiveRef.current,
+          });
+          if (step.action === 'wait') {
+            await new Promise((resolve) => window.setTimeout(resolve, 150));
+            continue;
           }
-        } catch {
-          errors += 1;
-        }
-        done += 1;
-        publish(true);
-      }
-    };
+          if (step.action === 'skip') {
+            if (step.positions.length === 0) return;
+            for (const position of step.positions) {
+              const at = pending.indexOf(position);
+              if (at !== -1) pending.splice(at, 1);
+              done += 1;
+            }
+            publish(true);
+            continue;
+          }
 
-    try {
-      await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, total)) }, worker));
-    } finally {
-      prepareAudioRunningRef.current = false;
-      publish(false);
-    }
-    if (!prepareAudioCancelRef.current) {
-      const project = buildCurrentProject();
-      if (project) {
-        const voice: ManifestVoice = {
-          engine: settings.engine,
-          voiceId: settings.voiceId,
-          speedScale: settings.speedScale,
-          pitchScale: settings.pitchScale,
-          intonationScale: settings.intonationScale,
-          volumeScale: settings.volumeScale,
-          styleWeight: settings.styleWeight,
-        };
-        void window.aozoraApi
-          .syncLibraryAudio(project, audioPayload, voice)
-          .catch(() => undefined);
+          const position = step.position;
+          const at = pending.indexOf(position);
+          if (at !== -1) pending.splice(at, 1);
+          const line = currentDoc.lines[position];
+          if (!line) {
+            done += 1;
+            publish(true);
+            continue;
+          }
+          const req = buildSpeechRequest(line, makeCtx(currentDoc));
+          if (!req) {
+            done += 1;
+            publish(true);
+            continue;
+          }
+          const key = speechRequestKey(req);
+          try {
+            const inFlight = synthesisPromises.get(key);
+            if (inFlight) {
+              await inFlight;
+              seenKeys.add(key);
+            } else if (seenKeys.has(key)) {
+              // already prepared in this run
+            } else if (await window.aozoraApi.hasCachedSpeech(req)) {
+              cached += 1;
+              seenKeys.add(key);
+            } else {
+              const promise = window.aozoraApi.synthesizeSpeech(req).then(() => undefined);
+              synthesisPromises.set(key, promise);
+              try {
+                await promise;
+                seenKeys.add(key);
+              } finally {
+                synthesisPromises.delete(key);
+              }
+            }
+          } catch {
+            errors += 1;
+          }
+          done += 1;
+          publish(true);
+        }
+      };
+
+      try {
+        await Promise.all(
+          Array.from({ length: Math.min(concurrency, Math.max(1, total)) }, worker),
+        );
+      } finally {
+        prepareAudioRunningRef.current = false;
+        publish(false);
       }
+
+      if (!prepareAudioCancelRef.current) {
+        const finalDoc = documentRef.current;
+        const project = buildCurrentProject();
+        if (finalDoc && project && (!docIdAtStart || finalDoc.id === docIdAtStart)) {
+          const ctx = makeCtx(finalDoc);
+          const audioPayload: BookAudioItem[] = [];
+          orderFromStart(finalDoc.lines.length, opts?.startIndex).forEach((position) => {
+            const line = finalDoc.lines[position];
+            if (!line) return;
+            const req = buildSpeechRequest(line, ctx);
+            if (req) audioPayload.push({ lineIndex: position, request: req });
+          });
+          const voice: ManifestVoice = {
+            engine: settings.engine,
+            voiceId: settings.voiceId,
+            speedScale: settings.speedScale,
+            pitchScale: settings.pitchScale,
+            intonationScale: settings.intonationScale,
+            volumeScale: settings.volumeScale,
+            styleWeight: settings.styleWeight,
+          };
+          void window.aozoraApi
+            .syncLibraryAudio(project, audioPayload, voice)
+            .catch(() => undefined);
+        }
+      }
+    },
+    [buildCurrentProject],
+  );
+
+  const refuseIfBusy = useCallback((): boolean => {
+    if (jobRunningRef.current || prepareAudioRunningRef.current || aiRunningRef.current) {
+      setErrorMessage({ key: 'job.alreadyPreparing' });
+      return true;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [buildCurrentProject]);
+    return false;
+  }, []);
+
+  const handlePrepareAudio = useCallback(async () => {
+    if (refuseIfBusy()) return;
+    const doc = documentRef.current;
+    if (!doc) return;
+    const startIndex = currentReadingStartIndex();
+    jobRunningRef.current = true;
+    jobTranslatedSetsRef.current = new Map();
+    setJob({
+      kind: 'prepare',
+      langs: [],
+      audio: true,
+      startedAt: Date.now(),
+      progress: { translated: {}, audio: 0, total: doc.lines.length },
+    });
+    try {
+      await runPrepareAudioCore({ startIndex });
+    } finally {
+      jobRunningRef.current = false;
+      setJob(null);
+    }
+  }, [currentReadingStartIndex, refuseIfBusy, runPrepareAudioCore]);
 
   const handleCancelPrepareAudio = useCallback(() => {
     prepareAudioCancelRef.current = true;
@@ -2278,7 +2558,7 @@ export default function App() {
 
   const handleRunAutoCast = async () => {
     if (!document) return;
-    if (aiRunningRef.current || prepareAudioRunningRef.current) return;
+    if (refuseIfBusy()) return;
     const sourceDocId = document.id;
     aiRunningRef.current = true;
     setAiRunning(true);
@@ -2363,114 +2643,275 @@ export default function App() {
     setInfoMessage({ key: 'notice.autoAssigned', params: { count: characters.length } });
   };
 
-  const handleRunTranslate = async (
-    onlyMissing: boolean,
-    opts?: { targetLang?: string; provider?: AiProviderId },
-  ) => {
-    const sourceDoc = documentRef.current;
-    if (!sourceDoc) return;
-    if (aiRunningRef.current || prepareAudioRunningRef.current) return;
-    const sourceDocId = sourceDoc.id;
-    const targetLang = opts?.targetLang ?? translationLangRef.current;
-    const provider = opts?.provider ?? aiSettingsRef.current.translationProvider;
-    aiRunningRef.current = true;
-    setAiRunning(true);
-    setErrorMessage(null);
-    setInfoMessage(null);
-    setAiProgress({
-      task: 'translate',
-      current: 0,
-      total: sourceDoc.lines.length,
-      message: `${targetLang.toUpperCase()} への一括翻訳を開始しています...`,
-    });
-
-    try {
-      const res = await window.aozoraApi.runTranslateDocument({
-        document: sourceDoc,
-        targetLang,
-        onlyMissing,
-      });
-
-      const base = documentRef.current;
-      if (!base || base.id !== sourceDocId) {
+  const runTranslationJobLanguages = useCallback(
+    async (opts: {
+      sourceDocId: string;
+      langs: string[];
+      provider: AiProviderId;
+      onlyMissing: boolean;
+      startIndex?: number;
+    }): Promise<void> => {
+      const { sourceDocId, langs, provider, onlyMissing, startIndex } = opts;
+      if (langs.length === 0) return;
+      translationActiveRef.current = true;
+      aiRunningRef.current = true;
+      setAiRunning(true);
+      setErrorMessage(null);
+      setInfoMessage(null);
+      const sourceDoc = documentRef.current;
+      if (!sourceDoc || sourceDoc.id !== sourceDocId) {
+        translationActiveRef.current = false;
+        aiRunningRef.current = false;
+        setAiRunning(false);
         return;
       }
 
-      const hasTranslations =
-        res.translatedCount > 0 || Object.keys(res.translations ?? {}).length > 0;
-      const model = translationModelForEngine(provider, aiSettingsRef.current);
-      const nextDoc: AozoraDocument = {
-        ...base,
-        lines: base.lines.map((line) => {
-          const tr = res.translations[line.index];
-          if (!tr) return line;
-          return {
-            ...line,
-            translations: {
-              ...(line.translations ?? {}),
-              [targetLang]: tr,
-            },
-          };
-        }),
-        ...(hasTranslations
-          ? {
-              activeTranslationInfo: {
-                ...(base.activeTranslationInfo ?? {}),
-                [targetLang]: {
-                  engine: provider,
-                  ...(model ? { model } : {}),
-                  createdAt: new Date().toISOString(),
-                },
-              },
-            }
-          : {}),
-      };
-      documentRef.current = nextDoc;
-      setDocument(nextDoc);
-
-      // 翻訳完了後に3段カードの翻訳表示を自動でONにする。
-      // 翻訳中に変えた表示設定（文字の大きさなど）を古い値で上書きしないよう、最新の設定に対して変更する
-      setDisplaySettings((prev) => {
-        if (prev.showTranslation) return prev;
-        const next = { ...prev, showTranslation: true };
-        try {
-          localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify(next));
-        } catch {
-          // 無視
-        }
-        return next;
+      setAiProgress({
+        task: 'translate',
+        current: 0,
+        total: sourceDoc.lines.length,
+        message:
+          langs.length > 1
+            ? `${langs.map((lang) => lang.toUpperCase()).join(' + ')} への一括翻訳を開始しています...`
+            : `${langs[0].toUpperCase()} への一括翻訳を開始しています...`,
+        lang: langs[0],
       });
-      if (res.translatedCount > 0) {
-        setHasUnsavedChanges(true);
-      }
 
-      if (res.partialError) {
-        setErrorMessage({
-          key: 'notice.translatePartialError',
-          params: { count: res.translatedCount, error: res.partialError },
-        });
-      } else {
-        setInfoMessage(
-          res.cancelled
-            ? { key: 'notice.translateCancelled', params: { count: res.translatedCount } }
-            : {
-                key: 'notice.translateDone',
-                params: { count: res.translatedCount, lang: targetLang.toUpperCase() },
+      try {
+        const model = translationModelForEngine(provider, aiSettingsRef.current);
+        const info = {
+          engine: provider,
+          ...(model ? { model } : {}),
+          createdAt: new Date().toISOString(),
+        };
+
+        if (langs.length === 1) {
+          const targetLang = langs[0];
+          const res = await window.aozoraApi.runTranslateDocument({
+            document: documentRef.current ?? sourceDoc,
+            targetLang,
+            onlyMissing,
+            startIndex,
+          });
+          flushPendingPartials();
+
+          const base = documentRef.current;
+          if (!base || base.id !== sourceDocId) return;
+          const resultMap = res.translations ?? {};
+          const hasTranslations =
+            res.translatedCount > 0 || Object.keys(resultMap).length > 0;
+          const merged = mergePartialTranslations(base, targetLang, resultMap);
+          markTranslatedLines(
+            targetLang,
+            Object.keys(resultMap).map((key) => Number(key)),
+          );
+          const nextDoc: AozoraDocument = {
+            ...merged,
+            ...(hasTranslations
+              ? {
+                  activeTranslationInfo: {
+                    ...(merged.activeTranslationInfo ?? {}),
+                    [targetLang]: info,
+                  },
+                }
+              : {}),
+          };
+          documentRef.current = nextDoc;
+          setDocument((prev) => {
+            if (!prev || prev.id !== sourceDocId) return prev;
+            const mergedPrev = mergePartialTranslations(prev, targetLang, resultMap);
+            if (!hasTranslations) return mergedPrev;
+            return {
+              ...mergedPrev,
+              activeTranslationInfo: {
+                ...(mergedPrev.activeTranslationInfo ?? {}),
+                [targetLang]: info,
               },
-        );
+            };
+          });
+
+          // 翻訳完了後に3段カードの翻訳表示を自動でONにする。
+          // 翻訳中に変えた表示設定（文字の大きさなど）を古い値で上書きしないよう、最新の設定に対して変更する
+          setDisplaySettings((prev) => {
+            if (prev.showTranslation) return prev;
+            const next = { ...prev, showTranslation: true };
+            try {
+              localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify(next));
+            } catch {
+              // 無視
+            }
+            return next;
+          });
+
+          if (hasTranslations) {
+            setHasUnsavedChanges(true);
+            await triggerAutosave();
+          }
+          if (res.partialError) {
+            setErrorMessage({
+              key: 'notice.translatePartialError',
+              params: { count: res.translatedCount, error: res.partialError },
+            });
+          } else {
+            setInfoMessage(
+              res.cancelled
+                ? { key: 'notice.translateCancelled', params: { count: res.translatedCount } }
+                : {
+                    key: 'notice.translateDone',
+                    params: { count: res.translatedCount, lang: targetLang.toUpperCase() },
+                  },
+            );
+          }
+          return;
+        }
+
+        const res = await window.aozoraApi.runTranslateDocumentMulti({
+          document: documentRef.current ?? sourceDoc,
+          targetLangs: langs,
+          onlyMissing,
+          startIndex,
+        });
+        flushPendingPartials();
+
+        const base = documentRef.current;
+        if (!base || base.id !== sourceDocId) return;
+        const resultByLang = res.translations ?? {};
+        let merged = base;
+        let anyTranslations = false;
+        const activeInfo = { ...(merged.activeTranslationInfo ?? {}) };
+        const newlyActive: string[] = [];
+        let countTotal = 0;
+        for (const lang of langs) {
+          const map = resultByLang[lang] ?? {};
+          const count = res.translatedCounts?.[lang] ?? Object.keys(map).length;
+          countTotal += count;
+          merged = mergePartialTranslations(merged, lang, map);
+          markTranslatedLines(
+            lang,
+            Object.keys(map).map((key) => Number(key)),
+          );
+          if (count > 0 || Object.keys(map).length > 0) {
+            anyTranslations = true;
+            activeInfo[lang] = info;
+            newlyActive.push(lang);
+          }
+        }
+        const totalTranslated = res.translatedCount ?? countTotal;
+        const nextDoc: AozoraDocument = anyTranslations
+          ? { ...merged, activeTranslationInfo: activeInfo }
+          : merged;
+        documentRef.current = nextDoc;
+        setDocument((prev) => {
+          if (!prev || prev.id !== sourceDocId) return prev;
+          let mergedPrev = prev;
+          for (const lang of langs) {
+            mergedPrev = mergePartialTranslations(mergedPrev, lang, resultByLang[lang] ?? {});
+          }
+          if (newlyActive.length === 0) return mergedPrev;
+          const nextInfo = { ...(mergedPrev.activeTranslationInfo ?? {}) };
+          for (const lang of newlyActive) nextInfo[lang] = info;
+          return { ...mergedPrev, activeTranslationInfo: nextInfo };
+        });
+
+        setDisplaySettings((prev) => {
+          if (prev.showTranslation) return prev;
+          const next = { ...prev, showTranslation: true };
+          try {
+            localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify(next));
+          } catch {
+            // 無視
+          }
+          return next;
+        });
+
+        if (anyTranslations) {
+          setHasUnsavedChanges(true);
+          await triggerAutosave();
+        }
+        if (res.partialError) {
+          setErrorMessage({
+            key: 'notice.translatePartialError',
+            params: { count: totalTranslated, error: res.partialError },
+          });
+        } else {
+          setInfoMessage(
+            res.cancelled
+              ? { key: 'notice.translateCancelled', params: { count: totalTranslated } }
+              : {
+                  key: 'notice.translateDone',
+                  params: {
+                    count: totalTranslated,
+                    lang: langs.map((lang) => lang.toUpperCase()).join(' + '),
+                  },
+                },
+          );
+        }
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
+      } finally {
+        aiRunningRef.current = false;
+        setAiRunning(false);
+        setAiProgress(null);
+        translationActiveRef.current = false;
       }
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
+    },
+    [flushPendingPartials, markTranslatedLines, triggerAutosave],
+  );
+
+  const handleRunTranslate = async (
+    onlyMissing: boolean,
+    opts?: {
+      targetLang?: string;
+      targetLangs?: string[];
+      provider?: AiProviderId;
+      startIndex?: number;
+    },
+  ) => {
+    const sourceDoc = documentRef.current;
+    if (!sourceDoc) return;
+    if (refuseIfBusy()) return;
+    const displayAtStart = displaySettingsRef.current;
+    const defaultLangs =
+      displayAtStart.showTranslation && displayAtStart.translationLang2
+        ? [displayAtStart.translationLang, displayAtStart.translationLang2]
+        : [translationLangRef.current];
+    const langs = Array.from(
+      new Set((opts?.targetLangs ?? (opts?.targetLang ? [opts.targetLang] : defaultLangs)).filter(Boolean)),
+    );
+    if (langs.length === 0) return;
+    const provider = opts?.provider ?? aiSettingsRef.current.translationProvider;
+    const startIndex = opts?.startIndex ?? currentReadingStartIndex();
+    jobRunningRef.current = true;
+    jobTranslatedSetsRef.current = new Map();
+    autosavePendingNewLinesRef.current = 0;
+    setJob({
+      kind: 'prepare',
+      langs,
+      audio: false,
+      startedAt: Date.now(),
+      progress: {
+        translated: Object.fromEntries(langs.map((lang) => [lang, 0])),
+        audio: 0,
+        total: sourceDoc.lines.length,
+      },
+    });
+    try {
+      await runTranslationJobLanguages({
+        sourceDocId: sourceDoc.id,
+        langs,
+        provider,
+        onlyMissing,
+        startIndex,
+      });
     } finally {
-      aiRunningRef.current = false;
-      setAiRunning(false);
-      setAiProgress(null);
+      jobRunningRef.current = false;
+      setJob(null);
     }
   };
 
   const handleRunSuggestReadings = async () => {
     if (!document) return;
-    if (aiRunningRef.current || prepareAudioRunningRef.current) return;
+    if (refuseIfBusy()) return;
     const sourceDocId = document.id;
     aiRunningRef.current = true;
     setAiRunning(true);
@@ -2515,9 +2956,11 @@ export default function App() {
   };
 
   const handleStopBookJob = useCallback(() => {
-    if (aiRunningRef.current) {
+    const activeJob = jobRef.current;
+    if (aiRunningRef.current || (activeJob && activeJob.langs.length > 0)) {
       void window.aozoraApi.cancelAiTask();
-    } else if (prepareAudioRunningRef.current) {
+    }
+    if (prepareAudioRunningRef.current || activeJob?.audio) {
       handleCancelPrepareAudio();
     }
   }, [handleCancelPrepareAudio]);
@@ -2596,10 +3039,12 @@ export default function App() {
   };
 
   const handleWizardStart = async (plan: BookWizardPlan) => {
-    if (aiRunningRef.current || prepareAudioRunningRef.current) return;
+    if (refuseIfBusy()) return;
     setWizardOpen(false);
     const startDoc = documentRef.current;
     if (!startDoc) return;
+    const startIndex = currentReadingStartIndex();
+    let jobStarted = false;
     try {
       if ((startDoc.language ?? '') !== plan.language) {
         const nextDoc: AozoraDocument = { ...startDoc, language: plan.language || undefined };
@@ -2608,7 +3053,7 @@ export default function App() {
         setHasUnsavedChanges(true);
       }
 
-      const ok = await saveCurrentToLibrary();
+      const ok = await saveCurrentToLibrary({ silent: true });
       if (!ok) return;
 
       const nextDisplay: DisplaySettings = {
@@ -2623,18 +3068,14 @@ export default function App() {
       };
       handleDisplaySettingsChange(nextDisplay);
 
-      if (plan.translateNow && plan.translationLangs.length > 0) {
+      const willTranslate = plan.translateNow && plan.translationLangs.length > 0;
+      const willAudio = plan.audioEnabled && plan.prepareAudioNow;
+
+      if (willTranslate) {
         const savedSettings = await handleSaveAiSettings({
           translationProvider: plan.translationEngine,
         });
         if (!savedSettings) return;
-        for (const lang of plan.translationLangs) {
-          await handleRunTranslate(false, {
-            targetLang: lang,
-            provider: plan.translationEngine,
-          });
-          await saveCurrentToLibrary();
-        }
       }
 
       if (plan.audioEnabled) {
@@ -2647,24 +3088,72 @@ export default function App() {
           characterVoiceMap: {},
           speedScale: plan.audioSpeed,
         }));
-        if (plan.prepareAudioNow) {
-          await handlePrepareAudio();
-        }
-        await saveCurrentToLibrary();
       }
+
+      const docNow = documentRef.current;
+      if (!docNow || (!willTranslate && !willAudio)) {
+        await saveCurrentToLibrary({ silent: true });
+        return;
+      }
+
+      const langs = willTranslate ? plan.translationLangs : [];
+      jobRunningRef.current = true;
+      jobStarted = true;
+      jobTranslatedSetsRef.current = new Map();
+      autosavePendingNewLinesRef.current = 0;
+      setJob({
+        kind: 'prepare',
+        langs,
+        audio: willAudio,
+        startedAt: Date.now(),
+        progress: {
+          translated: Object.fromEntries(langs.map((lang) => [lang, 0])),
+          audio: 0,
+          total: docNow.lines.length,
+        },
+      });
+
+      const tasks: Array<Promise<unknown>> = [];
+      if (willTranslate) {
+        tasks.push(
+          runTranslationJobLanguages({
+            sourceDocId: docNow.id,
+            langs: plan.translationLangs,
+            provider: plan.translationEngine,
+            onlyMissing: false,
+            startIndex,
+          }),
+        );
+      }
+      if (willAudio) {
+        tasks.push(runPrepareAudioCore({ startIndex }));
+      }
+      await Promise.allSettled(tasks);
+      await saveCurrentToLibrary({ silent: true });
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
+    } finally {
+      if (jobStarted) {
+        jobRunningRef.current = false;
+        setJob(null);
+      }
     }
   };
 
   const handleSettingsRunTranslate = async (opts: {
-    targetLang: string;
+    targetLang?: string;
+    targetLangs?: string[];
     engine: AiProviderId;
+    onlyMissing?: boolean;
   }) => {
     const saved = await handleSaveAiSettings({ translationProvider: opts.engine });
     if (!saved) return;
-    await handleRunTranslate(false, { targetLang: opts.targetLang, provider: opts.engine });
-    await saveCurrentToLibrary();
+    const targetLangs = opts.targetLangs ?? (opts.targetLang ? [opts.targetLang] : []);
+    await handleRunTranslate(opts.onlyMissing ?? false, {
+      targetLangs,
+      provider: opts.engine,
+    });
+    await saveCurrentToLibrary({ silent: true });
   };
 
   const handleSettingsPrepareAudio = async () => {
@@ -3084,24 +3573,54 @@ export default function App() {
     );
   };
 
-  const bookJobRunning = isBookJobRunning(aiRunning, Boolean(prepareAudio?.running));
-  const bookJobProgress = aiRunning
-    ? {
+  const bookJobRunning =
+    job !== null || isBookJobRunning(aiRunning, Boolean(prepareAudio?.running));
+  const bookJobProgress = (() => {
+    if (job) {
+      const parts: string[] = [];
+      for (const lang of job.langs) {
+        parts.push(
+          `${lang.toUpperCase()} ${job.progress.translated[lang] ?? 0}/${job.progress.total}`,
+        );
+      }
+      if (job.audio) {
+        parts.push(`${t('job.audioShort')} ${job.progress.audio}/${job.progress.total}`);
+      }
+      const message =
+        parts.length > 0
+          ? `${t('job.preparingShort')} ${parts.join(' · ')}`
+          : t('job.preparingShort');
+      const components = job.langs.length + (job.audio ? 1 : 0);
+      const done =
+        job.langs.reduce((sum, lang) => sum + (job.progress.translated[lang] ?? 0), 0) +
+        (job.audio ? job.progress.audio : 0);
+      const percent =
+        components > 0 && job.progress.total > 0
+          ? Math.min(100, Math.round((done / (job.progress.total * components)) * 100))
+          : null;
+      return { message, percent };
+    }
+    if (aiRunning) {
+      return {
         message: aiProgress?.message ?? t('job.preparing'),
         percent:
           aiProgress && aiProgress.total > 0
             ? Math.round((aiProgress.current / aiProgress.total) * 100)
             : null,
-      }
-    : prepareAudio?.running
-      ? {
-          message: `${t('job.preparing')} (${prepareAudio.done}/${prepareAudio.total})`,
-          percent:
-            prepareAudio.total > 0
-              ? Math.round((prepareAudio.done / prepareAudio.total) * 100)
-              : null,
-        }
-      : null;
+      };
+    }
+    if (prepareAudio?.running) {
+      return {
+        message: `${t('job.preparing')} (${prepareAudio.done}/${prepareAudio.total})`,
+        percent:
+          prepareAudio.total > 0
+            ? Math.round((prepareAudio.done / prepareAudio.total) * 100)
+            : null,
+      };
+    }
+    return null;
+  })();
+  const translatingLangs = aiRunning && job && job.langs.length > 0 ? job.langs : [];
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
@@ -3276,6 +3795,7 @@ export default function App() {
           prepareAudio={prepareAudio}
           bookJobRunning={bookJobRunning}
           bookJobProgress={bookJobProgress}
+          translatingLangs={translatingLangs}
           onStopBookJob={handleStopBookJob}
           onPrepareAudio={handlePrepareAudio}
           onCancelPrepareAudio={handleCancelPrepareAudio}

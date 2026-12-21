@@ -139,6 +139,7 @@ interface ScriptEditorProps {
   prepareAudio: PrepareAudioState | null;
   bookJobRunning?: boolean;
   bookJobProgress?: BookJobProgress | null;
+  translatingLangs?: string[];
   onStopBookJob?: () => void;
   onPrepareAudio: () => void;
   onCancelPrepareAudio: () => void;
@@ -255,6 +256,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   prepareAudio,
   bookJobRunning = false,
   bookJobProgress = null,
+  translatingLangs = [],
   onStopBookJob,
   onPrepareAudio,
   onCancelPrepareAudio,
@@ -1488,7 +1490,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
           <div className="flex min-w-0 items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-xs">
             <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-rose-300" />
             <span
-              className="min-w-0 max-w-[260px] truncate text-rose-100"
+              className="min-w-0 max-w-[70vw] truncate text-rose-100"
               title={bookJobProgress?.message ?? t('job.preparing')}
             >
               {bookJobProgress?.message ?? t('job.preparing')}
@@ -2366,6 +2368,17 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             const isEditingTranslation = editingTranslationId === line.id;
             const isPlayingLine = playingIndex === line.index;
             const isFindActiveLine = activeFindLineIndex === line.index;
+            const secondaryLang =
+              displaySettings.translationLang2 &&
+              displaySettings.translationLang2 !== displaySettings.translationLang
+                ? displaySettings.translationLang2
+                : undefined;
+            const translatingFirst = translatingLangs.includes(
+              displaySettings.translationLang,
+            );
+            const translatingSecond = Boolean(
+              secondaryLang && translatingLangs.includes(secondaryLang),
+            );
             // 画面から遠い行は簡易表示（再生中・検索中・編集中・合成中の行は常に本格表示）
             const lite =
               !nearLines.has(line.index) &&
@@ -2398,6 +2411,8 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 isSynthesizing={synthesizingIndex === line.index}
                 isFindActive={activeFindLineIndex === line.index}
                 isFindMatched={findOpen && matchedLineSet.has(line.index)}
+                translatingFirst={translatingFirst}
+                translatingSecond={translatingSecond}
                 isEditingReading={isEditingReading}
                 readingDraft={isEditingReading ? readingDraft : ''}
                 isEditingTranslation={isEditingTranslation}
@@ -2452,6 +2467,8 @@ interface ScriptLineCardProps {
   isSynthesizing: boolean;
   isFindActive: boolean;
   isFindMatched: boolean;
+  translatingFirst: boolean;
+  translatingSecond: boolean;
   isEditingReading: boolean;
   readingDraft: string;
   isEditingTranslation: boolean;
@@ -2493,6 +2510,8 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     isSynthesizing,
     isFindActive,
     isFindMatched,
+    translatingFirst,
+    translatingSecond,
     isEditingReading,
     readingDraft,
     isEditingTranslation,
@@ -2851,6 +2870,10 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                       </span>
                       {translationText ? (
                         <span className="text-sky-100">{translationText}</span>
+                      ) : translatingFirst ? (
+                        <span className="font-sans italic text-slate-500">
+                          {t('editor.translating')}
+                        </span>
                       ) : (
                         <span className="font-sans italic text-slate-500">
                           {t('editor.untranslated')}
@@ -2890,6 +2913,10 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                         </span>
                         {translationText2 ? (
                           <span className="text-emerald-100">{translationText2}</span>
+                        ) : translatingSecond ? (
+                          <span className="font-sans italic text-slate-500">
+                            {t('editor.translating')}
+                          </span>
                         ) : (
                           <span className="font-sans italic text-slate-500">
                             {t('editor.untranslated')}
@@ -2925,6 +2952,8 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     prev.isSynthesizing === next.isSynthesizing &&
     prev.isFindActive === next.isFindActive &&
     prev.isFindMatched === next.isFindMatched &&
+    prev.translatingFirst === next.translatingFirst &&
+    prev.translatingSecond === next.translatingSecond &&
     prev.isEditingReading === next.isEditingReading &&
     prev.readingDraft === next.readingDraft &&
     prev.isEditingTranslation === next.isEditingTranslation &&

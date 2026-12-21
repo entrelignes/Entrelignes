@@ -5,7 +5,9 @@ import {
   extractJsonFromText,
   fetchWithRetry,
   normalizeLocalAiUrls,
+  orderFromStart,
   runTranslateDocument,
+  runTranslateDocumentMulti,
 } from './aiService';
 
 describe('aiService', () => {
@@ -168,5 +170,143 @@ describe('runTranslateDocument PLaMo branch', () => {
     expect(result.translatedCount).toBe(2);
     expect(result.targetLang).toBe('en');
     expect(progress.filter((p) => p.task === 'translate').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('translates two languages together line by line and emits partial results per language', async () => {
+    const calls: Array<{ lang: string; text: string }> = [];
+    const mockFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        messages?: Array<{ role: string; content: string }>;
+      };
+      const system = body.messages?.[0]?.content ?? '';
+      const text = body.messages?.[1]?.content ?? '';
+      const lang = /target_lang=([a-z]+)/.exec(system)?.[1] ?? 'xx';
+      calls.push({ lang, text });
+      return new Response(JSON.stringify({ message: { content: `${lang}:${text}` } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const doc: AozoraDocument = {
+      id: 'multi-test',
+      title: 'Test',
+      author: 'Author',
+      sourceType: 'sample',
+      language: 'ja',
+      chapters: [],
+      lines: [
+        {
+          id: 'l0',
+          index: 0,
+          type: 'narration',
+          chapterIndex: 0,
+          character: '',
+          displayText: 'こんにちは',
+          readingText: 'こんにちは',
+          isParagraphEnd: true,
+        },
+        {
+          id: 'l1',
+          index: 1,
+          type: 'narration',
+          chapterIndex: 0,
+          character: '',
+          displayText: 'さようなら',
+          readingText: 'さようなら',
+          isParagraphEnd: true,
+        },
+      ],
+    };
+    const secrets = {
+      llmProvider: 'gemini' as const,
+      translationProvider: 'plamo' as const,
+      geminiModel: '',
+      openaiModel: '',
+      localBaseUrl: '',
+      localModel: '',
+      plamoBaseUrl: 'http://127.0.0.1:11434',
+      plamoModel: 'hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M',
+    };
+    const progress: AiTaskProgressEvent[] = [];
+
+    const result = await runTranslateDocumentMulti(
+      { document: doc, targetLangs: ['en', 'fr'] },
+      secrets,
+      (ev) => progress.push(ev),
+    );
+
+    expect(calls).toEqual([
+      { lang: 'en', text: 'こんにちは' },
+      { lang: 'fr', text: 'こんにちは' },
+      { lang: 'en', text: 'さようなら' },
+      { lang: 'fr', text: 'さようなら' },
+    ]);
+    expect(result.translations).toEqual({
+      en: { 0: 'en:こんにちは', 1: 'en:さようなら' },
+      fr: { 0: 'fr:こんにちは', 1: 'fr:さようなら' },
+    });
+    expect(result.translatedCounts).toEqual({ en: 2, fr: 2 });
+    expect(result.translatedCount).toBe(4);
+    const partials = progress.filter((p) => p.partial);
+    expect(partials.map((p) => p.lang)).toEqual(['en', 'fr', 'en', 'fr']);
+    expect(partials[1].partial).toEqual({ 0: 'fr:こんにちは' });
+  });
+
+  it('respects startIndex ordering in multi-language translation', async () => {
+    const calls: Array<{ lang: string; text: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          messages?: Array<{ role: string; content: string }>;
+        };
+        const system = body.messages?.[0]?.content ?? '';
+        const text = body.messages?.[1]?.content ?? '';
+        const lang = /target_lang=([a-z]+)/.exec(system)?.[1] ?? 'xx';
+        calls.push({ lang, text });
+        return new Response(JSON.stringify({ message: { content: `${lang}:${text}` } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    const doc: AozoraDocument = {
+      id: 'multi-start',
+      title: 'Test',
+      author: 'Author',
+      sourceType: 'sample',
+      language: 'ja',
+      chapters: [],
+      lines: ['いち', 'に', 'さん'].map((text, index) => ({
+        id: `l${index}`,
+        index,
+        type: 'narration' as const,
+        chapterIndex: 0,
+        character: '',
+        displayText: text,
+        readingText: text,
+        isParagraphEnd: true,
+      })),
+    };
+    const secrets = {
+      llmProvider: 'gemini' as const,
+      translationProvider: 'plamo' as const,
+      geminiModel: '',
+      openaiModel: '',
+      localBaseUrl: '',
+      localModel: '',
+      plamoBaseUrl: 'http://127.0.0.1:11434',
+      plamoModel: 'hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M',
+    };
+    const result = await runTranslateDocumentMulti(
+      { document: doc, targetLangs: ['en'], startIndex: 2 },
+      secrets,
+      () => undefined,
+    );
+    expect(orderFromStart(3, 2)).toEqual([2, 0, 1]);
+    expect(calls.map((c) => c.text)).toEqual(['さん', 'いち', 'に']);
+    expect(Object.keys(result.translations.en)).toEqual(['0', '1', '2']);
   });
 });

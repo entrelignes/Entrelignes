@@ -52,7 +52,12 @@ interface BookSettingsModalProps {
     document?: AozoraDocument;
     voiceSettings?: Partial<TtsVoiceSettings>;
   }) => Promise<void> | void;
-  onRunTranslate: (opts: { targetLang: string; engine: AiProviderId }) => Promise<void> | void;
+  onRunTranslate: (opts: {
+    targetLang?: string;
+    targetLangs?: string[];
+    engine: AiProviderId;
+    onlyMissing?: boolean;
+  }) => Promise<void> | void;
   onPrepareAudioNow: () => Promise<void> | void;
 }
 

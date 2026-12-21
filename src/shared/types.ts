@@ -294,6 +294,8 @@ export interface TranslateDocumentRequest {
   document: AozoraDocument;
   targetLang: string;
   onlyMissing?: boolean;
+  /** Line index to start from: lines from there to the end come first, then the lines before it. */
+  startIndex?: number;
 }
 
 export interface TranslateDocumentResult {
@@ -302,6 +304,24 @@ export interface TranslateDocumentResult {
   translatedCount: number;
   cancelled?: boolean;
   /** 途中でエラーが発生した場合でも、それまでの翻訳結果を保持しつつエラー詳細を返す */
+  partialError?: string;
+}
+
+export interface TranslateDocumentMultiRequest {
+  document: AozoraDocument;
+  targetLangs: string[];
+  onlyMissing?: boolean;
+  /** Line index to start from: lines from there to the end come first, then the lines before it. */
+  startIndex?: number;
+}
+
+export interface TranslateDocumentMultiResult {
+  /** Translated texts keyed by language, then by line index */
+  translations: Record<string, Record<number, string>>;
+  targetLangs: string[];
+  translatedCounts: Record<string, number>;
+  translatedCount: number;
+  cancelled?: boolean;
   partialError?: string;
 }
 
@@ -322,6 +342,10 @@ export interface AiTaskProgressEvent {
   current: number;
   total: number;
   message: string;
+  /** Newly translated lines emitted while the translation is still running (line index -> text). */
+  partial?: Record<number, string>;
+  /** Target language of `partial`. */
+  lang?: string;
 }
 
 export interface SynthesizeRequest {
@@ -857,6 +881,9 @@ export interface AozoraApi {
   runAutoCast: (doc: AozoraDocument, targetLang?: string) => Promise<AutoCastResult>;
   runSuggestReadings: (doc: AozoraDocument) => Promise<SuggestReadingsResult>;
   runTranslateDocument: (req: TranslateDocumentRequest) => Promise<TranslateDocumentResult>;
+  runTranslateDocumentMulti: (
+    req: TranslateDocumentMultiRequest,
+  ) => Promise<TranslateDocumentMultiResult>;
   cancelAiTask: () => Promise<void>;
   onAiProgress: (listener: (event: AiTaskProgressEvent) => void) => () => void;
   selectOutputDirectory: () => Promise<string | null>;
