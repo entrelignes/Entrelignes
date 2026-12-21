@@ -126,8 +126,6 @@ export const ZH_MESSAGES: Partial<Record<MessageKey, string>> = {
   'ai.plamoHelp':
     'Install a model in Terminal: ollama pull hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M (2B: smaller/faster, 31B: best, needs 64 GB+)',
   'ai.plamoConnected': 'Connected ({count} models found)',
-  'editor.emptyTitle': '加载青空文库作品以开始',
-  'editor.emptyDesc': '在左侧栏搜索目录、粘贴青空文库链接或打开本地文本，即可生成自动处理注音的朗读脚本。',
   'editor.totalLines': '共 {count} 行',
   'editor.chaptersCount': '{count} 章节',
   'editor.vocabLevelTitle': '词汇级别',
@@ -432,8 +430,6 @@ export const ZH_TW_MESSAGES: Partial<Record<MessageKey, string>> = {
   'ai.plamoHelp':
     'Install a model in Terminal: ollama pull hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M (2B: smaller/faster, 31B: best, needs 64 GB+)',
   'ai.plamoConnected': 'Connected ({count} models found)',
-  'editor.emptyTitle': '載入青空文庫作品以開始',
-  'editor.emptyDesc': '在左側欄搜尋目錄、貼上青空文庫網址或開啟本機檔案，即可自動建立朗讀腳本。',
   'editor.totalLines': '共 {count} 行',
   'editor.chaptersCount': '{count} 章節',
   'editor.vocabLevelTitle': '詞彙級別',
@@ -738,8 +734,6 @@ export const KO_MESSAGES: Partial<Record<MessageKey, string>> = {
   'ai.plamoHelp':
     'Install a model in Terminal: ollama pull hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M (2B: smaller/faster, 31B: best, needs 64 GB+)',
   'ai.plamoConnected': 'Connected ({count} models found)',
-  'editor.emptyTitle': '아오조라 문고 작품을 불러와 시작하세요',
-  'editor.emptyDesc': '왼쪽 사이드바에서 작품을 검색하거나 URL/로컬 파일을 열면 루비가 정리된 낭독 대본이 생성됩니다.',
   'editor.totalLines': '총 {count}줄',
   'editor.chaptersCount': '{count}챕터',
   'editor.vocabLevelTitle': '어휘 수준',

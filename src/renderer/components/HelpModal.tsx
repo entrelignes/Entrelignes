@@ -2,25 +2,21 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   ExternalLink,
-  FolderOpen,
   Heart,
   HelpCircle,
   RotateCcw,
   Search,
+  Settings,
   X,
 } from 'lucide-react';
-import type { LibraryBookSummary } from '@shared/types';
 import { useI18n } from '../i18n';
 import { getHelpTopics, searchHelpTopics, type HelpSection } from '../help/helpContent';
-import { useLibraryStorage } from '../useLibraryStorage';
 
 interface HelpModalProps {
   open: boolean;
   onClose: () => void;
   onOpenExternalUrl: (url: string) => void;
-  libraryBooks: LibraryBookSummary[];
-  onLibraryChanged: () => Promise<void> | void;
-  onCopyBooksToFolder: (target: string) => Promise<{ copied: number; skipped: number }>;
+  onOpenSettings: () => void;
   onRunWelcomeGuide: () => void;
   initialTopic?: string | null;
 }
@@ -79,9 +75,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({
   open,
   onClose,
   onOpenExternalUrl,
-  libraryBooks,
-  onLibraryChanged,
-  onCopyBooksToFolder,
+  onOpenSettings,
   onRunWelcomeGuide,
   initialTopic,
 }) => {
@@ -89,22 +83,6 @@ export const HelpModal: React.FC<HelpModalProps> = ({
   const topics = useMemo(() => getHelpTopics(locale), [locale]);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>('getting-started');
-  const {
-    libraryFolder,
-    pendingCopyFolder,
-    confirmInternal,
-    setConfirmInternal,
-    copyNotice,
-    setCopyNotice,
-    applyFolder,
-    chooseFolder,
-    copyAndSetFolder,
-  } = useLibraryStorage({
-    libraryBooks,
-    onCopyBooksToFolder,
-    onLibraryChanged,
-    active: open,
-  });
 
   useEffect(() => {
     if (!open) return;
@@ -154,90 +132,20 @@ export const HelpModal: React.FC<HelpModalProps> = ({
     </div>
   );
 
-  const libraryStorageCard = (
-    <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-      <div className="flex items-center gap-1.5 font-semibold text-slate-200">
-        <FolderOpen className="h-3.5 w-3.5 text-indigo-400" />
-        <span>{t('libraryStorage.title')}</span>
-      </div>
-      <p className="break-all leading-relaxed text-slate-300">
-        {t('libraryStorage.current', {
-          path: libraryFolder ?? t('libraryStorage.internal'),
-        })}
-      </p>
-      {pendingCopyFolder ? (
-        <div className="space-y-2 rounded-lg border border-indigo-500/40 bg-indigo-950/30 p-3">
-          <p className="leading-relaxed text-slate-200">
-            {t('libraryStorage.copyConfirm', { count: libraryBooks.length })}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void copyAndSetFolder(pendingCopyFolder)}
-              className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
-            >
-              {t('libraryStorage.copy')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void applyFolder(pendingCopyFolder)}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
-            >
-              {t('libraryStorage.dontCopy')}
-            </button>
-          </div>
-        </div>
-      ) : confirmInternal ? (
-        <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-950/20 p-3">
-          <p className="leading-relaxed text-slate-200">{t('libraryStorage.useInternalConfirm')}</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void applyFolder(null)}
-              className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500"
-            >
-              {t('libraryStorage.confirm')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmInternal(false)}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
-            >
-              {t('libraryStorage.cancel')}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => void chooseFolder()}
-            className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
-          >
-            {t('libraryStorage.chooseFolder')}
-          </button>
-          <button
-            type="button"
-            onClick={() => void window.aozoraApi.revealLibraryFolder()}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
-          >
-            {t('libraryStorage.showInFinder')}
-          </button>
-          <button
-            type="button"
-            disabled={libraryFolder === null}
-            onClick={() => {
-              setCopyNotice(null);
-              setConfirmInternal(true);
-            }}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {t('libraryStorage.useInternal')}
-          </button>
-        </div>
-      )}
-      {copyNotice && <p className="leading-relaxed text-slate-400">{copyNotice}</p>}
-      <p className="leading-relaxed text-slate-400">{t('libraryStorage.tip')}</p>
+  const librarySettingsCard = (
+    <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+      <p className="leading-relaxed text-slate-300">{t('help.librarySettingsHint')}</p>
+      <button
+        type="button"
+        onClick={() => {
+          onClose();
+          onOpenSettings();
+        }}
+        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
+      >
+        <Settings className="h-3.5 w-3.5" />
+        {t('help.openLibrarySettings')}
+      </button>
     </div>
   );
 
@@ -312,7 +220,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({
                     onOpenExternalUrl={onOpenExternalUrl}
                   />
                 ))}
-                {selectedTopic.id === 'library' && libraryStorageCard}
+                {selectedTopic.id === 'library' && librarySettingsCard}
               </div>
             ) : (
               <p className="text-slate-400">{t('help.noResults')}</p>

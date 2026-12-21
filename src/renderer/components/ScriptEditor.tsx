@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  BookOpen,
   Bookmark,
   ChevronDown,
   ChevronUp,
@@ -12,7 +13,6 @@ import {
   Headphones,
   HelpCircle,
   Languages,
-  ListMusic,
   Loader2,
   BookMarked,
   Maximize2,
@@ -20,14 +20,13 @@ import {
   Minimize2,
   Moon,
   Package,
-  PanelLeftClose,
-  PanelLeftOpen,
   Pause,
   Play,
   Repeat1,
   RotateCcw,
   Save,
   Search,
+  Settings,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
@@ -152,6 +151,8 @@ interface ScriptEditorProps {
   morphemeRevision?: number;
   onSaveToLibrary: () => void;
   onOpenHelp: () => void;
+  onOpenSettings: () => void;
+  onReturnToLibrary: () => void;
   vocabCount: number;
   onOpenVocab: () => void;
   onOpenExternalUrl?: (url: string) => void;
@@ -269,6 +270,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   morphemeRevision = 0,
   onSaveToLibrary,
   onOpenHelp,
+  onOpenSettings,
+  onReturnToLibrary,
   vocabCount,
   onOpenVocab,
   onOpenExternalUrl,
@@ -951,56 +954,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     </div>
   );
 
-  if (!document) {
-    return (
-      <main className="relative flex flex-1 flex-col items-center justify-center p-10 text-center">
-        <button
-          type="button"
-          onClick={() =>
-            onDisplaySettingsChange({
-              ...displaySettings,
-              sidebarCollapsed: !displaySettings.sidebarCollapsed,
-            })
-          }
-          className="absolute top-4 left-4 inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 p-2 text-slate-300 transition hover:bg-slate-800 hover:text-white"
-          title="Toggle Sidebar / サイドバー表示切替"
-        >
-          {displaySettings.sidebarCollapsed ? (
-            <PanelLeftOpen className="h-4 w-4" />
-          ) : (
-            <PanelLeftClose className="h-4 w-4" />
-          )}
-        </button>
-        <div className="absolute top-4 right-6 flex items-center gap-2">
-          {renderThemeSwitcher()}
-          <div
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px]"
-            title="UI Language / 表示言語"
-          >
-            <Globe className="h-3.5 w-3.5 text-indigo-400" />
-            <select
-              value={locale}
-              onChange={(e) => setLocale(e.target.value as UiLocale)}
-              className="bg-slate-900 text-[11px] font-semibold text-slate-200 focus:outline-none"
-            >
-              {UI_LOCALES.map((loc) => (
-                <option key={loc.code} value={loc.code}>
-                  {loc.nativeLabel}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="max-w-md space-y-4">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400 ring-1 ring-indigo-500/30">
-            <ListMusic className="h-8 w-8" />
-          </div>
-          <h2 className="text-xl font-bold text-slate-100">{t('editor.emptyTitle')}</h2>
-          <p className="text-sm leading-relaxed text-slate-400">{t('editor.emptyDesc')}</p>
-        </div>
-      </main>
-    );
-  }
+  if (!document) return null;
 
   const startReadingEdit = (line: ScriptLine) => {
     setEditingTranslationId(null);
@@ -1179,6 +1133,24 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               <Maximize2 className="h-3.5 w-3.5" />
               {t('editor.miniPlayer')}
             </button>
+            <button
+              type="button"
+              onClick={onReturnToLibrary}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
+              title={t('editor.backToLibrary')}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              {t('editor.backToLibrary')}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
+              title={t('editor.settings')}
+            >
+              <Settings className="h-3.5 w-3.5" />
+              {t('editor.settings')}
+            </button>
           </div>
         </div>
       </main>
@@ -1307,26 +1279,21 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         </div>
         <button
           type="button"
-          onClick={() =>
-            onDisplaySettingsChange({
-              ...displaySettings,
-              sidebarCollapsed: !displaySettings.sidebarCollapsed,
-            })
-          }
-          className={`${floatButtonClass} ${
-            displaySettings.sidebarCollapsed
-              ? 'border-indigo-500/50 bg-indigo-600/20 text-indigo-200 hover:bg-indigo-600/30'
-              : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-100'
-          }`}
-          title="Toggle Sidebar / 左パネル表示切替"
-          aria-label="Toggle Sidebar / 左パネル表示切替"
-          aria-pressed={displaySettings.sidebarCollapsed}
+          onClick={onReturnToLibrary}
+          className={`${floatButtonClass} border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-100`}
+          title={t('editor.backToLibrary')}
+          aria-label={t('editor.backToLibrary')}
         >
-          {displaySettings.sidebarCollapsed ? (
-            <PanelLeftOpen className="h-4 w-4" />
-          ) : (
-            <PanelLeftClose className="h-4 w-4" />
-          )}
+          <BookOpen className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className={`${floatButtonClass} border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-100`}
+          title={t('editor.settings')}
+          aria-label={t('editor.settings')}
+        >
+          <Settings className="h-4 w-4" />
         </button>
         <button
           type="button"
@@ -1357,6 +1324,13 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       {/* 作品ヘッダ＆プレイヤーバー */}
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 bg-slate-900/60 px-6 py-3.5">
         <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={onReturnToLibrary}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-indigo-500/50 hover:text-indigo-200"
+          >
+            {t('editor.backToLibrary')}
+          </button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2

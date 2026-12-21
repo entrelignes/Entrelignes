@@ -25,6 +25,7 @@ export function isUiLocale(value: unknown): value is UiLocale {
 
 export interface MenuLocaleStrings {
   file: string;
+  settings: string;
   closeWindow: string;
   quit: string;
   edit: string;
@@ -78,6 +79,7 @@ export interface MenuLocaleStrings {
 export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
   ja: {
     file: 'ファイル',
+    settings: '設定…',
     closeWindow: 'ウィンドウを閉じる',
     quit: '終了',
     edit: '編集',
@@ -129,6 +131,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
   },
   en: {
     file: 'File',
+    settings: 'Settings…',
     closeWindow: 'Close Window',
     quit: 'Quit',
     edit: 'Edit',
@@ -180,6 +183,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
   },
   zh: {
     file: '文件',
+    settings: '设置…',
     closeWindow: '关闭窗口',
     quit: '退出',
     edit: '编辑',
@@ -231,6 +235,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
   },
   'zh-TW': {
     file: '檔案',
+    settings: '設定…',
     closeWindow: '關閉視窗',
     quit: '結束',
     edit: '編輯',
@@ -282,6 +287,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
   },
   ko: {
     file: '파일',
+    settings: '설정…',
     closeWindow: '창 닫기',
     quit: '종료',
     edit: '편집',
@@ -333,6 +339,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
   },
   fr: {
     file: 'Fichier',
+    settings: 'Paramètres…',
     closeWindow: 'Fermer la fenêtre',
     quit: 'Quitter',
     edit: 'Édition',
@@ -384,6 +391,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
   },
   es: {
     file: 'Archivo',
+    settings: 'Configuración…',
     closeWindow: 'Cerrar ventana',
     quit: 'Salir',
     edit: 'Editar',
@@ -435,6 +443,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
   },
   de: {
     file: 'Datei',
+    settings: 'Einstellungen…',
     closeWindow: 'Fenster schließen',
     quit: 'Beenden',
     edit: 'Bearbeiten',
@@ -486,6 +495,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
   },
   it: {
     file: 'File',
+    settings: 'Impostazioni…',
     closeWindow: 'Chiudi finestra',
     quit: 'Esci',
     edit: 'Modifica',
@@ -537,6 +547,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
   },
   pt: {
     file: 'Arquivo',
+    settings: 'Configurações…',
     closeWindow: 'Fechar janela',
     quit: 'Sair',
     edit: 'Editar',

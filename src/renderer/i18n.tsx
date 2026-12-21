@@ -168,9 +168,6 @@ export const JA_MESSAGES = {
   'ai.plamoConnected': '接続OK（{count}個のモデルを検出）',
 
   // Script Editor
-  'editor.emptyTitle': '青空文庫を読み込んで始めましょう',
-  'editor.emptyDesc':
-    '左サイドバーから青空文庫の作品検索・URL・ローカルのテキストファイルを選ぶと、ルビと注記を自動処理した「読み上げ台本」が作成されます。',
   'editor.totalLines': '全 {count} 行',
   'editor.chaptersCount': '{count} チャプター',
   'editor.vocabLevelTitle': '語彙レベル',
@@ -551,6 +548,67 @@ export const JA_MESSAGES = {
   'voice.qwenModelLabel': 'Qwen モデル',
   'voice.qwenModelLarge': '1.7B・最高品質（約3 GB）',
   'voice.qwenModelSmall': '0.6B・小さい（約1 GB）',
+
+  // Library home
+  'home.openFile': 'ファイルを開く…',
+  'home.importBook': '本をインポート（.elbook）',
+  'home.searchPlaceholder': '本を探す — 書名・著者名（どの言語でも）',
+  'home.search': '検索',
+  'home.allLanguages': 'すべての言語',
+  'home.languageJa': '日本語',
+  'home.openAction': '開く',
+  'home.noResults': '見つかりませんでした',
+  'home.searching': '検索中…',
+  'home.browseAozora': '著者から青空文庫を探す（五十音順）',
+  'home.loadFromUrl': 'URLから読み込む',
+  'home.urlTitle': 'URLから読み込む',
+  'home.urlPlaceholder': 'https://...',
+  'home.urlLoad': '読み込む',
+  'home.continueReading': '続きを読む',
+  'home.delete': '削除',
+  'home.libraryFolder': 'ライブラリの保存先: {path}',
+  'home.change': '変更',
+  'home.more': 'もっと見る',
+  'home.offlineCatalogNote': 'オフライン目録で検索（人気順ではありません）',
+  'home.syncCatalog': '青空文庫の目録を取得',
+  'home.progress': '{current} / {total}',
+  'home.searchEmpty': '書名か著者名を入力してください。',
+
+  // Settings
+  'settings.title': '設定',
+  'settings.voices': '音声',
+  'settings.ai': '翻訳とAI',
+  'settings.reading': '日本語の読みツール',
+  'settings.library': 'ライブラリ',
+  'settings.appearance': '外観',
+  'settings.localTools': 'ローカルツール',
+  'settings.language': '言語',
+  'settings.theme': 'テーマ',
+  'settings.themeDefault': 'デフォルト（ネイビー）',
+  'settings.themeBlack': '黒基調（オニキス）',
+  'settings.themePink': 'ピンク基調（ローズ）',
+  'settings.localToolsDesc': 'ローカルAI・音声ツールをインストールします。なくてもアプリは使えます。',
+  'settings.statusOllama': 'Ollama',
+  'settings.statusPlamo': 'PLaMoモデル',
+  'settings.statusUv': 'uv',
+  'settings.statusMlx': 'mlx-audio',
+  'settings.statusQwen': 'Qwen音声モデル',
+  'settings.installed': 'インストール済み',
+  'settings.notInstalled': '未インストール',
+  'settings.running': '実行中',
+  'settings.stopped': '停止中',
+  'settings.installOllama': 'Ollamaをインストール',
+  'settings.installPlamo': 'PLaMoをインストール',
+  'settings.installVoice': 'ローカル音声をインストール',
+  'settings.plamoSize': 'サイズ',
+
+  // Help / Settings link
+  'help.openLibrarySettings': '設定 → ライブラリを開く',
+  'help.librarySettingsHint': '本の保存先は「設定 → ライブラリ」で変更できます。',
+
+  // Editor
+  'editor.settings': '設定',
+  'editor.backToLibrary': '← 本棚',
 } as const;
 
 export type MessageKey = keyof typeof JA_MESSAGES;
@@ -710,9 +768,6 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'ai.plamoConnected': 'Connected ({count} models found)',
 
   // Script Editor
-  'editor.emptyTitle': 'Load a book from Aozora Bunko to begin',
-  'editor.emptyDesc':
-    'Search the catalog, paste an Aozora URL, or open a local text file from the sidebar to generate a ruby-cleaned script.',
   'editor.totalLines': '{count} lines',
   'editor.chaptersCount': '{count} chapters',
   'editor.vocabLevelTitle': 'Vocabulary level',
@@ -1097,6 +1152,67 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'voice.qwenModelLabel': 'Qwen model',
   'voice.qwenModelLarge': '1.7B · best quality (~3 GB)',
   'voice.qwenModelSmall': '0.6B · small (~1 GB)',
+
+  // Library home
+  'home.openFile': 'Open a file…',
+  'home.importBook': 'Import a book (.elbook)',
+  'home.searchPlaceholder': 'Find a book — title or author, in any language',
+  'home.search': 'Search',
+  'home.allLanguages': 'All languages',
+  'home.languageJa': '日本語',
+  'home.openAction': 'Open',
+  'home.noResults': 'No results',
+  'home.searching': 'Searching…',
+  'home.browseAozora': 'Browse Aozora Bunko by author (50-on)',
+  'home.loadFromUrl': 'Load from URL',
+  'home.urlTitle': 'Load from URL',
+  'home.urlPlaceholder': 'https://...',
+  'home.urlLoad': 'Load',
+  'home.continueReading': 'Continue reading',
+  'home.delete': 'Delete',
+  'home.libraryFolder': 'Library folder: {path}',
+  'home.change': 'Change',
+  'home.more': 'More',
+  'home.offlineCatalogNote': 'Searched the offline catalogue (not sorted by popularity)',
+  'home.syncCatalog': 'Download Aozora catalogue',
+  'home.progress': '{current} / {total}',
+  'home.searchEmpty': 'Enter a title or author.',
+
+  // Settings
+  'settings.title': 'Settings',
+  'settings.voices': 'Voices',
+  'settings.ai': 'Translation & AI',
+  'settings.reading': 'Japanese reading tools',
+  'settings.library': 'Library',
+  'settings.appearance': 'Appearance',
+  'settings.localTools': 'Local tools',
+  'settings.language': 'Language',
+  'settings.theme': 'Theme',
+  'settings.themeDefault': 'Default (navy)',
+  'settings.themeBlack': 'Black (onyx)',
+  'settings.themePink': 'Pink (rose)',
+  'settings.localToolsDesc': 'Install the optional local AI and voice tools. The app works without them.',
+  'settings.statusOllama': 'Ollama',
+  'settings.statusPlamo': 'PLaMo models',
+  'settings.statusUv': 'uv',
+  'settings.statusMlx': 'mlx-audio',
+  'settings.statusQwen': 'Qwen voice model',
+  'settings.installed': 'Installed',
+  'settings.notInstalled': 'Not installed',
+  'settings.running': 'Running',
+  'settings.stopped': 'Not running',
+  'settings.installOllama': 'Install Ollama',
+  'settings.installPlamo': 'Install PLaMo',
+  'settings.installVoice': 'Install local voice',
+  'settings.plamoSize': 'Size',
+
+  // Help / Settings link
+  'help.openLibrarySettings': 'Open Settings → Library',
+  'help.librarySettingsHint': 'Manage where books are saved in Settings → Library.',
+
+  // Editor
+  'editor.settings': 'Settings',
+  'editor.backToLibrary': '← Library',
 };
 
 export const ALL_MESSAGES: Record<UiLocale, Record<MessageKey, string>> = {

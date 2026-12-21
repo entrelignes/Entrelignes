@@ -1,0 +1,659 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Database,
+  ExternalLink,
+  FolderOpen,
+  Globe,
+  HelpCircle,
+  Loader2,
+  RefreshCw,
+  Search,
+  Settings,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type {
+  AozoraCatalogItem,
+  AozoraCatalogStatus,
+  GutenbergBook,
+  LibraryBookSummary,
+} from '@shared/types';
+import { useI18n } from '../i18n';
+import { oneOf, usePersistedState } from '../persistedState';
+import type { FindBookFocusRequest } from '../searchFocus';
+import { StarterBooksRow } from './StarterBooksRow';
+
+const HOME_LANGUAGES = ['', 'en', 'fr', 'de', 'es', 'it', 'pt', 'ja'] as const;
+type HomeLanguage = (typeof HOME_LANGUAGES)[number];
+
+const LANGUAGE_LABELS: Record<HomeLanguage, string> = {
+  '': 'All languages',
+  en: 'English',
+  fr: 'Français',
+  de: 'Deutsch',
+  es: 'Español',
+  it: 'Italiano',
+  pt: 'Português',
+  ja: '日本語',
+};
+
+const BOOK_COLORS = [
+  'bg-rose-500/15 text-rose-200 ring-rose-500/25',
+  'bg-amber-500/15 text-amber-200 ring-amber-500/25',
+  'bg-emerald-500/15 text-emerald-200 ring-emerald-500/25',
+  'bg-sky-500/15 text-sky-200 ring-sky-500/25',
+  'bg-violet-500/15 text-violet-200 ring-violet-500/25',
+];
+
+interface HomeSearchResult {
+  key: string;
+  title: string;
+  author: string;
+  languages: string[];
+  url: string | null;
+}
+
+interface LibraryHomeProps {
+  locale: string;
+  libraryBooks: LibraryBookSummary[];
+  libraryFolder: string | null;
+  loadingDoc: boolean;
+  showSamples: boolean;
+  findBookRequest?: FindBookFocusRequest | null;
+  onFindBookRequestHandled?: () => void;
+  onOpenLibraryBook: (id: string) => void;
+  onDeleteLibraryBook: (id: string) => void;
+  onLoadUrl: (url: string) => void;
+  onLoadDemo: () => void;
+  onOpenFile: () => void;
+  onImportPackage: () => void;
+  onOpenAozoraBrowser: () => void;
+  onOpenSettings: () => void;
+  onOpenLibrarySettings: () => void;
+  onOpenHelp: () => void;
+}
+
+function pickBestAozoraUrl(item: AozoraCatalogItem): string {
+  return item.xhtmlUrl || item.textZipUrl || item.cardUrl;
+}
+
+export const LibraryHome: React.FC<LibraryHomeProps> = ({
+  locale,
+  libraryBooks,
+  libraryFolder,
+  loadingDoc,
+  showSamples,
+  findBookRequest,
+  onFindBookRequestHandled,
+  onOpenLibraryBook,
+  onDeleteLibraryBook,
+  onLoadUrl,
+  onLoadDemo,
+  onOpenFile,
+  onImportPackage,
+  onOpenAozoraBrowser,
+  onOpenSettings,
+  onOpenLibrarySettings,
+  onOpenHelp,
+}) => {
+  const { t } = useI18n();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const searchSeqRef = useRef(0);
+  const [language, setLanguage] = usePersistedState<HomeLanguage>(
+    'aozora-voice:home-search-language',
+    locale === 'ja' ? 'ja' : 'en',
+    oneOf(...HOME_LANGUAGES),
+  );
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<HomeSearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [gutenbergNext, setGutenbergNext] = useState<string | null>(null);
+  const [gutenbergPage, setGutenbergPage] = useState(1);
+  const [gutenbergQuery, setGutenbergQuery] = useState('');
+  const [gutenbergLanguage, setGutenbergLanguage] = useState<HomeLanguage>('');
+  const [gutenbergSource, setGutenbergSource] = useState<'gutendex' | 'catalog' | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState<AozoraCatalogStatus>({
+    loaded: false,
+    totalWorks: 0,
+  });
+  const [syncingCatalog, setSyncingCatalog] = useState(false);
+  const [menuBookId, setMenuBookId] = useState<string | null>(null);
+  const [urlDialogOpen, setUrlDialogOpen] = useState(false);
+  const [urlInput, setUrlInput] = useState('');
+
+  useEffect(() => {
+    void window.aozoraApi
+      .getAozoraCatalogStatus()
+      .then((status) => setCatalogStatus(status))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!findBookRequest) return;
+    if (findBookRequest.target === 'aozora') {
+      setLanguage('ja');
+    }
+    inputRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    inputRef.current?.focus();
+    onFindBookRequestHandled?.();
+    // Only react to a new focus request
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [findBookRequest?.nonce]);
+
+  useEffect(() => {
+    if (!menuBookId) return;
+    const close = () => setMenuBookId(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [menuBookId]);
+
+  useEffect(() => {
+    if (!urlDialogOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setUrlDialogOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [urlDialogOpen]);
+
+  const runSearch = async () => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setSearchError(t('home.searchEmpty'));
+      setResults([]);
+      setHasSearched(false);
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    setSearching(true);
+    setSearchError(null);
+    setHasSearched(true);
+    setResults([]);
+    setGutenbergNext(null);
+    setGutenbergPage(1);
+    setGutenbergQuery(trimmed);
+    setGutenbergLanguage(language);
+    const includeAozora = language === 'ja' || /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(trimmed);
+    const gutenbergPromise = window.aozoraApi.searchGutenberg({
+      query: trimmed,
+      languages: language ? [language] : undefined,
+      page: 1,
+    });
+    const aozoraPromise = includeAozora
+      ? window.aozoraApi.searchAozoraCatalog({
+          keyword: trimmed,
+          onlyModernKana: true,
+          onlyPublicDomain: true,
+          limit: 30,
+        })
+      : Promise.resolve(null);
+    const [gutenbergResult, aozoraResult] = await Promise.allSettled([
+      gutenbergPromise,
+      aozoraPromise,
+    ]);
+    if (seq !== searchSeqRef.current) return;
+    const nextResults: HomeSearchResult[] = [];
+    const errors: string[] = [];
+    if (gutenbergResult.status === 'fulfilled') {
+      const res = gutenbergResult.value;
+      setGutenbergNext(res.next);
+      setGutenbergSource(res.source);
+      nextResults.push(
+        ...res.books.map((book: GutenbergBook) => ({
+          key: `g-${book.id}`,
+          title: book.title,
+          author: book.authors.join(', '),
+          languages: book.languages,
+          url: book.epubUrl,
+        })),
+      );
+    } else {
+      errors.push(
+        gutenbergResult.reason instanceof Error
+          ? gutenbergResult.reason.message
+          : String(gutenbergResult.reason),
+      );
+    }
+    if (aozoraResult.status === 'fulfilled' && aozoraResult.value) {
+      const res = aozoraResult.value;
+      nextResults.push(
+        ...res.items.map((item) => ({
+          key: `a-${item.workId}`,
+          title: item.title,
+          author: item.author,
+          languages: ['ja'],
+          url: pickBestAozoraUrl(item),
+        })),
+      );
+    } else if (aozoraResult.status === 'rejected') {
+      errors.push(
+        aozoraResult.reason instanceof Error
+          ? aozoraResult.reason.message
+          : String(aozoraResult.reason),
+      );
+    }
+    setResults(nextResults);
+    setSearchError(errors.length > 0 ? errors.join(' / ') : null);
+    setSearching(false);
+  };
+
+  const handleMore = async () => {
+    if (!gutenbergNext || loadingMore) return;
+    setLoadingMore(true);
+    setSearchError(null);
+    try {
+      const res = await window.aozoraApi.searchGutenberg({
+        query: gutenbergQuery,
+        languages: gutenbergLanguage ? [gutenbergLanguage] : undefined,
+        page: gutenbergPage + 1,
+        next: gutenbergNext,
+      });
+      setResults((prev) => [
+        ...prev,
+        ...res.books.map((book: GutenbergBook) => ({
+          key: `g-${book.id}`,
+          title: book.title,
+          author: book.authors.join(', '),
+          languages: book.languages,
+          url: book.epubUrl,
+        })),
+      ]);
+      setGutenbergNext(res.next);
+      setGutenbergSource(res.source);
+      setGutenbergPage((page) => page + 1);
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const handleSyncCatalog = async () => {
+    setSyncingCatalog(true);
+    setSearchError(null);
+    try {
+      const status = await window.aozoraApi.syncAozoraCatalog(true);
+      setCatalogStatus(status);
+      if (query.trim()) await runSearch();
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSyncingCatalog(false);
+    }
+  };
+
+  const handleUrlSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = urlInput.trim();
+    if (!url) return;
+    setUrlDialogOpen(false);
+    setUrlInput('');
+    onLoadUrl(url);
+  };
+
+  return (
+    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-slate-950 text-slate-100">
+      <div className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col px-6 pb-10 sm:px-10">
+        <header className="flex min-h-[60px] flex-wrap items-center justify-between gap-3 py-4">
+          <div className="font-serif text-2xl font-semibold tracking-tight text-slate-50">
+            Entrelignes
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={loadingDoc}
+              onClick={onOpenFile}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 disabled:opacity-50"
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-indigo-400" />
+              {t('home.openFile')}
+            </button>
+            <button
+              type="button"
+              disabled={loadingDoc}
+              onClick={onImportPackage}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 disabled:opacity-50"
+            >
+              <Upload className="h-3.5 w-3.5 text-indigo-400" />
+              {t('home.importBook')}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title={t('settings.title')}
+              aria-label={t('settings.title')}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 transition hover:border-slate-500 hover:bg-slate-800 hover:text-slate-100"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenHelp}
+              title={t('help.title')}
+              aria-label={t('help.title')}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 transition hover:border-slate-500 hover:bg-slate-800 hover:text-slate-100"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        <section className="mt-6 space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runSearch();
+            }}
+            className="flex flex-col gap-2 sm:flex-row"
+          >
+            <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value as HomeLanguage)}
+              aria-label={t('settings.language')}
+              className="shrink-0 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
+            >
+              {HOME_LANGUAGES.map((code) => (
+                <option key={code || 'all'} value={code}>
+                  {code === '' ? t('home.allLanguages') : code === 'ja' ? t('home.languageJa') : LANGUAGE_LABELS[code]}
+                </option>
+              ))}
+            </select>
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t('home.searchPlaceholder')}
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 pl-10 pr-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={searching}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+            >
+              {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+              {t('home.search')}
+            </button>
+          </form>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+            <button
+              type="button"
+              onClick={onOpenAozoraBrowser}
+              className="inline-flex items-center gap-1.5 text-indigo-300 transition hover:text-indigo-200"
+            >
+              <Database className="h-3.5 w-3.5" />
+              {t('home.browseAozora')}
+              <ExternalLink className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setUrlDialogOpen(true)}
+              className="inline-flex items-center gap-1.5 text-slate-300 transition hover:text-slate-100"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              {t('home.loadFromUrl')}
+            </button>
+            {showSamples && (
+              <button
+                type="button"
+                disabled={loadingDoc}
+                onClick={onLoadDemo}
+                className="inline-flex items-center gap-1.5 text-slate-400 transition hover:text-slate-200 disabled:opacity-50"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                {t('source.offlineDemo')}
+              </button>
+            )}
+            {!catalogStatus.loaded && (
+              <button
+                type="button"
+                disabled={syncingCatalog}
+                onClick={() => void handleSyncCatalog()}
+                className="inline-flex items-center gap-1.5 text-slate-400 transition hover:text-slate-200 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncingCatalog ? 'animate-spin' : ''}`} />
+                {t('home.syncCatalog')}
+              </button>
+            )}
+          </div>
+
+          {searchError && <p className="text-xs text-rose-300">{searchError}</p>}
+          {gutenbergSource === 'catalog' && hasSearched && (
+            <p className="text-[11px] text-slate-500">{t('home.offlineCatalogNote')}</p>
+          )}
+
+          {hasSearched && (
+            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+              {results.length === 0 && !searching ? (
+                <div className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-sm text-slate-500">
+                  {t('home.noResults')}
+                </div>
+              ) : (
+                <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
+                  {results.map((result) => (
+                    <div
+                      key={result.key}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/70 p-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="line-clamp-2 text-sm font-semibold leading-snug text-slate-100">
+                          {result.title}
+                        </div>
+                        <div className="truncate text-xs text-slate-400">
+                          {result.author || '—'}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {result.languages.map((lang) => (
+                            <span
+                              key={lang}
+                              className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-400"
+                            >
+                              {lang}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={loadingDoc || !result.url}
+                        onClick={() => {
+                          if (result.url) onLoadUrl(result.url);
+                        }}
+                        className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+                      >
+                        {t('home.openAction')}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {gutenbergNext && (
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void handleMore()}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/70 px-3 py-1.5 text-xs text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {t('home.more')}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+
+        {libraryBooks.length > 0 && (
+          <section className="mt-10 space-y-3">
+            <h2 className="text-sm font-semibold text-slate-200">{t('home.continueReading')}</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {libraryBooks.map((book, index) => {
+                const progress =
+                  book.lineCount > 0
+                    ? Math.max(0, Math.min(1, (book.lastLineIndex ?? 0) / book.lineCount))
+                    : 0;
+                const translated = book.translatedLangs.filter(Boolean);
+                const color = BOOK_COLORS[index % BOOK_COLORS.length];
+                return (
+                  <div
+                    key={book.id}
+                    className="relative rounded-xl border border-slate-800 bg-slate-900/60 transition hover:border-indigo-500/40"
+                  >
+                    <button
+                      type="button"
+                      disabled={loadingDoc}
+                      onClick={() => onOpenLibraryBook(book.id)}
+                      className="flex w-full items-start gap-3 rounded-xl p-4 pr-12 text-left disabled:opacity-50"
+                    >
+                      <div
+                        className={`flex h-16 w-12 shrink-0 items-center justify-center rounded-lg font-serif text-lg font-semibold ring-1 ${color}`}
+                      >
+                        {(book.title.trim().charAt(0) || 'B').toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="line-clamp-2 font-serif text-base font-semibold leading-snug text-slate-50">
+                          {book.title}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-slate-400">{book.author}</div>
+                        {translated.length > 0 && (
+                          <div className="mt-1 text-[11px] font-medium text-indigo-300/90">
+                            → {translated.map((lang) => lang.toUpperCase()).join(', ')}
+                          </div>
+                        )}
+                        <div className="mt-2 flex items-center gap-2">
+                          <div className="h-1 flex-1 overflow-hidden rounded-full bg-slate-800">
+                            <div
+                              className="h-full rounded-full bg-indigo-400"
+                              style={{ width: `${Math.round(progress * 100)}%` }}
+                            />
+                          </div>
+                          <span className="shrink-0 text-[10px] tabular-nums text-slate-500">
+                            {t('home.progress', {
+                              current: book.lastLineIndex ?? 0,
+                              total: book.lineCount,
+                            })}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                    <div className="absolute right-2 top-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMenuBookId((prev) => (prev === book.id ? null : book.id));
+                        }}
+                        title={t('home.delete')}
+                        aria-label={t('home.delete')}
+                        className="rounded-md p-1.5 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
+                      >
+                        <span className="text-base leading-none">…</span>
+                      </button>
+                      {menuBookId === book.id && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute right-0 top-8 z-10 min-w-[120px] rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuBookId(null);
+                              onDeleteLibraryBook(book.id);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-rose-300 transition hover:bg-rose-500/15"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {t('home.delete')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        <section className="mt-10">
+          <StarterBooksRow onLoadUrl={onLoadUrl} loadingDoc={loadingDoc} />
+        </section>
+
+        <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-5 text-[11px] text-slate-500">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+            <span className="break-all">
+              {t('home.libraryFolder', {
+                path: libraryFolder ?? t('libraryStorage.internal'),
+              })}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={onOpenLibrarySettings}
+            className="shrink-0 font-medium text-indigo-300 transition hover:text-indigo-200"
+          >
+            {t('home.change')}
+          </button>
+        </footer>
+      </div>
+
+      {urlDialogOpen && (
+        <div
+          data-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                <Globe className="h-4 w-4 text-indigo-400" />
+                {t('home.urlTitle')}
+              </div>
+              <button
+                type="button"
+                onClick={() => setUrlDialogOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleUrlSubmit} className="space-y-4 p-5">
+              <input
+                type="text"
+                autoFocus
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder={t('home.urlPlaceholder')}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setUrlDialogOpen(false)}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+                >
+                  {t('export.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={!urlInput.trim() || loadingDoc}
+                  className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+                >
+                  {t('home.urlLoad')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+};

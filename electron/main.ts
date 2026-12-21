@@ -1473,6 +1473,14 @@ function setupApplicationMenu() {
             submenu: [
               { role: 'about' as const },
               { type: 'separator' as const },
+              {
+                label: m.settings,
+                accelerator: 'CommandOrControl+,',
+                click: () => {
+                  mainWindow?.webContents.send('app:openSettings');
+                },
+              },
+              { type: 'separator' as const },
               { role: 'hide' as const },
               { role: 'hideOthers' as const },
               { role: 'unhide' as const },
@@ -1484,7 +1492,19 @@ function setupApplicationMenu() {
       : []),
     {
       label: m.file,
-      submenu: [isMac ? { label: m.closeWindow, role: 'close' } : { label: m.quit, role: 'quit' }],
+      submenu: isMac
+        ? [{ label: m.closeWindow, role: 'close' }]
+        : [
+            {
+              label: m.settings,
+              accelerator: 'CommandOrControl+,',
+              click: () => {
+                mainWindow?.webContents.send('app:openSettings');
+              },
+            },
+            { type: 'separator' },
+            { label: m.quit, role: 'quit' },
+          ],
     },
     {
       label: m.edit,

@@ -1,26 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  BookMarked,
-  BookOpen,
   CheckCircle2,
   Download,
   ExternalLink,
-  FolderOpen,
-  Globe,
   Loader2,
-  PackageOpen,
   Plus,
   RefreshCw,
   Search,
-  Sliders,
   Sparkles,
   Trash2,
   Upload,
-  Volume2,
   WifiOff,
   X,
 } from 'lucide-react';
-import { AOZORA_SAMPLES } from '@shared/samples';
 import {
   buildDictionaryShareUrl,
   exportDictionaryToCsv,
@@ -45,7 +37,6 @@ import type {
   AiTaskProgressEvent,
   CastCharacter,
   DictionaryEntry,
-  LibraryBookSummary,
   MorphemeDownloadProgress,
   MorphemeEnginePreference,
   MorphemeEngineSetting,
@@ -57,14 +48,13 @@ import type {
   TtsVoiceSettings,
 } from '@shared/types';
 import { AiCastPanel } from './AiCastPanel';
-import { AozoraCatalogSearch } from './AozoraCatalogSearch';
-import { GutenbergSearch } from './GutenbergSearch';
-import { StarterBooksRow } from './StarterBooksRow';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
-import type { FindBookFocusRequest } from '../searchFocus';
 
-interface SidebarProps {
+export type SettingsPanelKey = 'voices' | 'ai' | 'reading';
+
+export interface SettingsPanelsProps {
+  panel: SettingsPanelKey;
   engineUrls: Record<TtsEngineId, string>;
   onEngineUrlChange: (engine: TtsEngineId, url: string) => void;
   engineStatus: TtsEngineStatus;
@@ -84,10 +74,6 @@ interface SidebarProps {
   ) => void;
   onRemoveDictionary: (id: string, scope?: 'book' | 'global') => void;
   onImportDictionary: (items: ImportedDictionaryItem[], scope?: 'book' | 'global') => void;
-  onLoadUrl: (url: string) => void;
-  onLoadLocalFile: () => void;
-  onLoadDemo: () => void;
-  loadingDoc: boolean;
   onInstallAivisHubModel: (input: string) => Promise<boolean>;
   onInstallAivisLocalModel: () => Promise<void>;
   installingAivisModel: boolean;
@@ -110,26 +96,17 @@ interface SidebarProps {
   bookJobRunning?: boolean;
   onCancelAiTask: () => Promise<void>;
   hasDocument: boolean;
-  libraryBooks: LibraryBookSummary[];
-  currentDocumentId?: string;
   currentDocumentTitle?: string;
-  onOpenLibraryBook: (id: string) => void;
-  onDeleteLibraryBook: (id: string) => void;
-  onImportPackage: () => void;
-  onOpenLibraryStorage: () => void;
-  onOpenAozoraBrowser: () => void;
-  showSamples: boolean;
-  findBookRequest?: FindBookFocusRequest | null;
-  onFindBookRequestHandled?: () => void;
   speechSource: 'original' | 'translation';
   onMorphemeEngineChanged?: () => void;
   /** 本文の右クリック「読み辞書に登録」で選ばれた語（読み辞書の入力欄に入れる） */
   dictPrefill?: { text: string; reading?: string; nonce: number } | null;
-  /** 入力欄に入れ終わったら呼ぶ（左パネルを開き直したときに同じ語が入り直さないようにする） */
+  /** 入力欄に入れ終わったら呼ぶ（パネルを開き直したときに同じ語が入り直さないようにする） */
   onDictPrefillConsumed?: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({
+export const SettingsPanels: React.FC<SettingsPanelsProps> = ({
+  panel,
   engineUrls,
   onEngineUrlChange,
   engineStatus,
@@ -144,10 +121,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onAddDictionary,
   onRemoveDictionary,
   onImportDictionary,
-  onLoadUrl,
-  onLoadLocalFile,
-  onLoadDemo,
-  loadingDoc,
   onInstallAivisHubModel,
   onInstallAivisLocalModel,
   installingAivisModel,
@@ -170,25 +143,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   bookJobRunning = false,
   onCancelAiTask,
   hasDocument,
-  libraryBooks,
-  currentDocumentId,
   currentDocumentTitle,
-  onOpenLibraryBook,
-  onDeleteLibraryBook,
-  onImportPackage,
-  onOpenLibraryStorage,
-  onOpenAozoraBrowser,
-  showSamples,
-  findBookRequest,
-  onFindBookRequestHandled,
   speechSource,
   onMorphemeEngineChanged,
   dictPrefill,
   onDictPrefillConsumed,
 }) => {
   const { locale, t } = useI18n();
-  const showRomaji = locale !== 'ja';
-  const [urlInput, setUrlInput] = usePersistedState('aozora-voice:url-input', '');
   const [dictSurface, setDictSurface] = useState('');
   const [dictReading, setDictReading] = useState('');
   const [dictRomaji, setDictRomaji] = useState('');
@@ -200,11 +161,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [dictIoError, setDictIoError] = useState<string | null>(null);
   const dictFileInputRef = useRef<HTMLInputElement | null>(null);
   const [aivisHubInput, setAivisHubInput] = useState('');
-  const [activeTab, setActiveTab] = usePersistedState<'source' | 'voice' | 'ai' | 'dict'>(
-    'aozora-voice:sidebar-tab',
-    'source',
-    oneOf('source', 'voice', 'ai', 'dict'),
-  );
   const dictReadingInputRef = useRef<HTMLInputElement | null>(null);
   // ローマ字欄を手で触ったかどうか（触っている間は読みからの自動導出で上書きしない）
   const dictRomajiTouchedRef = useRef(false);
@@ -258,13 +214,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // 右クリック「読み辞書に登録」: 辞書タブを開き、選んだ語と（分かれば）読みを入れる
   // 読みが入らなかったときだけ、読みの欄にカーソルを置く
   useEffect(() => {
-    if (!findBookRequest) return;
-    setActiveTab('source');
-  }, [findBookRequest?.nonce]);
-
-  useEffect(() => {
     if (!dictPrefill) return;
-    setActiveTab('dict');
     setDictSurface(dictPrefill.text);
     dictRomajiTouchedRef.current = false;
     const reading = dictPrefill.reading?.trim() ?? '';
@@ -283,12 +233,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const currentPreset = getEnginePreset(voiceSettings.engine);
   const currentEngineUrl = engineUrls[voiceSettings.engine] ?? currentPreset.defaultUrl;
-
-  const handleUrlSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!urlInput.trim()) return;
-    onLoadUrl(urlInput.trim());
-  };
 
   // 本文の右クリックと同じ検索先（コトバンク・漢字ペディア・Google など）をメニューで選べるようにする
   const openDictionarySearchMenu = (word: string) => {
@@ -395,287 +339,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside className="flex h-full w-88 shrink-0 flex-col border-r border-slate-800 bg-slate-900/80">
-      {/* ヘッダー */}
-      <div className="border-b border-slate-800 px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-400 ring-1 ring-indigo-500/30">
-            <BookOpen className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-sm font-bold tracking-tight text-slate-100">Entrelignes</h1>
-          </div>
-        </div>
-      </div>
-
-      {/* タブ切り替え */}
-      <div className="grid grid-cols-4 border-b border-slate-800 bg-slate-950/40 p-1 text-[11px]">
-        <button
-          type="button"
-          onClick={() => setActiveTab('source')}
-          className={`flex items-center justify-center gap-1 rounded-md py-1.5 font-medium transition ${
-            activeTab === 'source'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Globe className="h-3 w-3" />
-          {t('tab.works')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('voice')}
-          className={`flex items-center justify-center gap-1 rounded-md py-1.5 font-medium transition ${
-            activeTab === 'voice'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Volume2 className="h-3 w-3" />
-          {t('tab.voice')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('ai')}
-          className={`flex items-center justify-center gap-1 rounded-md py-1.5 font-medium transition ${
-            activeTab === 'ai'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Sparkles className="h-3 w-3" />
-          {t('tab.ai')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('dict')}
-          className={`flex items-center justify-center gap-1 rounded-md py-1.5 font-medium transition ${
-            activeTab === 'dict'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Sliders className="h-3 w-3" />
-          {t('tab.dict')}
-        </button>
-      </div>
-
-      {/* タブ中身 */}
-      <div className="flex-1 overflow-y-auto p-4">
-        {activeTab === 'source' && (
-          <div className="space-y-5">
-            {/* マイライブラリ（保存済みの本） */}
-            <div className="space-y-2 rounded-xl border border-emerald-500/25 bg-emerald-950/15 p-3">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-200">
-                  <BookMarked className="h-3.5 w-3.5 text-emerald-400" />
-                  {t('library.title')} ({libraryBooks.length})
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={onOpenLibraryStorage}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-200"
-                    title={t('library.folderButton')}
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                    {t('library.folderButton')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={loadingDoc}
-                    onClick={onImportPackage}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-200 disabled:opacity-50"
-                    title="Import a .elbook package"
-                  >
-                    <PackageOpen className="h-3.5 w-3.5" />
-                    {locale === 'ja' ? 'インポート' : 'Import'}
-                  </button>
-                </div>
-              </div>
-
-              {libraryBooks.length === 0 ? (
-                <p className="text-[11px] leading-relaxed text-slate-400">
-                  {t('library.emptyHint')}
-                </p>
-              ) : (
-                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
-                  {libraryBooks.map((book) => {
-                    const isCurrent = book.id === currentDocumentId;
-                    return (
-                      <div
-                        key={book.id}
-                        className={`flex items-start gap-1.5 rounded-lg border p-2 transition ${
-                          isCurrent
-                            ? 'border-emerald-500/60 bg-emerald-950/40'
-                            : 'border-slate-800 bg-slate-950/70 hover:border-emerald-500/40'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          disabled={loadingDoc}
-                          onClick={() => onOpenLibraryBook(book.id)}
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <div className="truncate text-xs font-semibold text-slate-100">
-                            {book.title}
-                          </div>
-                          {showRomaji && book.titleRomaji && (
-                            <div className="truncate text-[10px] text-indigo-300/85">
-                              {book.titleRomaji}
-                            </div>
-                          )}
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
-                            <span className="truncate">
-                              {book.author}
-                              {showRomaji && book.authorRomaji ? ` (${book.authorRomaji})` : ''}
-                            </span>
-                            <span>
-                              • {book.lineCount} {t('library.linesUnit')}
-                            </span>
-                            {typeof book.lastLineIndex === 'number' &&
-                              book.lastLineIndex > 0 &&
-                              book.lineCount > 0 && (
-                                <span className="rounded bg-indigo-500/20 px-1 text-[9px] font-medium text-indigo-300">
-                                  {Math.min(
-                                    100,
-                                    Math.round(((book.lastLineIndex + 1) / book.lineCount) * 100),
-                                  )}
-                                  %
-                                </span>
-                              )}
-                            {book.translatedLangs.map((lang) => (
-                              <span
-                                key={lang}
-                                className="rounded bg-sky-500/20 px-1 py-0.2 text-[9px] text-sky-300"
-                              >
-                                {lang.toUpperCase()}
-                              </span>
-                            ))}
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteLibraryBook(book.id)}
-                          className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-400"
-                          title={t('library.deleteTitle')}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* 青空文庫 50音インデックス・ブラウザ起動ボタン */}
-            <button
-              type="button"
-              onClick={onOpenAozoraBrowser}
-              disabled={loadingDoc}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-500 disabled:opacity-50"
-            >
-              <BookOpen className="h-4 w-4" />
-              {t('source.open50on')}
-            </button>
-
-            <StarterBooksRow onLoadUrl={onLoadUrl} loadingDoc={loadingDoc} />
-
-            {/* 青空文庫 全作品カタログ検索 */}
-            <AozoraCatalogSearch
-              onSelectUrl={onLoadUrl}
-              loadingDoc={loadingDoc}
-              focusRequest={findBookRequest?.target === 'aozora' ? findBookRequest : null}
-              onFocusRequestHandled={onFindBookRequestHandled}
-            />
-
-            {/* Project Gutenberg 検索 */}
-            <GutenbergSearch
-              onSelectUrl={onLoadUrl}
-              loadingDoc={loadingDoc}
-              focusRequest={findBookRequest?.target === 'gutenberg' ? findBookRequest : null}
-              onFocusRequestHandled={onFindBookRequestHandled}
-            />
-
-            {/* 青空文庫URL入力 */}
-            <form onSubmit={handleUrlSubmit} className="space-y-2 border-t border-slate-800 pt-4">
-              <label className="block text-xs font-semibold text-slate-300">
-                {t('source.urlLabel')}
-              </label>
-              <input
-                type="url"
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="https://www.aozora.gr.jp/cards/..."
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={loadingDoc || !urlInput.trim()}
-                className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {loadingDoc ? t('source.loading') : t('source.urlSubmit')}
-              </button>
-              <p className="text-[11px] text-slate-500">{t('source.urlHint')}</p>
-            </form>
-
-            {/* ローカルファイル */}
-            <div className="space-y-2 border-t border-slate-800 pt-4">
-              <div className="text-xs font-semibold text-slate-300">{t('source.localTitle')}</div>
-              <button
-                type="button"
-                onClick={onLoadLocalFile}
-                disabled={loadingDoc}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/70 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
-              >
-                <FolderOpen className="h-4 w-4 text-indigo-400" />
-                {t('source.localButton')}
-              </button>
-            </div>
-
-            {/* クイックサンプル（メニューバー「表示」からオン/オフ可能） */}
-            {showSamples && (
-              <div className="space-y-2 border-t border-slate-800 pt-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-300">
-                    {t('source.samplesTitle')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onLoadDemo}
-                    disabled={loadingDoc}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-400 hover:text-indigo-300"
-                  >
-                    <Sparkles className="h-3 w-3" />
-                    {t('source.offlineDemo')}
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  {AOZORA_SAMPLES.map((sample) => (
-                    <button
-                      key={sample.id}
-                      type="button"
-                      disabled={loadingDoc}
-                      onClick={() => onLoadUrl(sample.url)}
-                      className="w-full rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 text-left transition hover:border-indigo-500/50 hover:bg-slate-800/60 disabled:opacity-50"
-                    >
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-100">{sample.title}</span>
-                        <span className="text-[11px] text-slate-400">{sample.author}</span>
-                      </div>
-                      <p className="mt-1 text-[11px] leading-snug text-slate-500">
-                        {sample.description}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'voice' && (
+    <>
+      {panel === 'voices' && (
           <div className="space-y-5">
             {/* エンジン選択カード */}
             <div className="space-y-2">
@@ -971,7 +636,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {activeTab === 'ai' && (
+        {panel === 'ai' && (
           <AiCastPanel
             aiSettings={aiSettings}
             onSaveAiSettings={onSaveAiSettings}
@@ -994,7 +659,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           />
         )}
 
-        {activeTab === 'dict' && (
+        {panel === 'reading' && (
           <div className="space-y-4">
             <SudachiStatusCard onEngineChanged={onMorphemeEngineChanged} />
 
@@ -1413,8 +1078,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
         )}
-      </div>
-    </aside>
+    </>
   );
 };
 

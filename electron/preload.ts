@@ -231,6 +231,15 @@ const api: AozoraApi = {
       ipcRenderer.removeListener('app:addToDictionary', handler);
     };
   },
+  onOpenSettings: (listener) => {
+    const handler = () => {
+      listener();
+    };
+    ipcRenderer.on('app:openSettings', handler);
+    return () => {
+      ipcRenderer.removeListener('app:openSettings', handler);
+    };
+  },
   onMediaKey: (listener) => {
     const handler = (_ipcEvent: Electron.IpcRendererEvent, action: import('../src/shared/types').MediaKeyAction) => {
       listener(action);

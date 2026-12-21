@@ -51,8 +51,9 @@ import {
 } from './components/BookWizard';
 import { ExportModal } from './components/ExportModal';
 import { HelpModal } from './components/HelpModal';
+import { LibraryHome } from './components/LibraryHome';
 import { ScriptEditor, type PrepareAudioState } from './components/ScriptEditor';
-import { Sidebar } from './components/Sidebar';
+import { SettingsModal, type SettingsSection } from './components/SettingsModal';
 import { UnsavedConfirmModal } from './components/UnsavedConfirmModal';
 import { VocabModal } from './components/VocabModal';
 import { WelcomeWizard } from './components/WelcomeWizard';
@@ -517,6 +518,7 @@ export default function App() {
   const [installingAivisModel, setInstallingAivisModel] = useState(false);
 
   const [document, setDocument] = useState<AozoraDocument | null>(null);
+  const [view, setView] = useState<'library' | 'reader'>('library');
   const [loadingDoc, setLoadingDoc] = useState(false);
   // 読み込みの連番。複数の読み込みが重なった場合、古い方の結果で新しい方を
   // 上書きしない（完了順ではなく開始順で最後のものを採用する）ための印
@@ -581,6 +583,9 @@ export default function App() {
   const [welcomeOpen, setWelcomeOpen] = useState(loadWelcomeOpen);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [bookSettingsOpen, setBookSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [libraryFolder, setLibraryFolder] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [speechSource, setSpeechSource] = usePersistedState<'original' | 'translation'>(
     'aozora-voice:speech-source',
@@ -676,24 +681,36 @@ export default function App() {
     });
   }, []);
 
+  const openSettings = useCallback((section: SettingsSection = 'voices') => {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  }, []);
+
+  useEffect(() => {
+    const off = window.aozoraApi?.onOpenSettings?.(() => openSettings());
+    return () => {
+      off?.();
+    };
+  }, [openSettings]);
+
+  useEffect(() => {
+    void window.aozoraApi
+      .getLibraryFolder()
+      .then((folder) => setLibraryFolder(folder))
+      .catch(() => setLibraryFolder(null));
+  }, [settingsOpen, welcomeOpen]);
+
   // 右クリック「読み辞書に登録」で選んだ語（nonce は同じ語を続けて選んだときも反応させるため）
   const [dictPrefill, setDictPrefill] = useState<{ text: string; reading?: string; nonce: number } | null>(null);
   const dictPrefillNonceRef = useRef(0);
   const dictPrefillSeqRef = useRef(0);
   useEffect(() => {
+    if (!dictPrefill) return;
+    setSettingsSection('reading');
+    setSettingsOpen(true);
+  }, [dictPrefill?.nonce]);
+  useEffect(() => {
     const off = window.aozoraApi?.onAddToDictionaryRequest?.((text) => {
-      // 辞書の入力欄が見えるよう、ミニプレイヤーや折りたたんだ左パネルを元に戻す
-      setCompactMode(false);
-      setDisplaySettings((prev) => {
-        if (!prev.sidebarCollapsed) return prev;
-        const next = { ...prev, sidebarCollapsed: false };
-        try {
-          localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify(next));
-        } catch {
-          // 無視
-        }
-        return next;
-      });
       const surface = text.trim();
       const requestSeq = ++dictPrefillSeqRef.current;
       void (async () => {
@@ -978,16 +995,7 @@ export default function App() {
     markWelcomeDone();
     setWelcomeOpen(false);
     setCompactMode(false);
-    setDisplaySettings((prev) => {
-      if (!prev.sidebarCollapsed) return prev;
-      const next = { ...prev, sidebarCollapsed: false };
-      try {
-        localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify(next));
-      } catch {
-        // 無視
-      }
-      return next;
-    });
+    setView('library');
     findBookNonceRef.current += 1;
     setFindBookRequest({
       target: localeRef.current === 'ja' ? 'aozora' : 'gutenberg',
@@ -995,13 +1003,8 @@ export default function App() {
     });
   }, [markWelcomeDone, setCompactMode]);
 
-  const handleOpenHelp = useCallback(() => {
-    setHelpInitialTopic(null);
-    setHelpModalOpen(true);
-  }, []);
-
-  const handleOpenLibraryStorage = useCallback(() => {
-    setHelpInitialTopic('library');
+  const handleOpenHelp = useCallback((topicId?: string) => {
+    setHelpInitialTopic(topicId ?? null);
     setHelpModalOpen(true);
   }, []);
 
@@ -1469,19 +1472,23 @@ export default function App() {
             setBookmarkIndex(fileBm !== null && fileBm < doc.lines.length ? fileBm : null);
             restored = true;
           } catch {
-            // ファイルが移動・削除されていたらオフラインデモへフォールバック
+            // ファイルが移動・削除されていたらライブラリ画面を表示する
+          }
+        } else if (lastBook?.kind === 'demo') {
+          try {
+            const demo = await window.aozoraApi.loadBuiltInDemo();
+            if (restoreSeq !== loadSeqRef.current) return;
+            setDocument(demo);
+            setBookDictionary(loadBookDictionaryForDoc(demo));
+            const demoBm = loadBookmarkForDoc(demo);
+            setBookmarkIndex(demoBm !== null && demoBm < demo.lines.length ? demoBm : null);
+            restored = true;
+          } catch {
+            // デモを読み込めなければライブラリ画面を表示する
           }
         }
 
-        if (!restored) {
-          const demo = await window.aozoraApi.loadBuiltInDemo();
-          if (restoreSeq !== loadSeqRef.current) return;
-          setDocument(demo);
-          setBookDictionary(loadBookDictionaryForDoc(demo));
-          const demoBm = loadBookmarkForDoc(demo);
-          setBookmarkIndex(demoBm !== null && demoBm < demo.lines.length ? demoBm : null);
-        }
-
+        setView(restored ? 'reader' : 'library');
         setHasUnsavedChanges(false);
       } catch {
         // 初期化失敗時は空のままにする
@@ -3019,6 +3026,7 @@ export default function App() {
     setSuggestedReadings([]);
     setVoiceSettings((prev) => ({ ...prev, characterVoiceMap: {} }));
     setHasUnsavedChanges(markUnsaved);
+    setView('reader');
     setBookSettingsOpen(false);
     try {
       if (localStorage.getItem(WIZARD_SKIP_KEY) !== '1') {
@@ -3245,7 +3253,10 @@ export default function App() {
   };
 
   const handleOpenLibraryBook = (id: string, notice?: NoticePayload) => {
-    if (id === document?.id && !hasUnsavedChanges) return;
+    if (id === document?.id && !hasUnsavedChanges) {
+      setView('reader');
+      return;
+    }
     guardUnsaved(async () => {
       const seq = ++loadSeqRef.current;
       stopPlayback();
@@ -3279,6 +3290,7 @@ export default function App() {
               : {},
         }));
         setHasUnsavedChanges(false);
+        setView('reader');
         saveLastOpenedBook({ kind: 'library', id: project.id });
         setInfoMessage(
           notice ?? {
@@ -3316,6 +3328,15 @@ export default function App() {
       setErrorMessage(err instanceof Error ? err.message : { key: 'notice.deleteFailed' });
     }
   };
+
+  const handleReturnToLibrary = useCallback(() => {
+    stopPlayback();
+    if (documentRef.current && hasUnsavedChanges) {
+      void saveCurrentToLibrary({ silent: true });
+    }
+    setView('library');
+    void refreshLibrary();
+  }, [stopPlayback, hasUnsavedChanges, saveCurrentToLibrary, refreshLibrary]);
 
   const handleCopyBooksToFolder = useCallback(async (target: string) => {
     const globalSettings = voiceSettingsRef.current;
@@ -3694,71 +3715,28 @@ export default function App() {
       )}
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {!compactMode && !displaySettings.sidebarCollapsed && (
-          <Sidebar
-            dictPrefill={dictPrefill}
-            onDictPrefillConsumed={() => setDictPrefill(null)}
+        {view === 'library' || !document ? (
+          <LibraryHome
+            locale={locale}
+            libraryBooks={libraryBooks}
+            libraryFolder={libraryFolder}
+            loadingDoc={loadingDoc}
+            showSamples={displaySettings.showSamples ?? true}
             findBookRequest={findBookRequest}
             onFindBookRequestHandled={() => setFindBookRequest(null)}
-            engineUrls={engineUrls}
-            onEngineUrlChange={handleEngineUrlChange}
-            engineStatus={engineStatus}
-            voices={voices}
-            onRefreshEngine={() => void refreshEngine()}
-            checkingEngine={checkingEngine}
-            voiceSettings={voiceSettings}
-            onVoiceSettingsChange={setVoiceSettings}
-            onSelectEngine={handleSelectEngine}
-            dictionary={dictionary}
-            bookDictionary={bookDictionary}
-            onAddDictionary={handleAddDictionary}
-            onRemoveDictionary={handleRemoveDictionary}
-            onImportDictionary={handleImportDictionary}
-            onLoadUrl={handleLoadUrl}
-            onLoadLocalFile={handleLoadLocalFile}
-            onLoadDemo={handleLoadDemo}
-            loadingDoc={loadingDoc}
-            onInstallAivisHubModel={handleInstallAivisHubModel}
-            onInstallAivisLocalModel={handleInstallAivisLocalModel}
-            installingAivisModel={installingAivisModel}
-            onOpenExternalUrl={(url) => void window.aozoraApi.openExternalUrl(url)}
-            aiSettings={aiSettings}
-            onSaveAiSettings={handleSaveAiSettings}
-            characters={characters}
-            onAssignCharacterVoice={handleAssignCharacterVoice}
-            onAutoAssignVoices={handleAutoAssignVoices}
-            onRunAutoCast={handleRunAutoCast}
-            translationLang={displaySettings.translationLang}
-            onTranslationLangChange={(lang) =>
-              handleDisplaySettingsChange({ ...displaySettings, translationLang: lang })
-            }
-            onRunTranslate={handleRunTranslate}
-            suggestedReadings={suggestedReadings}
-            onRunSuggestReadings={handleRunSuggestReadings}
-            onDismissSuggestedReading={(surface) =>
-              setSuggestedReadings((prev) => prev.filter((item) => item.surface !== surface))
-            }
-            onClearSuggestedReadings={() => setSuggestedReadings([])}
-            aiRunning={aiRunning}
-            aiProgress={aiProgress}
-            bookJobRunning={bookJobRunning}
-            onCancelAiTask={handleCancelAiTask}
-            hasDocument={document !== null}
-            libraryBooks={libraryBooks}
-            currentDocumentId={document?.id}
-            currentDocumentTitle={document?.title}
             onOpenLibraryBook={handleOpenLibraryBook}
             onDeleteLibraryBook={(id) => void handleDeleteLibraryBook(id)}
+            onLoadUrl={handleLoadUrl}
+            onLoadDemo={handleLoadDemo}
+            onOpenFile={handleLoadLocalFile}
             onImportPackage={() => void handleImportPackage()}
-            onOpenLibraryStorage={handleOpenLibraryStorage}
             onOpenAozoraBrowser={() => setBrowserModalOpen(true)}
-            showSamples={displaySettings.showSamples ?? true}
-            speechSource={speechSource}
-            onMorphemeEngineChanged={() => setMorphemeRevision((v) => v + 1)}
+            onOpenSettings={() => openSettings()}
+            onOpenLibrarySettings={() => openSettings('library')}
+            onOpenHelp={() => handleOpenHelp()}
           />
-        )}
-
-        <ScriptEditor
+        ) : (
+          <ScriptEditor
           document={document}
           dictionary={effectiveDictionary}
           displaySettings={displaySettings}
@@ -3808,11 +3786,14 @@ export default function App() {
           morphemeRevision={morphemeRevision}
           onSaveToLibrary={() => void saveCurrentToLibrary()}
           onOpenHelp={handleOpenHelp}
+          onOpenSettings={() => openSettings()}
+          onReturnToLibrary={handleReturnToLibrary}
           vocabCount={vocab.length}
           onOpenVocab={() => setVocabModalOpen(true)}
           onOpenExternalUrl={(url) => void window.aozoraApi.openExternalUrl(url)}
           onSpeakWord={handleSpeakWord}
         />
+        )}
       </div>
 
       <AozoraBrowserModal
@@ -3842,11 +3823,79 @@ export default function App() {
           setHelpInitialTopic(null);
         }}
         onOpenExternalUrl={(url) => void window.aozoraApi.openExternalUrl(url)}
-        libraryBooks={libraryBooks}
-        onLibraryChanged={refreshLibrary}
-        onCopyBooksToFolder={handleCopyBooksToFolder}
+        onOpenSettings={() => openSettings('library')}
         onRunWelcomeGuide={handleRunWelcomeGuide}
         initialTopic={helpInitialTopic}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        initialSection={settingsSection}
+        onClose={() => {
+          setSettingsOpen(false);
+          setSettingsSection(null);
+        }}
+        displaySettings={displaySettings}
+        onThemeChange={(theme) => handleDisplaySettingsChange({ ...displaySettings, theme })}
+        libraryBooks={libraryBooks}
+        onCopyBooksToFolder={handleCopyBooksToFolder}
+        onLibraryChanged={refreshLibrary}
+        onFolderApplied={(folder) => setLibraryFolder(folder)}
+        onRunWelcomeGuide={() => {
+          setSettingsOpen(false);
+          setSettingsSection(null);
+          handleRunWelcomeGuide();
+        }}
+        onOpenHelp={(topicId) => {
+          setSettingsOpen(false);
+          setSettingsSection(null);
+          handleOpenHelp(topicId);
+        }}
+        dictPrefill={dictPrefill}
+        onDictPrefillConsumed={() => setDictPrefill(null)}
+        engineUrls={engineUrls}
+        onEngineUrlChange={handleEngineUrlChange}
+        engineStatus={engineStatus}
+        voices={voices}
+        onRefreshEngine={() => void refreshEngine()}
+        checkingEngine={checkingEngine}
+        voiceSettings={voiceSettings}
+        onVoiceSettingsChange={setVoiceSettings}
+        onSelectEngine={handleSelectEngine}
+        dictionary={dictionary}
+        bookDictionary={bookDictionary}
+        onAddDictionary={handleAddDictionary}
+        onRemoveDictionary={handleRemoveDictionary}
+        onImportDictionary={handleImportDictionary}
+        onInstallAivisHubModel={handleInstallAivisHubModel}
+        onInstallAivisLocalModel={handleInstallAivisLocalModel}
+        installingAivisModel={installingAivisModel}
+        onOpenExternalUrl={(url) => void window.aozoraApi.openExternalUrl(url)}
+        aiSettings={aiSettings}
+        onSaveAiSettings={handleSaveAiSettings}
+        characters={characters}
+        onAssignCharacterVoice={handleAssignCharacterVoice}
+        onAutoAssignVoices={handleAutoAssignVoices}
+        onRunAutoCast={handleRunAutoCast}
+        translationLang={displaySettings.translationLang}
+        onTranslationLangChange={(lang) =>
+          handleDisplaySettingsChange({ ...displaySettings, translationLang: lang })
+        }
+        onRunTranslate={handleRunTranslate}
+        suggestedReadings={suggestedReadings}
+        onRunSuggestReadings={handleRunSuggestReadings}
+        onDismissSuggestedReading={(surface) =>
+          setSuggestedReadings((prev) => prev.filter((item) => item.surface !== surface))
+        }
+        onClearSuggestedReadings={() => setSuggestedReadings([])}
+        aiRunning={aiRunning}
+        aiProgress={aiProgress}
+        bookJobRunning={bookJobRunning}
+        onCancelAiTask={handleCancelAiTask}
+        hasDocument={document !== null}
+        currentDocumentTitle={document?.title}
+        speechSource={speechSource}
+        onMorphemeEngineChanged={() => setMorphemeRevision((v) => v + 1)}
       />
 
       <WelcomeWizard
