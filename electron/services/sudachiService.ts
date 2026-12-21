@@ -533,7 +533,7 @@ export async function downloadSudachiFullDictionary(
     });
 
     const res = await fetch(SUDACHI_FULL_DICT_URL, {
-      headers: { 'User-Agent': 'AozoraVoice/1.1 (+https://github.com/sukesan666/AozoraVoice)' },
+      headers: { 'User-Agent': 'Entrelignes/1.1 (+https://github.com/benoitcollins/Entrelignes)' },
       signal: controller.signal,
     });
     if (!res.ok || !res.body) {

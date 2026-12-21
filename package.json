@@ -1,12 +1,9 @@
 {
-  "name": "aozora-voice-multilingual",
+  "name": "entrelignes",
   "version": "1.4.1",
-  "description": "Aozora Bunko Audiobook & Literary Translation Studio",
-  "homepage": "https://github.com/sukesan666/AozoraVoice",
-  "author": {
-    "name": "AozoraVoice Contributors",
-    "email": "noreply@users.noreply.github.com"
-  },
+  "description": "Read and listen to books in any language, with translations between the lines (based on AozoraVoice)",
+  "homepage": "https://github.com/benoitcollins/Entrelignes",
+  "author": "Benoit Collins",
   "license": "MIT",
   "main": "dist-electron/main.js",
   "scripts": {

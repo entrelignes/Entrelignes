@@ -13,7 +13,12 @@ import type {
 import { runFfmpeg } from './audiobookExporter';
 import { speechCacheKey } from './speechCache';
 
-export const PACKAGE_FORMAT = 'aozoravoice-book-package';
+export const PACKAGE_FORMAT = 'entrelignes-book-package';
+export const LEGACY_PACKAGE_FORMAT = 'aozoravoice-book-package';
+export const ACCEPTED_PACKAGE_FORMATS: readonly string[] = [
+  PACKAGE_FORMAT,
+  LEGACY_PACKAGE_FORMAT,
+];
 export const PACKAGE_VERSION = 1;
 
 export interface PackageAudioItem {
@@ -22,7 +27,7 @@ export interface PackageAudioItem {
 }
 
 export interface PackageManifest {
-  format: typeof PACKAGE_FORMAT;
+  format: typeof PACKAGE_FORMAT | typeof LEGACY_PACKAGE_FORMAT;
   version: typeof PACKAGE_VERSION;
   createdAt: string;
   appVersion: string;
@@ -180,7 +185,11 @@ export async function importBookPackage(opts: {
   } catch {
     throw new Error('パッケージの manifest.json を読み込めませんでした。');
   }
-  if (!manifest || manifest.format !== PACKAGE_FORMAT || manifest.version !== PACKAGE_VERSION) {
+  if (
+    !manifest ||
+    !ACCEPTED_PACKAGE_FORMATS.includes(manifest.format) ||
+    manifest.version !== PACKAGE_VERSION
+  ) {
     throw new Error('対応していないパッケージ形式またはバージョンです。');
   }
 

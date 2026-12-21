@@ -1,6 +1,6 @@
-appId: net.benoitcollins.aozoravoice-multilingual
-productName: AozoraVoice Multilingual
-copyright: Copyright © 2026 AozoraVoice Contributors
+appId: net.benoitcollins.entrelignes
+productName: Entrelignes
+copyright: Copyright © 2026 Benoit Collins; based on AozoraVoice © 2026 AozoraVoice Contributors (MIT)
 
 directories:
   output: release
@@ -46,7 +46,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: AozoraVoice
+  shortcutName: Entrelignes
 
 portable:
   artifactName: ${productName}-${version}-Portable-win-${arch}.${ext}
@@ -67,8 +67,8 @@ mac:
 linux:
   icon: build/icon.png
   category: AudioVideo;Education
-  maintainer: AozoraVoice Contributors <noreply@users.noreply.github.com>
-  vendor: AozoraVoice Contributors
+  maintainer: Benoit Collins
+  vendor: Benoit Collins
   target:
     - target: AppImage
       arch:

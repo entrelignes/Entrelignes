@@ -107,7 +107,7 @@ async function fetchBuffer(url: string): Promise<Buffer> {
   try {
     const res = await fetch(url, {
       headers: {
-        'User-Agent': 'AozoraVoice/0.1 (+https://github.com/aozora-voice)',
+        'User-Agent': 'Entrelignes/1.0 (+https://github.com/benoitcollins/Entrelignes)',
       },
       signal: controller.signal,
     });

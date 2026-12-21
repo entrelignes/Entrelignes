@@ -114,7 +114,7 @@ describe('bookPackageService', () => {
     const wav = createSilenceWavBuffer(40, 24000, 1, 16);
     await fs.writeFile(path.join(cacheDir, `${cachedKey}.wav`), wav);
 
-    const outPath = path.join(outDir, 'package.avbook');
+    const outPath = path.join(outDir, 'package.elbook');
     const exported = await exportBookPackage({
       project,
       audio: requests.map((request, lineIndex) => ({ lineIndex, request })),
@@ -132,7 +132,7 @@ describe('bookPackageService', () => {
 
     const zip = new AdmZip(outPath);
     const manifest = JSON.parse(zip.getEntry('manifest.json')!.getData().toString('utf8'));
-    expect(manifest.format).toBe('aozoravoice-book-package');
+    expect(manifest.format).toBe('entrelignes-book-package');
     expect(manifest.version).toBe(1);
     expect(typeof manifest.createdAt).toBe('string');
     expect(manifest.appVersion).toBe('1.2.3');
@@ -192,6 +192,52 @@ describe('bookPackageService', () => {
     expect(savedProjects).toHaveLength(2);
     expect(savedProjects[1].id).toBe(renamedImport.id);
     expect(savedProjects[1].document.id).toBe(renamedImport.id);
+  });
+
+  it('imports a package that still uses the legacy aozoravoice-book-package format', async () => {
+    const dir = await makeTempDir();
+    const project = makeProject();
+    const filePath = path.join(dir, 'legacy.avbook');
+    const zip = new AdmZip();
+    zip.addFile(
+      'manifest.json',
+      Buffer.from(
+        JSON.stringify({
+          format: 'aozoravoice-book-package',
+          version: 1,
+          createdAt: new Date().toISOString(),
+          appVersion: '1.2.3',
+          title: project.document.title,
+          author: project.document.author,
+          language: 'ja',
+          translatedLangs: [],
+          voice,
+          audio: [],
+        }),
+        'utf8',
+      ),
+    );
+    zip.addFile('book.json', Buffer.from(JSON.stringify(project), 'utf8'));
+    zip.writeZip(filePath);
+
+    const cacheDir = await makeTempDir();
+    const libraryDir = await makeTempDir();
+    const savedProjects: SavedBookProject[] = [];
+    const imported = await importBookPackage({
+      filePath,
+      libraryDir,
+      cacheDir,
+      existingIds: [],
+      save: async (p) => {
+        savedProjects.push(p);
+      },
+    });
+
+    expect(imported.id).toBe(project.id);
+    expect(imported.title).toBe('Package Test');
+    expect(imported.renamed).toBe(false);
+    expect(savedProjects).toHaveLength(1);
+    expect(savedProjects[0]).toEqual(project);
   });
 
   it('rejects a zip without a manifest', async () => {

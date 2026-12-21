@@ -1,7 +1,7 @@
 {
-  "name": "AozoraVoice Reader",
-  "short_name": "AV Reader",
-  "description": "Offline reader and player for AozoraVoice .avbook packages",
+  "name": "Entrelignes Reader",
+  "short_name": "Entrelignes",
+  "description": "Offline reader and player for Entrelignes .elbook packages",
   "display": "standalone",
   "start_url": "./",
   "scope": "./",

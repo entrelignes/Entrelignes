@@ -7,8 +7,8 @@ import type {
 } from '../../src/shared/types';
 import { synthesizeSpeech, type TtsServiceAuth } from './ttsService';
 
-const TSV_FILE_NAME = 'AozoraVoice_vocab.tsv';
-const MEDIA_DIR_NAME = 'AozoraVoice_vocab_media';
+const TSV_FILE_NAME = 'Entrelignes_vocab.tsv';
+const MEDIA_DIR_NAME = 'Entrelignes_vocab_media';
 
 /** TSV の1マスに入れる文字列: タブ・改行は区切りを壊すので空白にする */
 function tsvField(value: string | undefined): string {
@@ -18,7 +18,7 @@ function tsvField(value: string | undefined): string {
 /** 音声ファイル名に使えるよう、ID から英数字以外を取り除く */
 function audioFileName(entry: VocabEntry): string {
   const safeId = entry.id.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || 'entry';
-  return `aozoravoice_${safeId}.wav`;
+  return `entrelignes_${safeId}.wav`;
 }
 
 /**

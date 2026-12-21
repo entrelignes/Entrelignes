@@ -48,7 +48,7 @@ function buildColophonLines(
   }
   if (contentMode !== 'original') {
     lines.push(
-      `翻訳・編集注記 / Translation Note: 青空文庫収録ファイルを底本として ${translationLang.toUpperCase()} へ翻訳・整形しました（AozoraVoice 出力）。`,
+      `翻訳・編集注記 / Translation Note: 青空文庫収録ファイルを底本として ${translationLang.toUpperCase()} へ翻訳・整形しました（Entrelignes 出力）。`,
     );
   }
   if (doc.colophon) {

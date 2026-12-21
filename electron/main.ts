@@ -70,6 +70,7 @@ import { exportVocabForAnki } from './services/vocabExporter';
 import { clearAudioCache, getAudioCacheStats } from './services/audioCacheService';
 import { exportBookFile } from './services/bookExporter';
 import { exportBookPackage, importBookPackage } from './services/bookPackageService';
+import { migrateLegacyUserData } from './services/legacyMigration';
 import { listSystemFonts } from './services/fontService';
 import {
   deleteLibraryBook,
@@ -145,6 +146,24 @@ function diagLog(message: string) {
   } catch {
     // ログ書き込み失敗でアプリを落とさない
   }
+}
+
+// 旧アプリ名（aozora-voice-multilingual）の userData を一度だけ引き継ぐ。
+// 起動直後の設定読み込みやウィンドウ生成より前に実行する。
+try {
+  const legacyMigration = migrateLegacyUserData(
+    app.getPath('userData'),
+    path.join(app.getPath('appData'), 'aozora-voice-multilingual'),
+  );
+  if (legacyMigration.migrated) {
+    diagLog(
+      `migrated legacy user data: ${legacyMigration.copied.join(', ') || '(no entries)'}`,
+    );
+  }
+} catch (err) {
+  diagLog(
+    `legacy user data migration failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+  );
 }
 
 process.on('uncaughtException', (error) => {
@@ -421,7 +440,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     backgroundColor: '#020617',
-    title: 'AozoraVoice — 青空文庫 オーディオブックスタジオ',
+    title: 'Entrelignes — read and listen between the lines',
     ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -980,8 +999,8 @@ function registerIpcHandlers() {
         .slice(0, 120) || 'book';
     const result = await dialog.showSaveDialog({
       title: '共有パッケージを書き出す',
-      defaultPath: `${safeTitle}.avbook`,
-      filters: [{ name: 'AozoraVoice book', extensions: ['avbook'] }],
+      defaultPath: `${safeTitle}.elbook`,
+      filters: [{ name: 'Entrelignes book', extensions: ['elbook'] }],
     });
     if (result.canceled || !result.filePath) return null;
     return exportBookPackage({
@@ -998,7 +1017,7 @@ function registerIpcHandlers() {
     const result = await dialog.showOpenDialog({
       title: '共有パッケージを開く',
       properties: ['openFile'],
-      filters: [{ name: 'AozoraVoice book', extensions: ['avbook'] }],
+      filters: [{ name: 'Entrelignes book', extensions: ['elbook', 'avbook'] }],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     const books = await listLibraryBooks(getLibraryDir(), getCatalogCacheDir());

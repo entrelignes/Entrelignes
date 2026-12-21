@@ -213,8 +213,8 @@ export const VocabModal: React.FC<VocabModalProps> = ({
         <div className="space-y-2 border-t border-slate-800 bg-slate-950/50 px-5 py-3.5 text-xs">
           <p className="leading-relaxed text-slate-400">
             {tl(
-              'Anki 用の書き出し: 選んだフォルダに AozoraVoice_vocab.tsv を作ります。Anki の「ファイル → 読み込む」で読み込めます。例文の音声は AozoraVoice_vocab_media フォルダに入るので、中身を Anki の collection.media フォルダにコピーしてください。',
-              'Anki export creates AozoraVoice_vocab.tsv in the chosen folder (Anki: File → Import). Sentence audio goes to the AozoraVoice_vocab_media folder; copy its contents into Anki’s collection.media folder.',
+              'Anki 用の書き出し: 選んだフォルダに Entrelignes_vocab.tsv を作ります。Anki の「ファイル → 読み込む」で読み込めます。例文の音声は Entrelignes_vocab_media フォルダに入るので、中身を Anki の collection.media フォルダにコピーしてください。',
+              'Anki export creates Entrelignes_vocab.tsv in the chosen folder (Anki: File → Import). Sentence audio goes to the Entrelignes_vocab_media folder; copy its contents into Anki’s collection.media folder.',
             )}
           </p>
           {exportMessage && <p className="text-emerald-300">{exportMessage}</p>}

@@ -1,6 +1,6 @@
-# AozoraVoice Reader
+# Entrelignes Reader
 
-A standalone, offline-first web app that opens `.avbook` packages exported by the AozoraVoice desktop
+A standalone, offline-first web app that opens `.elbook` packages exported by the Entrelignes desktop
 app and lets you read and listen to them in any modern browser — iPad, Android phone, or computer.
 
 Everything runs locally in the browser: packages are read with a small built-in ZIP reader and stored in
@@ -9,7 +9,7 @@ and **no network requests** — no CDNs, no web fonts, no analytics. Your books 
 
 ## Features
 
-- Open one or more `.avbook` files from your device and keep them in an offline library.
+- Open one or more `.elbook` files from your device and keep them in an offline library.
 - Reading screen with original text, up to two translated languages side by side (tinted boxes), chapter
   jumps, adjustable font size, and a light/dark/auto theme.
 - Continuous audio playback with play/pause, previous/next line, playback speed (0.75×–1.5×), and a
@@ -34,5 +34,5 @@ IndexedDB and remain readable without a connection.
 ## Privacy
 
 - No network requests are made at runtime (other than loading the app's own static files when online).
-- Uploaded `.avbook` files are read in the browser and stored only in this device's IndexedDB.
+- Uploaded `.elbook` files are read in the browser and stored only in this device's IndexedDB.
 - Deleting a book in the library removes its text and audio from the device.

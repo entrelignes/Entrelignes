@@ -1,9 +1,9 @@
 import type { AppUpdateInfo } from '../../src/shared/types';
 
 export const GITHUB_RELEASES_API_URL =
-  'https://api.github.com/repos/sukesan666/AozoraVoice/releases/latest';
+  'https://api.github.com/repos/benoitcollins/Entrelignes/releases/latest';
 export const GITHUB_RELEASES_PAGE_URL =
-  'https://github.com/sukesan666/AozoraVoice/releases/latest';
+  'https://github.com/benoitcollins/Entrelignes/releases/latest';
 
 function parseSemver(version: string): [number, number, number] {
   const cleaned = version.trim().replace(/^v/i, '').split('-')[0];
@@ -42,7 +42,7 @@ export async function checkForAppUpdate(currentVersion: string): Promise<AppUpda
     const res = await fetch(GITHUB_RELEASES_API_URL, {
       headers: {
         Accept: 'application/vnd.github+json',
-        'User-Agent': `AozoraVoice/${currentVersion}`,
+        'User-Agent': `Entrelignes/${currentVersion} (+https://github.com/benoitcollins/Entrelignes)`,
       },
       signal: controller.signal,
     });

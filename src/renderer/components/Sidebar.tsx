@@ -387,7 +387,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <BookOpen className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-sm font-bold tracking-tight text-slate-100">AozoraVoice</h1>
+            <h1 className="text-sm font-bold tracking-tight text-slate-100">Entrelignes</h1>
             <p className="text-[11px] text-slate-400">{t('app.subtitle')}</p>
           </div>
         </div>
@@ -461,7 +461,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   disabled={loadingDoc}
                   onClick={onImportPackage}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-semibold text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-200 disabled:opacity-50"
-                  title="Import a .avbook package"
+                  title="Import a .elbook package"
                 >
                   <PackageOpen className="h-3.5 w-3.5" />
                   {locale === 'ja' ? 'インポート' : 'Import'}

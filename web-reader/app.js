@@ -3,19 +3,19 @@ import { saveBook, listBooks, getBook, getAudioBlob, deleteBook } from './db.js'
 
 const STRINGS = {
   en: {
-    appName: 'AozoraVoice Reader',
-    openBook: 'Open a book (.avbook)',
+    appName: 'Entrelignes Reader',
+    openBook: 'Open a book (.elbook)',
     readingZip: 'Reading package…',
     importingAudio: 'Preparing audio {n}/{total}…',
     savingBook: 'Saving to device…',
     imported: 'Added “{title}”.',
     missingFiles: 'The package is missing manifest.json or book.json.',
     missingAudio: 'Audio file missing from package: {file}',
-    invalidFormat: 'This file is not a valid AozoraVoice book package.',
+    invalidFormat: 'This file is not a valid Entrelignes book package.',
     unsupportedVersion: 'This book package version is not supported.',
     openFailed: 'Could not open the book: {error}',
     storedBooks: 'Saved books',
-    noBooks: 'No books yet. Open a .avbook file to get started.',
+    noBooks: 'No books yet. Open a .elbook file to get started.',
     open: 'Open',
     delete: 'Delete',
     deleteConfirm: 'Delete “{title}” from this device?',
@@ -48,19 +48,19 @@ const STRINGS = {
     added: 'Added {date}',
   },
   fr: {
-    appName: 'AozoraVoice Reader',
-    openBook: 'Ouvrir un livre (.avbook)',
+    appName: 'Entrelignes Reader',
+    openBook: 'Ouvrir un livre (.elbook)',
     readingZip: 'Lecture du paquet…',
     importingAudio: 'Préparation de l’audio {n}/{total}…',
     savingBook: 'Enregistrement sur l’appareil…',
     imported: '« {title} » a été ajouté.',
     missingFiles: 'Le paquet ne contient pas manifest.json ou book.json.',
     missingAudio: 'Fichier audio introuvable dans le paquet : {file}',
-    invalidFormat: 'Ce fichier n’est pas un paquet de livre AozoraVoice valide.',
+    invalidFormat: 'Ce fichier n’est pas un paquet de livre Entrelignes valide.',
     unsupportedVersion: 'Cette version de paquet de livre n’est pas prise en charge.',
     openFailed: 'Impossible d’ouvrir le livre : {error}',
     storedBooks: 'Livres enregistrés',
-    noBooks: 'Aucun livre pour le moment. Ouvrez un fichier .avbook pour commencer.',
+    noBooks: 'Aucun livre pour le moment. Ouvrez un fichier .elbook pour commencer.',
     open: 'Ouvrir',
     delete: 'Supprimer',
     deleteConfirm: 'Supprimer « {title} » de cet appareil ?',
@@ -93,19 +93,19 @@ const STRINGS = {
     added: 'Ajouté le {date}',
   },
   ja: {
-    appName: 'AozoraVoice Reader',
-    openBook: '本を開く（.avbook）',
+    appName: 'Entrelignes Reader',
+    openBook: '本を開く（.elbook）',
     readingZip: 'パッケージを読み込み中…',
     importingAudio: '音声を準備中 {n}/{total}…',
     savingBook: '端末に保存中…',
     imported: '「{title}」を追加しました。',
     missingFiles: 'パッケージに manifest.json または book.json がありません。',
     missingAudio: 'パッケージに音声ファイルがありません: {file}',
-    invalidFormat: '有効な AozoraVoice ブックパッケージではありません。',
+    invalidFormat: '有効な Entrelignes ブックパッケージではありません。',
     unsupportedVersion: 'このブックパッケージのバージョンには対応していません。',
     openFailed: '本を開けませんでした: {error}',
     storedBooks: '保存した本',
-    noBooks: 'まだ本がありません。.avbook ファイルを開いてください。',
+    noBooks: 'まだ本がありません。.elbook ファイルを開いてください。',
     open: '開く',
     delete: '削除',
     deleteConfirm: '「{title}」をこの端末から削除しますか？',
@@ -1153,7 +1153,11 @@ async function handlePackageFile(file) {
     } catch {
       throw new Error(t('invalidFormat'));
     }
-    if (!manifest || typeof manifest !== 'object' || manifest.format !== 'aozoravoice-book-package') {
+    if (
+      !manifest ||
+      typeof manifest !== 'object' ||
+      !['entrelignes-book-package', 'aozoravoice-book-package'].includes(manifest.format)
+    ) {
       throw new Error(t('invalidFormat'));
     }
     if (manifest.version !== 1) throw new Error(t('unsupportedVersion'));
@@ -1218,7 +1222,7 @@ function renderLibrary() {
 
   const fileInput = h('input', {
     type: 'file',
-    accept: '.avbook,application/zip',
+    accept: '.elbook,.avbook,application/zip',
     class: 'visually-hidden',
     tabindex: '-1',
   });

@@ -38,7 +38,7 @@ async function inflateRaw(compressed) {
 }
 
 /**
- * Minimal ZIP reader for .avbook packages.
+ * Minimal ZIP reader for .elbook packages.
  * @param {ArrayBuffer | Uint8Array} input
  * @returns {Promise<Map<string, Uint8Array>>}
  */

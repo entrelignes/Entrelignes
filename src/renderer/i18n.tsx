@@ -289,7 +289,7 @@ export const JA_MESSAGES = {
 
   // Help Modal
   'help.button': 'ヘルプ',
-  'help.title': 'AozoraVoice ヘルプ・青空文庫への支援',
+  'help.title': 'Entrelignes ヘルプ・青空文庫への支援',
   'help.donateTitle': '青空文庫を応援・寄付する（本の未来基金）',
   'help.donateDesc':
     'このアプリで楽しめる膨大な文学作品は、青空文庫のボランティアと運営の皆さまの活動によって支えられています。もしこのアプリを気に入っていただけたら、青空文庫を支援する「本の未来基金」へのご寄付をご検討ください。',
@@ -603,7 +603,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
 
   // Help Modal
   'help.button': 'Help',
-  'help.title': 'AozoraVoice Help & Support Aozora Bunko',
+  'help.title': 'Entrelignes Help & Support Aozora Bunko',
   'help.donateTitle': 'Support / Donate to Aozora Bunko (Hon no Mirai Fund)',
   'help.donateDesc':
     'The vast collection of Japanese literature available in this app is sustained by the dedicated volunteers and maintainers of Aozora Bunko. If you enjoy this app, please consider supporting them via the Hon no Mirai Fund.',

@@ -1630,8 +1630,8 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             onClick={onExportPackage}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-700"
             title={tl(
-              '翻訳と準備済み音声を含む .avbook ファイルを書き出します',
-              'Export a .avbook file with translations and prepared audio',
+              '翻訳と準備済み音声を含む .elbook ファイルを書き出します',
+              'Export a .elbook file with translations and prepared audio',
             )}
           >
             <Package className="h-3.5 w-3.5" />
