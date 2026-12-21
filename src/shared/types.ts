@@ -91,6 +91,30 @@ export interface ChapterInfo {
   startLineIndex: number;
 }
 
+export interface TranslationVersion {
+  id: string;
+  label: string;
+  createdAt: string;
+  engine: string;
+  model?: string;
+  texts: Record<number, string>;
+}
+
+export interface ActiveTranslationInfo {
+  engine: string;
+  model?: string;
+  createdAt: string;
+}
+
+export interface AudioVersion {
+  id: string;
+  label: string;
+  createdAt: string;
+  engine: TtsEngineId;
+  voiceId: string;
+  speed: number;
+}
+
 export interface AozoraDocument {
   id: string;
   title: string;
@@ -103,6 +127,12 @@ export interface AozoraDocument {
   language?: string;
   /** 青空文庫の底本・入力者・校正者などの奥付情報（取り扱い規準のクレジット保持用） */
   colophon?: string;
+  /** Archived (inactive) translation versions, keyed by language. The active one stays in line.translations. */
+  translationVersions?: Record<string, TranslationVersion[]>;
+  /** Describes the currently active translation version for each language. */
+  activeTranslationInfo?: Record<string, ActiveTranslationInfo>;
+  /** Previous narrator settings the user chose to keep. */
+  audioVersions?: AudioVersion[];
   lines: ScriptLine[];
   chapters: ChapterInfo[];
 }
@@ -768,6 +798,8 @@ export interface AozoraApi {
   getTtsVoices: (engine: TtsEngineId, baseUrl?: string) => Promise<TtsVoiceOption[]>;
   synthesizeSpeech: (req: SynthesizeRequest) => Promise<SynthesizeResponse>;
   hasCachedSpeech: (req: SynthesizeRequest) => Promise<boolean>;
+  /** Deletes `<key>.wav` files in the audio cache; missing files are ignored. Returns the removed count. */
+  deleteSpeechCacheKeys: (keys: string[]) => Promise<number>;
   installAivisHubModel: (input: string, baseUrl?: string) => Promise<AivisModelInstallResult>;
   installAivisLocalModel: (baseUrl?: string) => Promise<AivisModelInstallResult | null>;
   getAiSettings: () => Promise<AiSettingsPublic>;

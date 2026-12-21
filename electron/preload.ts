@@ -64,6 +64,8 @@ const api: AozoraApi = {
     ipcRenderer.invoke('tts:voices', engine, baseUrl),
   synthesizeSpeech: (req: SynthesizeRequest) => ipcRenderer.invoke('tts:synthesize', req),
   hasCachedSpeech: (req: SynthesizeRequest) => ipcRenderer.invoke('speechCache:has', req),
+  deleteSpeechCacheKeys: (keys: string[]) =>
+    ipcRenderer.invoke('speechCache:deleteKeys', keys),
   installAivisHubModel: (input: string, baseUrl?: string) =>
     ipcRenderer.invoke('aivis:installHubModel', input, baseUrl),
   installAivisLocalModel: (baseUrl?: string) =>

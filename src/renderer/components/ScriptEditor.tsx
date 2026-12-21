@@ -134,6 +134,8 @@ interface ScriptEditorProps {
   prepareAudio: PrepareAudioState | null;
   onPrepareAudio: () => void;
   onCancelPrepareAudio: () => void;
+  onOpenBookWizard: () => void;
+  onOpenBookSettings: () => void;
   onExportPackage: () => void;
   hasUnsavedChanges: boolean;
   savingLibrary: boolean;
@@ -233,6 +235,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   prepareAudio,
   onPrepareAudio,
   onCancelPrepareAudio,
+  onOpenBookWizard,
+  onOpenBookSettings,
   onExportPackage,
   hasUnsavedChanges,
   savingLibrary,
@@ -1574,6 +1578,32 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
               : hasUnsavedChanges
                 ? t('editor.saveLibrary')
                 : t('editor.savedLibrary')}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenBookWizard}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/20"
+            title={tl(
+              '翻訳と音声をまとめて準備するウィザードを開きます',
+              'Open a wizard to prepare translations and audio step by step',
+            )}
+          >
+            <Languages className="h-3.5 w-3.5" />
+            {t('editor.prepareBook')}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenBookSettings}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-700"
+            title={tl(
+              '翻訳・音声の設定と過去の版を管理します',
+              'Manage translation and audio versions and settings',
+            )}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            {t('editor.bookSettings')}
           </button>
 
           <button

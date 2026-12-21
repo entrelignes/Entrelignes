@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type {
   DictionaryEntry,
@@ -5,7 +6,12 @@ import type {
   TtsVoiceOption,
   TtsVoiceSettings,
 } from '@shared/types';
-import { buildSpeechRequest, resolveLineVoiceId, type SpeechRequestContext } from './speechRequest';
+import {
+  buildSpeechRequest,
+  resolveLineVoiceId,
+  speechDiskCacheKey,
+  type SpeechRequestContext,
+} from './speechRequest';
 
 const settings: TtsVoiceSettings = {
   engine: 'edge-tts',
@@ -183,5 +189,28 @@ describe('buildSpeechRequest', () => {
   it('keeps dialogue voice precedence in the built request', () => {
     const line = makeLine({ type: 'dialogue', character: '知らない人' });
     expect(buildSpeechRequest(line, makeContext())?.voiceId).toBe('ja-JP-KeitaNeural');
+  });
+});
+
+describe('speechDiskCacheKey', () => {
+  it('matches the main-process disk cache key hash', () => {
+    const req = buildSpeechRequest(makeLine(), makeContext())!;
+    const parts: Array<string | number | undefined> = [
+      req.engine,
+      req.baseUrl ?? '',
+      req.voiceId,
+      req.speedScale,
+      req.pitchScale,
+      req.intonationScale,
+      req.volumeScale,
+      req.styleWeight,
+      req.text,
+    ];
+    const expected = crypto
+      .createHash('sha256')
+      .update(parts.join('|'))
+      .digest('hex')
+      .slice(0, 32);
+    expect(speechDiskCacheKey(req)).toBe(expected);
   });
 });

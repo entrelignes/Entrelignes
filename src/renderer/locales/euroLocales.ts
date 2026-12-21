@@ -1,4 +1,5 @@
 import type { MessageKey } from '../i18n';
+import { NEW_UI_MESSAGES_EN, NEW_UI_MESSAGES_FR } from './newUiMessages';
 
 export const FR_MESSAGES: Record<MessageKey, string> = {
   'app.subtitle': 'Studio de livres audio Aozora Bunko',
@@ -293,6 +294,7 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'notice.loadFailed': 'Échec du chargement.',
   'notice.saveFailed': 'Échec de l’enregistrement.',
   'notice.deleteFailed': 'Échec de la suppression.',
+  ...NEW_UI_MESSAGES_FR,
 };
 
 export const ES_MESSAGES: Record<MessageKey, string> = {
@@ -588,6 +590,7 @@ export const ES_MESSAGES: Record<MessageKey, string> = {
   'notice.loadFailed': 'Error al cargar.',
   'notice.saveFailed': 'Error al guardar.',
   'notice.deleteFailed': 'Error al eliminar.',
+  ...NEW_UI_MESSAGES_EN,
 };
 
 export const DE_MESSAGES: Record<MessageKey, string> = {
@@ -883,6 +886,7 @@ export const DE_MESSAGES: Record<MessageKey, string> = {
   'notice.loadFailed': 'Laden fehlgeschlagen.',
   'notice.saveFailed': 'Speichern fehlgeschlagen.',
   'notice.deleteFailed': 'Löschen fehlgeschlagen.',
+  ...NEW_UI_MESSAGES_EN,
 };
 
 export const IT_MESSAGES: Record<MessageKey, string> = {
@@ -1178,6 +1182,7 @@ export const IT_MESSAGES: Record<MessageKey, string> = {
   'notice.loadFailed': 'Caricamento non riuscito.',
   'notice.saveFailed': 'Salvataggio non riuscito.',
   'notice.deleteFailed': 'Eliminazione non riuscita.',
+  ...NEW_UI_MESSAGES_EN,
 };
 
 export const PT_MESSAGES: Record<MessageKey, string> = {
@@ -1473,4 +1478,5 @@ export const PT_MESSAGES: Record<MessageKey, string> = {
   'notice.loadFailed': 'Falha ao carregar.',
   'notice.saveFailed': 'Falha ao salvar.',
   'notice.deleteFailed': 'Falha ao remover.',
+  ...NEW_UI_MESSAGES_EN,
 };

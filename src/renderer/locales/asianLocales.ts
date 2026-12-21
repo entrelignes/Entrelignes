@@ -1,4 +1,5 @@
 import type { MessageKey } from '../i18n';
+import { NEW_UI_MESSAGES_EN } from './newUiMessages';
 
 export const ZH_MESSAGES: Record<MessageKey, string> = {
   'app.subtitle': '青空文库有声书工作室',
@@ -293,6 +294,7 @@ export const ZH_MESSAGES: Record<MessageKey, string> = {
   'notice.loadFailed': '加载失败。',
   'notice.saveFailed': '保存失败。',
   'notice.deleteFailed': '删除失败。',
+  ...NEW_UI_MESSAGES_EN,
 };
 
 export const ZH_TW_MESSAGES: Record<MessageKey, string> = {
@@ -588,6 +590,7 @@ export const ZH_TW_MESSAGES: Record<MessageKey, string> = {
   'notice.loadFailed': '載入失敗。',
   'notice.saveFailed': '儲存失敗。',
   'notice.deleteFailed': '刪除失敗。',
+  ...NEW_UI_MESSAGES_EN,
 };
 
 export const KO_MESSAGES: Record<MessageKey, string> = {
@@ -883,4 +886,5 @@ export const KO_MESSAGES: Record<MessageKey, string> = {
   'notice.loadFailed': '불러오기에 실패했습니다.',
   'notice.saveFailed': '저장에 실패했습니다.',
   'notice.deleteFailed': '삭제에 실패했습니다.',
+  ...NEW_UI_MESSAGES_EN,
 };

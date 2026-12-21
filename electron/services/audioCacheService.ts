@@ -80,6 +80,25 @@ export async function getAudioCacheStats(dir: string): Promise<AudioCacheStats> 
 }
 
 /**
+ * Delete specific cached speech files (`<key>.wav`). Missing files are ignored.
+ * Keys containing path separators or traversal are skipped for safety.
+ */
+export async function deleteSpeechCacheKeys(dir: string, keys: string[]): Promise<number> {
+  let removedFiles = 0;
+  for (const key of keys) {
+    if (typeof key !== 'string' || !key) continue;
+    if (key.includes('/') || key.includes('\\') || key.includes('..')) continue;
+    try {
+      await fs.unlink(path.join(dir, `${key}.wav`));
+      removedFiles += 1;
+    } catch {
+      // Missing files (or an unavailable cache folder) are ignored.
+    }
+  }
+  return removedFiles;
+}
+
+/**
  * 音声キャッシュ（WAV）だけを削除する。他のファイルには触れない。
  * 書き出しの途中で削除されても、書き出し側は音声を作り直すので壊れない。
  */

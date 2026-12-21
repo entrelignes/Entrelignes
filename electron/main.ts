@@ -67,7 +67,11 @@ import {
 import { loadWorkLevels, saveWorkLevels } from './services/workLevelsStore';
 import { cancelCurrentExport, exportAudiobook } from './services/audiobookExporter';
 import { exportVocabForAnki } from './services/vocabExporter';
-import { clearAudioCache, getAudioCacheStats } from './services/audioCacheService';
+import {
+  clearAudioCache,
+  deleteSpeechCacheKeys,
+  getAudioCacheStats,
+} from './services/audioCacheService';
 import { exportBookFile } from './services/bookExporter';
 import { exportBookPackage, importBookPackage } from './services/bookPackageService';
 import { migrateLegacyUserData } from './services/legacyMigration';
@@ -835,6 +839,12 @@ function registerIpcHandlers() {
     } catch {
       return false;
     }
+  });
+
+  ipcMain.handle('speechCache:deleteKeys', async (_event, keys: string[]) => {
+    if (!Array.isArray(keys)) return 0;
+    const valid = keys.filter((key): key is string => typeof key === 'string');
+    return deleteSpeechCacheKeys(path.join(getUserData(), 'audio-cache'), valid);
   });
 
   ipcMain.handle('vocab:exportAnki', async (_event, req: VocabAnkiExportRequest) => {

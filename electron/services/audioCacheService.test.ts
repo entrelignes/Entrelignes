@@ -2,7 +2,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { clearAudioCache, getAudioCacheStats } from './audioCacheService';
+import {
+  clearAudioCache,
+  deleteSpeechCacheKeys,
+  getAudioCacheStats,
+} from './audioCacheService';
 
 describe('audioCacheService', () => {
   let dir: string;
@@ -37,6 +41,18 @@ describe('audioCacheService', () => {
     const result = await clearAudioCache(dir);
     expect(result).toEqual({ removedFiles: 2, freedBytes: 150 });
     expect(await getAudioCacheStats(dir)).toEqual({ fileCount: 0, totalBytes: 0 });
+    expect(await fs.readFile(path.join(dir, 'keep.txt'), 'utf-8')).toBe('keep');
+  });
+
+  it('deletes only the requested speech cache keys and ignores missing ones', async () => {
+    await fs.writeFile(path.join(dir, 'aaa.wav'), Buffer.alloc(10));
+    await fs.writeFile(path.join(dir, 'bbb.wav'), Buffer.alloc(20));
+    await fs.writeFile(path.join(dir, 'keep.txt'), 'keep');
+
+    const removed = await deleteSpeechCacheKeys(dir, ['aaa', 'missing', '../escape']);
+    expect(removed).toBe(1);
+    await expect(fs.stat(path.join(dir, 'aaa.wav'))).rejects.toThrow();
+    expect((await fs.stat(path.join(dir, 'bbb.wav'))).size).toBe(20);
     expect(await fs.readFile(path.join(dir, 'keep.txt'), 'utf-8')).toBe('keep');
   });
 });
