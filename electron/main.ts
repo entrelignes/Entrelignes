@@ -15,6 +15,7 @@ import {
 } from 'electron';
 import { parseAozoraPlainText } from '../src/shared/aozoraParser';
 import { isUiLocale, MENU_MESSAGES, type UiLocale } from '../src/shared/locales';
+import { isQwenModelId, QWEN_MODEL_DEFAULT } from '../src/shared/qwenModels';
 import { BUILTIN_DEMO_TEXT } from '../src/shared/samples';
 import type {
   AozoraBrowseAuthorsQuery,
@@ -29,6 +30,7 @@ import type {
   MediaKeyAction,
   MorphemeEnginePreference,
   MorphemeEngineSetting,
+  PlamoSize,
   SaveAiSettingsRequest,
   VocabAnkiExportRequest,
   WorkLevelInfo,
@@ -136,6 +138,14 @@ import {
   synthesizeSpeech,
 } from './services/ttsService';
 import { stopQwenServer } from './services/qwenLocalService';
+import { getMachineInfo } from './services/machineInfo';
+import {
+  cancelLocalToolInstall,
+  getLocalToolsStatus,
+  installLocalVoice,
+  installOllama,
+  installPlamoModel,
+} from './services/localToolsInstaller';
 import { listPlamoModels } from './services/plamoService';
 import { speechCacheKey, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
@@ -1161,6 +1171,54 @@ function registerIpcHandlers() {
     await shell.openPath(target);
   });
 
+  ipcMain.handle('localTools:machineInfo', async () => {
+    return getMachineInfo();
+  });
+
+  ipcMain.handle('localTools:status', async () => {
+    return getLocalToolsStatus();
+  });
+
+  ipcMain.handle('localTools:installOllama', async (event) => {
+    return installOllama({
+      openExternal: async (url) => {
+        if (/^https:\/\//i.test(url)) {
+          await shell.openExternal(url);
+        }
+      },
+      onProgress: (progress) => sendProgress(event.sender, 'localTools:progress', progress),
+    });
+  });
+
+  ipcMain.handle('localTools:installPlamo', async (event, size: PlamoSize) => {
+    const validSize: PlamoSize = size === '2b' || size === '8b' || size === '31b' ? size : '8b';
+    return installPlamoModel(validSize, {
+      logDir: path.join(getUserData(), 'install-logs'),
+      onProgress: (progress) => sendProgress(event.sender, 'localTools:progress', progress),
+    });
+  });
+
+  ipcMain.handle('localTools:installLocalVoice', async (event, qwenModel: unknown) => {
+    return installLocalVoice({
+      qwenModel: isQwenModelId(qwenModel) ? qwenModel : QWEN_MODEL_DEFAULT,
+      logDir: path.join(getUserData(), 'install-logs'),
+      workDir: path.join(getUserData(), 'mlx-audio-server'),
+      onProgress: (progress) => sendProgress(event.sender, 'localTools:progress', progress),
+    });
+  });
+
+  ipcMain.handle('localTools:cancel', async () => {
+    cancelLocalToolInstall();
+  });
+
+  ipcMain.handle('localTools:openLog', async (_event, logPath: string) => {
+    if (typeof logPath !== 'string' || !logPath.trim()) return;
+    const logsDir = path.resolve(getUserData(), 'install-logs');
+    const resolved = path.resolve(logPath);
+    if (!resolved.startsWith(`${logsDir}${path.sep}`)) return;
+    await shell.openPath(resolved);
+  });
+
   ipcMain.handle('package:export', async (_event, req: BookPackageExportRequest) => {
     const rawTitle = req?.project?.document?.title ?? 'book';
     const safeTitle =
@@ -1718,6 +1776,7 @@ app.on('before-quit', () => {
   cancelActiveAiTask();
   cancelSudachiDownload();
   cancelExtraMorphemeInstall();
+  cancelLocalToolInstall();
   shutdownSudachi();
   shutdownExtraMorphemeEngines();
 });

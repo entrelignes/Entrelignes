@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SynthesizeRequest } from '../../src/shared/types';
 import {
   QWEN_LOCAL_MODEL,
+  QWEN_LOCAL_MODEL_SMALL,
   QWEN_SPEAKERS,
   qwenLangCode,
   synthesizeQwenLocal,
@@ -150,6 +151,30 @@ describe('synthesizeQwenLocal', () => {
       response_format: 'wav',
     });
     expect('lang_code' in body).toBe(false);
+  });
+
+  it('uses the small model when requested', async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => {
+      const target = String(url);
+      if (target.endsWith('/v1/models')) return new Response('{}', { status: 200 });
+      if (target.endsWith('/v1/audio/speech')) {
+        return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+      }
+      throw new Error(`unexpected fetch: ${target}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await synthesizeQwenLocal(
+      makeRequest({ qwenModel: QWEN_LOCAL_MODEL_SMALL }),
+      BASE_URL,
+      WORK_DIR,
+    );
+
+    const speechCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith('/v1/audio/speech'),
+    );
+    const [, init] = speechCall as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).model).toBe(QWEN_LOCAL_MODEL_SMALL);
   });
 
   it('throws with the HTTP status and response text on a 500 response', async () => {

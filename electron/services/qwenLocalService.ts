@@ -3,8 +3,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { SynthesizeRequest, SynthesizeResponse, TtsVoiceOption } from '../../src/shared/types';
+import {
+  QWEN_MODEL_DEFAULT,
+  QWEN_MODEL_SMALL,
+  resolveQwenModel,
+} from '../../src/shared/qwenModels';
 
-export const QWEN_LOCAL_MODEL = 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit';
+export const QWEN_LOCAL_MODEL = QWEN_MODEL_DEFAULT;
+export const QWEN_LOCAL_MODEL_SMALL = QWEN_MODEL_SMALL;
 
 const QWEN_LANG_CODES: Record<string, string> = {
   ja: 'Japanese',
@@ -96,13 +102,22 @@ function portFromBaseUrl(baseUrl: string): string {
 const QWEN_MISSING_BINARY_ERROR =
   "mlx-audio is not installed. Run: uv tool install 'mlx-audio[tts,server]'";
 
+export interface EnsureQwenServerOptions {
+  signal?: AbortSignal;
+  log?: (line: string) => void;
+}
+
 export async function ensureQwenServer(
   baseUrl: string,
   workDir: string,
+  options: EnsureQwenServerOptions = {},
 ): Promise<{ ok: boolean; started: boolean; error?: string }> {
   const base = (baseUrl || '').trim().replace(/\/+$/, '');
   if (await pingModels(base, 2000)) {
     return { ok: true, started: false };
+  }
+  if (options.signal?.aborted) {
+    return { ok: false, started: false, error: 'Cancelled.' };
   }
 
   if (!isLocalBaseUrl(base)) {
@@ -124,29 +139,40 @@ export async function ensureQwenServer(
     qwenSpawnAttempted = true;
     qwenChildExited = false;
     await fs.mkdir(workDir, { recursive: true });
+    options.log?.(`starting ${binaryPath} --host 127.0.0.1 --port ${portFromBaseUrl(base)}`);
     const child = spawn(
       binaryPath,
       ['--host', '127.0.0.1', '--port', portFromBaseUrl(base)],
-      { cwd: workDir, stdio: 'ignore' },
+      { cwd: workDir, stdio: options.log ? ['ignore', 'pipe', 'pipe'] : 'ignore' },
     );
+    if (options.log) {
+      const forward = (chunk: Buffer | string) => options.log?.(chunk.toString().replace(/\s+$/, ''));
+      child.stdout?.on('data', forward);
+      child.stderr?.on('data', forward);
+    }
     qwenChild = child;
-    child.on('exit', () => {
+    child.on('exit', (code) => {
       if (qwenChild === child) {
         qwenChild = null;
         qwenChildExited = true;
       }
+      if (code) options.log?.(`mlx_audio.server exited with code ${code}`);
     });
-    child.on('error', () => {
+    child.on('error', (err) => {
       if (qwenChild === child) {
         qwenChild = null;
         qwenChildExited = true;
       }
+      options.log?.(`mlx_audio.server error: ${err.message}`);
     });
     child.unref();
   }
 
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
+    if (options.signal?.aborted) {
+      return { ok: false, started: false, error: 'Cancelled.' };
+    }
     if (await pingModels(base, 1500)) {
       return { ok: true, started: true };
     }
@@ -180,9 +206,10 @@ export async function synthesizeQwenLocal(
   req: SynthesizeRequest,
   baseUrl: string,
   workDir: string,
+  signal?: AbortSignal,
 ): Promise<SynthesizeResponse> {
   const base = (baseUrl || '').trim().replace(/\/+$/, '');
-  const ensured = await ensureQwenServer(base, workDir);
+  const ensured = await ensureQwenServer(base, workDir, { signal });
   if (!ensured.ok) {
     throw new Error(ensured.error ?? 'Qwen3-TTS (local) サーバーを起動できませんでした。');
   }
@@ -196,7 +223,7 @@ export async function synthesizeQwenLocal(
   );
 
   const payload: Record<string, unknown> = {
-    model: QWEN_LOCAL_MODEL,
+    model: resolveQwenModel(req.qwenModel),
     input: req.text,
     voice: speaker,
   };
@@ -206,6 +233,11 @@ export async function synthesizeQwenLocal(
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 180000);
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
   try {
     const res = await fetch(`${base}/v1/audio/speech`, {
       method: 'POST',
@@ -226,5 +258,6 @@ export async function synthesizeQwenLocal(
     };
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', onExternalAbort);
   }
 }

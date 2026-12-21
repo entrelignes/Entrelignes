@@ -162,6 +162,10 @@ export interface TtsEngineStatus {
   error?: string;
 }
 
+export type QwenModelId =
+  | 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit'
+  | 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit';
+
 export interface TtsVoiceSettings {
   engine: TtsEngineId;
   voiceId: string;
@@ -177,6 +181,49 @@ export interface TtsVoiceSettings {
   pauseSentenceMs: number;
   pauseParagraphMs: number;
   pauseChapterMs: number;
+  /** Qwen3-TTS (local) のモデルサイズ */
+  qwenModel?: QwenModelId;
+}
+
+export interface MachineInfo {
+  arch: string;
+  chip: string;
+  totalMemGB: number;
+  freeDiskGB: number;
+  macosVersion: string;
+}
+
+export type RecommendedVoice = 'online' | 'qwen-small' | 'qwen';
+export type RecommendedTranslation = 'online' | 'plamo-2b' | 'plamo-8b' | 'plamo-31b';
+
+export interface SetupRecommendation {
+  voice: RecommendedVoice;
+  translation: RecommendedTranslation;
+  notes: string[];
+}
+
+export interface LocalToolsStatus {
+  ollama: { installed: boolean; running: boolean; version?: string };
+  plamoModels: string[];
+  uv: boolean;
+  mlxAudio: boolean;
+  qwenModelCached: boolean;
+}
+
+export type PlamoSize = '2b' | '8b' | '31b';
+
+export interface LocalToolProgressEvent {
+  step: string;
+  percent?: number;
+  message: string;
+  logPath?: string;
+}
+
+export interface LocalToolInstallResult {
+  ok: boolean;
+  cancelled?: boolean;
+  error?: string;
+  logPath?: string;
 }
 
 export type AiProviderId = 'gemini' | 'openai' | 'deepl' | 'local' | 'plamo';
@@ -289,6 +336,7 @@ export interface SynthesizeRequest {
   intonationScale: number;
   volumeScale: number;
   styleWeight?: number;
+  qwenModel?: QwenModelId;
 }
 
 export interface SynthesizeResponse {
@@ -840,6 +888,14 @@ export interface AozoraApi {
   chooseLibraryFolder: () => Promise<string | null>;
   setLibraryFolder: (folderPath: string | null) => Promise<void>;
   revealLibraryFolder: () => Promise<void>;
+  getMachineInfo: () => Promise<MachineInfo>;
+  getLocalToolsStatus: () => Promise<LocalToolsStatus>;
+  installOllamaApp: () => Promise<LocalToolInstallResult>;
+  installPlamoModel: (size: PlamoSize) => Promise<LocalToolInstallResult>;
+  installLocalVoice: (qwenModel?: QwenModelId) => Promise<LocalToolInstallResult>;
+  cancelLocalToolInstall: () => Promise<void>;
+  onLocalToolProgress: (listener: (progress: LocalToolProgressEvent) => void) => () => void;
+  openLocalToolLog: (logPath: string) => Promise<void>;
   copyBooksToFolder: (
     target: string,
     audioByBook?: Record<string, LibraryCopyBookAudio>,

@@ -9,6 +9,7 @@ import {
   prepareDictionary,
 } from '../../src/shared/aozoraParser';
 import { getEnginePreset } from '../../src/shared/ttsEngines';
+import { QWEN_MODEL_DEFAULT } from '../../src/shared/qwenModels';
 import { resolveVoiceForLanguage } from '../../src/shared/ttsVoiceMatcher';
 import type {
   ExportAudiobookRequest,
@@ -537,6 +538,10 @@ export async function exportAudiobook(
           continue;
         }
 
+        const qwenModel =
+          voiceSettings.engine === 'qwen-local'
+            ? (voiceSettings.qwenModel ?? QWEN_MODEL_DEFAULT)
+            : undefined;
         const hash = speechCacheKey({
           engine: voiceSettings.engine,
           baseUrl: req.engineBaseUrl,
@@ -546,6 +551,7 @@ export async function exportAudiobook(
           intonationScale: voiceSettings.intonationScale,
           volumeScale: voiceSettings.volumeScale,
           styleWeight: voiceSettings.styleWeight,
+          ...(qwenModel ? { qwenModel } : {}),
           text: textToSpeak,
         });
         const cachedWavPath = path.join(cacheDir, `${hash}.wav`);
@@ -579,6 +585,7 @@ export async function exportAudiobook(
                     intonationScale: voiceSettings.intonationScale,
                     volumeScale: voiceSettings.volumeScale,
                     styleWeight: voiceSettings.styleWeight,
+                    ...(qwenModel ? { qwenModel } : {}),
                   },
                   auth,
                 );

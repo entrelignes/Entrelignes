@@ -1,0 +1,1150 @@
+export type HelpLocale = 'en' | 'fr' | 'ja';
+
+export interface HelpSection {
+  heading?: string;
+  paragraphs: string[];
+  steps?: string[];
+  code?: string[];
+}
+
+export interface HelpTopic {
+  id: string;
+  title: string;
+  sections: HelpSection[];
+}
+
+export const HELP_TOPIC_IDS = [
+  'getting-started',
+  'finding-books',
+  'preparing-a-book',
+  'translations',
+  'listening',
+  'hover-dictionary',
+  'library',
+  'sharing',
+  'local-tools',
+  'shortcuts',
+  'troubleshooting',
+  'privacy',
+  'credits',
+] as const;
+
+export type HelpTopicId = (typeof HELP_TOPIC_IDS)[number];
+
+export function helpLocaleFor(locale: string): HelpLocale {
+  if (locale === 'ja') return 'ja';
+  if (locale === 'fr') return 'fr';
+  return 'en';
+}
+
+export function getHelpTopics(locale: string): HelpTopic[] {
+  return HELP_CONTENT[helpLocaleFor(locale)];
+}
+
+export function searchHelpTopics(topics: HelpTopic[], query: string): HelpTopic[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return topics;
+  return topics.filter((topic) => {
+    const haystack = [
+      topic.title,
+      ...topic.sections.flatMap((section) => [
+        section.heading ?? '',
+        ...section.paragraphs,
+        ...(section.steps ?? []),
+        ...(section.code ?? []),
+      ]),
+    ]
+      .join('\n')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
+const EN_TOPICS: HelpTopic[] = [
+  {
+    id: 'getting-started',
+    title: 'Getting started',
+    sections: [
+      {
+        paragraphs: [
+          'Entrelignes is a reading and listening app for books in many languages. You can read a book on screen, show a translation under each line, listen to it with natural voices, and look up words as you read.',
+          'It works with Aozora Bunko, Project Gutenberg and your own EPUB or text files. Everything you read stays on your Mac unless you choose to share it.',
+        ],
+      },
+      {
+        heading: 'The three-step flow',
+        paragraphs: ['Every book follows the same simple path:'],
+        steps: [
+          'Find a book: open the Books tab, search Aozora Bunko or Project Gutenberg, or open a file from your Mac.',
+          'Prepare it: the book wizard helps you pick the language, a translation, and a voice. You can also change these later in Book settings.',
+          'Read or listen: click any line to play it, press Play for continuous listening, and switch between the original and the translation.',
+        ],
+      },
+      {
+        heading: 'Saving your work',
+        paragraphs: [
+          'Press Cmd+S (Ctrl+S on other systems) or click Save to Library to keep readings, translations, cast and dictionary entries. Saved books appear under My Library in the Books tab.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'finding-books',
+    title: 'Finding books',
+    sections: [
+      {
+        heading: 'Aozora Bunko',
+        paragraphs: [
+          'Use the Aozora Catalog Search to search Japanese titles and authors in kanji or kana. The first search downloads the official catalogue (about 17,700 works), and later searches are instant and offline. You can filter to modern kana and public-domain works only.',
+          'The 50-on index lets you browse authors or works by Japanese syllabary. Clicking a work loads its text, ruby and notes automatically.',
+        ],
+      },
+      {
+        heading: 'Project Gutenberg',
+        paragraphs: [
+          'The Gutenberg search in the Books tab finds English and other western classics (for example Austen, Tolstoy or Goethe in translation). Results open directly as editable lines.',
+        ],
+      },
+      {
+        heading: 'Your own files',
+        paragraphs: [
+          'Click Open local file to choose a .txt, .html, .xhtml, .zip or .epub file. Text encoding (UTF-8 and Shift_JIS) is detected automatically. DRM-protected EPUB files are not supported.',
+        ],
+      },
+      {
+        heading: 'Public domain',
+        paragraphs: [
+          'Project Gutenberg and public-domain works can be read and shared freely. Aozora Bunko also includes works still under copyright: you may read them and make copies for private use, but redistribution beyond private use needs the rights holder’s permission. For translations, the translator’s copyright may still be in force even when the original author’s has expired.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'preparing-a-book',
+    title: 'Preparing a book',
+    sections: [
+      {
+        heading: 'The book wizard',
+        paragraphs: [
+          'After you load a book, the Prepare this book wizard opens. It asks for the book language (detected automatically), whether to show one or two translation languages, the translation engine, and the voice engine and voice. You can translate immediately, prepare all audio immediately, or only save the book for later.',
+          'The summary step estimates the time based on the number of lines and the engines you chose.',
+        ],
+      },
+      {
+        heading: 'Book settings',
+        paragraphs: [
+          'Open Book settings at any time from the editor toolbar. There you can add or remove translation languages, redo a translation or audio with a different engine or voice, keep the previous version as an older version, or prepare all audio now.',
+        ],
+      },
+      {
+        heading: 'Translating and preparing audio',
+        paragraphs: [
+          'Translation sends the book’s lines to the selected engine. Progress is shown and can be cancelled; already translated lines are kept. Audio preparation synthesises every line and stores it in a local cache, so playback is instant and works offline afterwards.',
+        ],
+      },
+      {
+        heading: 'How long it takes',
+        paragraphs: [
+          'A short story usually takes seconds to a few minutes with online engines; a full novel takes longer. A local engine is slower on the very first sentence because the model has to load into memory. On a 16 GB Mac, avoid translating and preparing audio at the same time.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'translations',
+    title: 'Translations',
+    sections: [
+      {
+        heading: 'Engines compared',
+        paragraphs: [
+          'Gemini (online, free tier with your own key): good literary quality and context; create a key at https://aistudio.google.com/apikey.',
+          'OpenAI (online, paid key): strong quality and broad language support.',
+          'DeepL (online, free or paid key): fast and accurate, more literal than Gemini for literature.',
+          'PLaMo on this Mac (free, private, via Ollama): no internet needed after the model is downloaded; good for privacy.',
+          'Other local server: any OpenAI-compatible server such as Ollama, LM Studio or a Google Colab tunnel.',
+        ],
+      },
+      {
+        heading: 'Two languages at once',
+        paragraphs: [
+          'In Display settings you can choose a first translation language and an optional second language. Both appear under each line. Add each language in Book settings and translate it; the two translations are stored independently.',
+        ],
+      },
+      {
+        heading: 'Redo and keep older versions',
+        paragraphs: [
+          'When you redo a translation in Book settings, the app asks whether to keep the current translation as an older version. Kept versions stay available and can be switched back at any time. The same works for voices and prepared audio.',
+        ],
+      },
+      {
+        heading: 'Glossary file',
+        paragraphs: [
+          'PLaMo and local translation can use a shared glossary. Put it at ~/Library/Application Support/LocalTranslate/glossary.txt. Lines starting with # are comments, [ja>en] starts a language-pair section, and each entry is source => translation.',
+          'Example:',
+        ],
+        code: [
+          '# My glossary',
+          '[ja>en]',
+          '猫耳 => cat ears',
+          '先輩 => senpai',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'listening',
+    title: 'Listening',
+    sections: [
+      {
+        heading: 'Voices',
+        paragraphs: [
+          'Choose a voice engine in the Voice tab. Online voices (Microsoft Edge TTS and Google TTS) are free and need no installation, but need internet. OpenAI TTS uses your OpenAI key. Local voices include VOICEVOX, AivisSpeech, SHAREVOX, COEIROINK, Style-Bert-VITS2, Kokoro and the Qwen local voice; they work offline once installed.',
+          'The same tab lets you choose the narrator voice, the dialogue voice, and a different voice for each character.',
+        ],
+      },
+      {
+        heading: 'Read aloud: Original / translation',
+        paragraphs: [
+          'The Read aloud selector in the editor toolbar decides which text the narrator speaks: the original book text or its translation. It does not change what is displayed on screen. Translate the book first to hear the translation.',
+        ],
+      },
+      {
+        heading: 'Repeat after me',
+        paragraphs: [
+          'Use Repeat after me to play a line several times with pauses for speaking. Each line also has a small repeat button for shadowing practice. Normal continuous playback is not affected.',
+        ],
+      },
+      {
+        heading: 'Offline listening',
+        paragraphs: [
+          'Prepared audio is cached on this Mac and plays without internet. Local engines need internet only to download their models. Free online voices need internet on every playback unless the audio was prepared beforehand.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'hover-dictionary',
+    title: 'Hover dictionary',
+    sections: [
+      {
+        paragraphs: [
+          'Hover over a word while reading to see its reading and meaning without leaving the page. The dictionaries are bundled with the app, so lookups work offline and send nothing anywhere.',
+        ],
+      },
+      {
+        heading: 'Languages',
+        paragraphs: [
+          'Japanese books use a built-in learner dictionary with English meanings, JLPT level (N5–N1), pitch accent and grammar glosses for particles and auxiliaries. Inflected words show their dictionary form.',
+          'English books use the EJDict English→Japanese dictionary. French, German and Spanish books use Wiktionary-derived dictionaries (French/German/Spanish→English). More dictionaries may be added later.',
+        ],
+      },
+      {
+        heading: 'Japanese readings',
+        paragraphs: [
+          'In Japanese books you can show furigana or romaji ruby above words, and the hover popup shows the reading of the word under the cursor. Right-click a word to add it to the reading dictionary or to your vocabulary book.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'library',
+    title: 'Your library and several Macs',
+    sections: [
+      {
+        paragraphs: [
+          'Books are kept inside the app by default. This is the simplest option and needs no setup.',
+        ],
+      },
+      {
+        heading: 'Choosing a shared folder',
+        paragraphs: [
+          'In the welcome guide, or in the Your library section of this Help, choose In a folder I choose and pick a folder. Every book then lives in its own subfolder with its text, translations and prepared audio as MP3 files. You can copy existing books into the folder when you change.',
+        ],
+      },
+      {
+        heading: 'Syncthing or iCloud Drive',
+        paragraphs: [
+          'Pick a folder that Syncthing or iCloud Drive already synchronises between your Macs. A book prepared on one Mac then appears on the others, and audio is imported into each Mac’s local cache automatically.',
+        ],
+      },
+      {
+        heading: 'Reading positions',
+        paragraphs: [
+          'Each Mac remembers its own reading position in a positions file inside the book folder. When you open a book, Entrelignes uses the most recent position from any Mac, so you can continue where you stopped on another machine.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sharing',
+    title: 'Sharing and iPad / Android',
+    sections: [
+      {
+        heading: 'Share package (.elbook)',
+        paragraphs: [
+          'Save the book to your library, then click Share package. Entrelignes writes one .elbook file containing the book, its translations and the prepared audio as MP3. You can send it by email, AirDrop or a USB drive. Nothing is uploaded to a server.',
+        ],
+      },
+      {
+        heading: 'The web reader',
+        paragraphs: [
+          'The project includes a small offline web reader (the web-reader folder). It runs in any modern browser on iPad, Android or a computer and works offline after the first load when served over HTTPS or from a local server.',
+        ],
+      },
+      {
+        heading: 'Opening an .elbook on iPad or Android',
+        paragraphs: [
+          'Open the web reader in Safari or Chrome, tap Open a book (.elbook) and choose the file. The book is stored only in the browser on that device and can then be read and listened to without a network connection.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'local-tools',
+    title: 'Local tools (Ollama, PLaMo, Qwen voice)',
+    sections: [
+      {
+        heading: 'What they are and sizes',
+        paragraphs: [
+          'Ollama is a small free app (about 0.5 GB) that runs local AI models on your Mac. PLaMo 3 Translate runs inside Ollama for private translation. Sizes are PLaMo 2B (1.8 GB), 8B (5.3 GB) and 31B (19 GB). 2B suits 8 GB Macs (slowly, one task at a time), 8B suits 16–48 GB Macs, and 31B needs 64 GB or more.',
+          'The Qwen local voice runs through the mlx-audio server and gives the best offline voice quality. The 1.7B model is about 2.4 GB plus 0.6 GB of tools; the small 0.6B model is about 1 GB and suits 8 GB Macs. Local tools need an Apple Silicon Mac (macOS 14 or later).',
+        ],
+      },
+      {
+        heading: 'Installing with the welcome guide',
+        paragraphs: [
+          'Run the welcome guide again from this Help window. On the Voices and Translation steps, press Install now: the app shows the size first and asks before installing anything. Ollama itself is installed by downloading it from https://ollama.com/download and dragging it to Applications.',
+        ],
+      },
+      {
+        heading: 'Installing yourself',
+        paragraphs: [
+          'Open Terminal and run the commands below. For PLaMo, first install Ollama from ollama.com/download and open it once, then pull a model (change 8b to 2b or 31b if you prefer).',
+        ],
+        code: [
+          'curl -LsSf https://astral.sh/uv/install.sh | sh',
+          "~/.local/bin/uv tool install 'mlx-audio[tts,server]'",
+          'ollama pull hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M',
+        ],
+      },
+      {
+        heading: 'How to remove them',
+        paragraphs: [
+          'To remove a PLaMo model, run ollama rm with the model name (for example ollama rm hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M), then quit and delete the Ollama app if you no longer need it.',
+          'To remove the local voice, run ~/.local/bin/uv tool uninstall mlx-audio. You can also delete the model caches in ~/.cache/huggingface/hub/models--mlx-community--Qwen3-TTS-* and the Ollama models folder ~/.ollama to recover disk space.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'shortcuts',
+    title: 'Keyboard shortcuts',
+    sections: [
+      {
+        paragraphs: ['These shortcuts exist in the app. On a Mac use Cmd; on other systems use Ctrl.'],
+        steps: [
+          'Cmd/Ctrl+S: save the current book to My Library.',
+          'Cmd/Ctrl+F: open Find in the book; Enter moves to the next match, Shift+Enter to the previous match, Escape closes the find bar.',
+          'Space: start reading from the bookmark, or pause and resume while playing.',
+          'Arrow Up / Arrow Down: play the previous or next line.',
+          'R: repeat the current line from the bookmarked or playing position.',
+          'Escape: close the Prepare this book wizard, the find bar, or the volume slider popup.',
+          'Media keys (Play/Pause, Next, Previous): control playback while a book is being read aloud.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'troubleshooting',
+    title: 'Troubleshooting',
+    sections: [
+      {
+        heading: 'No sound or a voice error with online voices',
+        paragraphs: [
+          'The free online voices are unofficial services and can change or stop working. Open the Voice tab, press Retry, and try another voice. If the error continues, switch to another online engine or install a local voice.',
+        ],
+      },
+      {
+        heading: 'Ollama not running',
+        paragraphs: [
+          'Open the Ollama app from Applications (or the menu bar) and wait until its icon is active, then press Retry or check again. PLaMo translation and installation need Ollama to be open.',
+        ],
+      },
+      {
+        heading: 'Translation key errors',
+        paragraphs: [
+          'Check that your API key was pasted completely in the AI Cast tab and saved. Gemini keys come from https://aistudio.google.com/apikey. For OpenAI or DeepL, check your account quota and billing. You can always choose another translation engine in the wizard or Book settings.',
+        ],
+      },
+      {
+        heading: 'The first local voice line is slow',
+        paragraphs: [
+          'The first sentence loads the voice model into memory, which can take a while. Later lines are much faster. On Macs with 16 GB of memory, avoid running translation and audio preparation at the same time.',
+        ],
+      },
+      {
+        heading: 'Diagnostic logs',
+        paragraphs: [
+          'If you need to report a problem, the main diagnostic log is at ~/Library/Application Support/entrelignes/app-diagnostic.log. Local tool installation logs are in ~/Library/Application Support/entrelignes/install-logs/. You can open them with the Show log button after a failed install.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'privacy',
+    title: 'Privacy',
+    sections: [
+      {
+        paragraphs: [
+          'What leaves your Mac depends on the engine you choose.',
+          'Online translation (Gemini, OpenAI, DeepL) sends the book’s text lines to that provider for translation. Online voices (Edge TTS, Google TTS, OpenAI TTS) send the text being spoken to that service. Nothing else is sent.',
+          'Local engines send nothing: PLaMo via Ollama, the Qwen local voice, other local TTS servers, the hover dictionary and the web reader all run on your device. The app only uses the internet to download models or catalogues when you ask it to.',
+        ],
+      },
+      {
+        heading: 'API keys and data storage',
+        paragraphs: [
+          'API keys are stored encrypted on this Mac using the operating system’s secure storage (Keychain on macOS). Books, translations, audio and logs stay in your library folder or in the app’s local data folder.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'credits',
+    title: 'Credits and licences',
+    sections: [
+      {
+        paragraphs: [
+          'Entrelignes is based on AozoraVoice by sukesan666 (MIT licence): https://github.com/sukesan666/AozoraVoice.',
+          'Hover dictionaries: Japanese learner data uses JMdict (EDRDG), kanjium pitch accents and OpenJLPT; English→Japanese glosses come from EJDict (CC0); French, German and Spanish glosses are derived from Wiktionary content via kaikki.org (CC BY-SA 4.0).',
+          'Books come from Project Gutenberg and Aozora Bunko. Aozora Bunko is sustained by volunteers — please consider supporting them through the Hon no Mirai Fund.',
+          'Local AI: PLaMo 3 Translate is used under the PLaMo Community License (free for non-commercial use); Qwen3-TTS is used under the Apache 2.0 licence. Other bundled tools include Sudachi, kuromoji, FFmpeg, Electron and React.',
+        ],
+      },
+    ],
+  },
+];
+
+const FR_TOPICS: HelpTopic[] = [
+  {
+    id: 'getting-started',
+    title: 'Premiers pas',
+    sections: [
+      {
+        paragraphs: [
+          'Entrelignes est une application de lecture et d’écoute de livres en plusieurs langues. Vous pouvez lire un livre à l’écran, afficher une traduction sous chaque ligne, l’écouter avec des voix naturelles et consulter des mots au passage.',
+          'Elle fonctionne avec Aozora Bunko, Project Gutenberg et vos propres fichiers EPUB ou texte. Tout reste sur votre Mac sauf si vous choisissez de partager.',
+        ],
+      },
+      {
+        heading: 'Le parcours en trois étapes',
+        paragraphs: ['Chaque livre suit le même chemin simple :'],
+        steps: [
+          'Trouver un livre : ouvrez l’onglet Livres, cherchez dans Aozora Bunko ou Project Gutenberg, ou ouvrez un fichier de votre Mac.',
+          'Le préparer : l’assistant choisit la langue, une traduction et une voix. Vous pourrez tout modifier plus tard dans Réglages du livre.',
+          'Lire ou écouter : cliquez sur une ligne pour la jouer, lancez la lecture continue et passez de l’original à la traduction.',
+        ],
+      },
+      {
+        heading: 'Enregistrer votre travail',
+        paragraphs: [
+          'Appuyez sur Cmd+S (Ctrl+S ailleurs) ou cliquez sur Enregistrer dans la bibliothèque pour conserver lectures, traductions, distribution et dictionnaire. Les livres enregistrés apparaissent dans Ma bibliothèque.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'finding-books',
+    title: 'Trouver des livres',
+    sections: [
+      {
+        heading: 'Aozora Bunko',
+        paragraphs: [
+          'La recherche du catalogue Aozora cherche les titres et auteurs japonais en kanji ou kana. La première recherche télécharge le catalogue officiel (environ 17 700 œuvres), puis les recherches sont instantanées et hors ligne. Vous pouvez filtrer les œuvres en kana moderne et du domaine public.',
+          'L’index 50-on permet de parcourir les auteurs ou les œuvres par syllabaire japonais. Un clic charge le texte, les ruby et les notes automatiquement.',
+        ],
+      },
+      {
+        heading: 'Project Gutenberg',
+        paragraphs: [
+          'La recherche Gutenberg de l’onglet Livres trouve les classiques anglais et occidentaux. Les résultats s’ouvrent directement en lignes modifiables.',
+        ],
+      },
+      {
+        heading: 'Vos propres fichiers',
+        paragraphs: [
+          'Cliquez sur Ouvrir un fichier local pour choisir un fichier .txt, .html, .xhtml, .zip ou .epub. L’encodage (UTF-8 et Shift_JIS) est détecté automatiquement. Les EPUB protégés par DRM ne sont pas pris en charge.',
+        ],
+      },
+      {
+        heading: 'Domaine public',
+        paragraphs: [
+          'Les œuvres du domaine public et de Project Gutenberg se lisent et se partagent librement. Aozora Bunko contient aussi des œuvres encore protégées : vous pouvez les lire et en faire des copies pour un usage privé, mais toute redistribution au-delà de l’usage privé demande l’autorisation des ayants droit. Pour une traduction, le droit du traducteur peut encore être en vigueur même si celui de l’auteur original a expiré.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'preparing-a-book',
+    title: 'Préparer un livre',
+    sections: [
+      {
+        heading: 'L’assistant de préparation',
+        paragraphs: [
+          'Après le chargement d’un livre, l’assistant « Préparer ce livre » s’ouvre. Il demande la langue du livre (détectée automatiquement), une ou deux langues de traduction, le moteur de traduction et le moteur et la voix audio. Vous pouvez traduire tout de suite, préparer l’audio tout de suite ou seulement enregistrer le livre.',
+          'L’étape de résumé estime le temps selon le nombre de lignes et les moteurs choisis.',
+        ],
+      },
+      {
+        heading: 'Réglages du livre',
+        paragraphs: [
+          'Ouvrez Réglages du livre à tout moment depuis la barre d’outils. Vous pouvez ajouter ou retirer des langues, refaire une traduction ou l’audio avec un autre moteur ou une autre voix, conserver l’ancienne version, ou préparer tout l’audio maintenant.',
+        ],
+      },
+      {
+        heading: 'Traduction et préparation audio',
+        paragraphs: [
+          'La traduction envoie les lignes du livre au moteur choisi. La progression s’affiche et peut être annulée ; les lignes déjà traduites sont conservées. La préparation audio synthétise chaque ligne dans un cache local : la lecture est ensuite instantanée et fonctionne hors ligne.',
+        ],
+      },
+      {
+        heading: 'Combien de temps cela prend',
+        paragraphs: [
+          'Une nouvelle prend de quelques secondes à quelques minutes avec un moteur en ligne ; un roman complet prend plus longtemps. Un moteur local est plus lent sur la première phrase car le modèle doit se charger en mémoire. Sur un Mac de 16 Go, évitez de traduire et de préparer l’audio en même temps.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'translations',
+    title: 'Traductions',
+    sections: [
+      {
+        heading: 'Comparaison des moteurs',
+        paragraphs: [
+          'Gemini (en ligne, offre gratuite avec votre clé) : bonne qualité littéraire et bon contexte ; créez une clé sur https://aistudio.google.com/apikey.',
+          'OpenAI (en ligne, clé payante) : très bonne qualité et nombreuses langues.',
+          'DeepL (en ligne, clé gratuite ou payante) : rapide et précis, plus littéral que Gemini pour la littérature.',
+          'PLaMo sur ce Mac (gratuit, privé, via Ollama) : aucun réseau nécessaire une fois le modèle téléchargé ; idéal pour la confidentialité.',
+          'Autre serveur local : tout serveur compatible OpenAI comme Ollama, LM Studio ou un tunnel Google Colab.',
+        ],
+      },
+      {
+        heading: 'Deux langues à la fois',
+        paragraphs: [
+          'Dans les réglages d’affichage, choisissez une première langue de traduction et une seconde langue facultative. Les deux s’affichent sous chaque ligne. Ajoutez chaque langue dans Réglages du livre et traduisez-la ; les deux traductions sont stockées séparément.',
+        ],
+      },
+      {
+        heading: 'Refaire et conserver d’anciennes versions',
+        paragraphs: [
+          'Quand vous refaites une traduction dans Réglages du livre, l’application demande si vous voulez conserver la traduction actuelle comme ancienne version. Les versions conservées restent disponibles et réversibles. C’est aussi vrai pour les voix et l’audio préparé.',
+        ],
+      },
+      {
+        heading: 'Fichier de glossaire',
+        paragraphs: [
+          'PLaMo et la traduction locale peuvent utiliser un glossaire partagé. Placez-le dans ~/Library/Application Support/LocalTranslate/glossary.txt. Les lignes commençant par # sont des commentaires, [ja>en] ouvre une section pour une paire de langues, et chaque entrée s’écrit source => traduction.',
+          'Exemple :',
+        ],
+        code: ['# Mon glossaire', '[ja>en]', '猫耳 => oreilles de chat', '先輩 => senpai'],
+      },
+    ],
+  },
+  {
+    id: 'listening',
+    title: 'Écoute',
+    sections: [
+      {
+        heading: 'Voix',
+        paragraphs: [
+          'Choisissez le moteur vocal dans l’onglet Voix. Les voix en ligne (Microsoft Edge TTS et Google TTS) sont gratuites et ne demandent aucune installation, mais nécessitent Internet. OpenAI TTS utilise votre clé OpenAI. Les voix locales incluent VOICEVOX, AivisSpeech, SHAREVOX, COEIROINK, Style-Bert-VITS2, Kokoro et la voix locale Qwen ; elles fonctionnent hors ligne une fois installées.',
+          'Le même onglet permet de choisir la voix du narrateur, la voix des dialogues et une voix par personnage.',
+        ],
+      },
+      {
+        heading: 'Lecture à voix haute : original / traduction',
+        paragraphs: [
+          'Le sélecteur « Lecture à voix haute » de la barre d’outils détermine le texte lu par le narrateur : l’original ou sa traduction. L’affichage à l’écran ne change pas. Traduisez d’abord le livre pour entendre la traduction.',
+        ],
+      },
+      {
+        heading: 'Répéter après moi',
+        paragraphs: [
+          'Utilisez « Répéter après moi » pour jouer une ligne plusieurs fois avec des pauses pour parler. Chaque ligne a aussi un petit bouton de répétition pour l’entraînement au shadowing. La lecture continue normale n’est pas modifiée.',
+        ],
+      },
+      {
+        heading: 'Écoute hors ligne',
+        paragraphs: [
+          'L’audio préparé est mis en cache sur ce Mac et se lit sans Internet. Les moteurs locaux n’ont besoin d’Internet que pour télécharger leurs modèles. Les voix gratuites en ligne nécessitent Internet à chaque lecture, sauf si l’audio a été préparé avant.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'hover-dictionary',
+    title: 'Dictionnaire au survol',
+    sections: [
+      {
+        paragraphs: [
+          'Survolez un mot en lisant pour voir sa lecture et son sens sans quitter la page. Les dictionnaires sont fournis avec l’application : les recherches fonctionnent hors ligne et rien n’est envoyé.',
+        ],
+      },
+      {
+        heading: 'Langues',
+        paragraphs: [
+          'Les livres japonais utilisent un dictionnaire d’apprenant intégré avec sens en anglais, niveau JLPT (N5–N1), accent de hauteur et explications grammaticales des particules et auxiliaires. Les mots fléchis affichent leur forme dictionnaire.',
+          'Les livres anglais utilisent le dictionnaire anglais→japonais EJDict. Les livres français, allemands et espagnols utilisent des dictionnaires dérivés de Wiktionary (français/allemand/espagnol→anglais). D’autres dictionnaires pourront s’ajouter.',
+        ],
+      },
+      {
+        heading: 'Lectures japonaises',
+        paragraphs: [
+          'Dans les livres japonais, vous pouvez afficher furigana ou ruby romaji au-dessus des mots, et l’infobulle de survol montre la lecture du mot sous le curseur. Faites un clic droit sur un mot pour l’ajouter au dictionnaire de lecture ou à votre carnet de vocabulaire.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'library',
+    title: 'Votre bibliothèque et plusieurs Mac',
+    sections: [
+      {
+        paragraphs: [
+          'Par défaut, les livres sont conservés dans l’application. C’est l’option la plus simple et elle ne demande aucun réglage.',
+        ],
+      },
+      {
+        heading: 'Choisir un dossier partagé',
+        paragraphs: [
+          'Dans le guide de bienvenue ou dans la section Votre bibliothèque de cette aide, choisissez « Dans un dossier que je choisis » et sélectionnez un dossier. Chaque livre vit alors dans son propre sous-dossier avec son texte, ses traductions et son audio préparé en MP3. Vous pouvez copier les livres existants dans ce dossier lors du changement.',
+        ],
+      },
+      {
+        heading: 'Syncthing ou iCloud Drive',
+        paragraphs: [
+          'Choisissez un dossier déjà synchronisé entre vos Mac par Syncthing ou iCloud Drive. Un livre préparé sur un Mac apparaît alors sur les autres, et l’audio est importé automatiquement dans le cache local de chaque Mac.',
+        ],
+      },
+      {
+        heading: 'Positions de lecture',
+        paragraphs: [
+          'Chaque Mac retient sa propre position de lecture dans un fichier positions du dossier du livre. À l’ouverture, Entrelignes utilise la position la plus récente de tous les Mac, ce qui permet de reprendre là où vous vous êtes arrêté sur une autre machine.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sharing',
+    title: 'Partage et iPad / Android',
+    sections: [
+      {
+        heading: 'Forfait de partage (.elbook)',
+        paragraphs: [
+          'Enregistrez le livre dans votre bibliothèque, puis cliquez sur Partager le forfait. Entrelignes crée un fichier .elbook contenant le livre, ses traductions et l’audio préparé en MP3. Vous pouvez l’envoyer par e-mail, AirDrop ou clé USB. Rien n’est envoyé sur un serveur.',
+        ],
+      },
+      {
+        heading: 'Le lecteur web',
+        paragraphs: [
+          'Le projet contient un petit lecteur web hors ligne (le dossier web-reader). Il fonctionne dans tout navigateur moderne sur iPad, Android ou ordinateur et reste disponible hors ligne après le premier chargement, servi en HTTPS ou depuis un serveur local.',
+        ],
+      },
+      {
+        heading: 'Ouvrir un .elbook sur iPad ou Android',
+        paragraphs: [
+          'Ouvrez le lecteur web dans Safari ou Chrome, appuyez sur « Ouvrir un livre (.elbook) » et choisissez le fichier. Le livre est stocké uniquement dans le navigateur de cet appareil et se lit ensuite sans connexion.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'local-tools',
+    title: 'Outils locaux (Ollama, PLaMo, voix Qwen)',
+    sections: [
+      {
+        heading: 'Présentation et tailles',
+        paragraphs: [
+          'Ollama est une petite application gratuite (environ 0,5 Go) qui fait tourner des modèles d’IA locaux sur votre Mac. PLaMo 3 Translate tourne dans Ollama pour une traduction privée. Tailles : PLaMo 2B (1,8 Go), 8B (5,3 Go) et 31B (19 Go). 2B convient aux Mac de 8 Go (lentement, une tâche à la fois), 8B aux Mac de 16–48 Go, et 31B demande 64 Go ou plus.',
+          'La voix locale Qwen passe par le serveur mlx-audio et offre la meilleure qualité hors ligne. Le modèle 1.7B fait environ 2,4 Go plus 0,6 Go d’outils ; le petit modèle 0.6B fait environ 1 Go et convient aux Mac de 8 Go. Les outils locaux exigent un Mac Apple Silicon (macOS 14 ou plus récent).',
+        ],
+      },
+      {
+        heading: 'Installer avec le guide de bienvenue',
+        paragraphs: [
+          'Relancez le guide de bienvenue depuis cette fenêtre d’aide. Aux étapes Voix et Traduction, appuyez sur Installer maintenant : l’application affiche la taille et demande confirmation avant toute installation. Ollama s’installe en le téléchargeant sur https://ollama.com/download puis en le glissant dans Applications.',
+        ],
+      },
+      {
+        heading: 'Installer soi-même',
+        paragraphs: [
+          'Ouvrez le Terminal et exécutez les commandes ci-dessous. Pour PLaMo, installez d’abord Ollama depuis ollama.com/download, ouvrez-le une fois, puis téléchargez un modèle (remplacez 8b par 2b ou 31b selon votre Mac).',
+        ],
+        code: [
+          'curl -LsSf https://astral.sh/uv/install.sh | sh',
+          "~/.local/bin/uv tool install 'mlx-audio[tts,server]'",
+          'ollama pull hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M',
+        ],
+      },
+      {
+        heading: 'Comment les supprimer',
+        paragraphs: [
+          'Pour supprimer un modèle PLaMo, exécutez ollama rm avec son nom (par exemple ollama rm hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M), puis quittez et supprimez l’application Ollama si vous n’en avez plus besoin.',
+          'Pour supprimer la voix locale, exécutez ~/.local/bin/uv tool uninstall mlx-audio. Vous pouvez aussi supprimer les caches de modèles dans ~/.cache/huggingface/hub/models--mlx-community--Qwen3-TTS-* et le dossier des modèles Ollama ~/.ollama pour libérer de l’espace.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'shortcuts',
+    title: 'Raccourcis clavier',
+    sections: [
+      {
+        paragraphs: ['Ces raccourcis existent dans l’application. Sur Mac utilisez Cmd ; ailleurs Ctrl.'],
+        steps: [
+          'Cmd/Ctrl+S : enregistrer le livre en cours dans Ma bibliothèque.',
+          'Cmd/Ctrl+F : ouvrir la recherche dans le livre ; Entrée va au résultat suivant, Maj+Entrée au précédent, Échap ferme la barre.',
+          'Espace : lancer la lecture depuis le marque-page, ou mettre en pause et reprendre.',
+          'Flèche haut / bas : jouer la ligne précédente ou suivante.',
+          'R : répéter la ligne courante depuis la position du marque-page ou de lecture.',
+          'Échap : fermer l’assistant de préparation, la barre de recherche ou le réglage du volume.',
+          'Touches multimédia (Lecture/Pause, Suivant, Précédent) : contrôler la lecture pendant l’écoute.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'troubleshooting',
+    title: 'Dépannage',
+    sections: [
+      {
+        heading: 'Pas de son ou erreur de voix en ligne',
+        paragraphs: [
+          'Les voix gratuites en ligne sont des services non officiels et peuvent changer ou cesser de fonctionner. Ouvrez l’onglet Voix, appuyez sur Réessayer et essayez une autre voix. Si l’erreur persiste, passez à un autre moteur en ligne ou installez une voix locale.',
+        ],
+      },
+      {
+        heading: 'Ollama ne fonctionne pas',
+        paragraphs: [
+          'Ouvrez l’application Ollama depuis Applications (ou la barre des menus), attendez que son icône soit active, puis réessayez. La traduction et l’installation de PLaMo nécessitent Ollama ouvert.',
+        ],
+      },
+      {
+        heading: 'Erreurs de clé de traduction',
+        paragraphs: [
+          'Vérifiez que votre clé API a été collée entièrement dans l’onglet Casting IA et enregistrée. Les clés Gemini s’obtiennent sur https://aistudio.google.com/apikey. Pour OpenAI ou DeepL, vérifiez votre quota et facturation. Vous pouvez toujours choisir un autre moteur de traduction.',
+        ],
+      },
+      {
+        heading: 'La première phrase locale est lente',
+        paragraphs: [
+          'La première phrase charge le modèle vocal en mémoire, ce qui peut prendre du temps. Les lignes suivantes sont beaucoup plus rapides. Sur un Mac de 16 Go, évitez de traduire et de préparer l’audio en même temps.',
+        ],
+      },
+      {
+        heading: 'Journaux de diagnostic',
+        paragraphs: [
+          'Le journal principal se trouve dans ~/Library/Application Support/entrelignes/app-diagnostic.log. Les journaux d’installation des outils locaux sont dans ~/Library/Application Support/entrelignes/install-logs/. Le bouton Afficher le journal permet de les ouvrir après un échec.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'privacy',
+    title: 'Confidentialité',
+    sections: [
+      {
+        paragraphs: [
+          'Ce qui quitte votre Mac dépend du moteur choisi.',
+          'La traduction en ligne (Gemini, OpenAI, DeepL) envoie les lignes du livre au fournisseur choisi. Les voix en ligne (Edge TTS, Google TTS, OpenAI TTS) envoient le texte lu à ce service. Rien d’autre n’est envoyé.',
+          'Les moteurs locaux n’envoient rien : PLaMo via Ollama, la voix locale Qwen, les autres serveurs TTS locaux, le dictionnaire au survol et le lecteur web fonctionnent sur votre appareil. L’application n’utilise Internet que pour télécharger des modèles ou des catalogues à votre demande.',
+        ],
+      },
+      {
+        heading: 'Clés API et stockage',
+        paragraphs: [
+          'Les clés API sont stockées chiffrées sur ce Mac avec le stockage sécurisé du système (Trousseau sur macOS). Livres, traductions, audio et journaux restent dans votre dossier de bibliothèque ou dans les données locales de l’application.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'credits',
+    title: 'Crédits et licences',
+    sections: [
+      {
+        paragraphs: [
+          'Entrelignes est basé sur AozoraVoice de sukesan666 (licence MIT) : https://github.com/sukesan666/AozoraVoice.',
+          'Dictionnaires au survol : les données japonaises utilisent JMdict (EDRDG), les accents kanjium et OpenJLPT ; les glossaires anglais→japonais viennent d’EJDict (CC0) ; les glossaires français, allemands et espagnols dérivent de Wiktionary via kaikki.org (CC BY-SA 4.0).',
+          'Les livres viennent de Project Gutenberg et d’Aozora Bunko. Aozora Bunko est porté par des bénévoles : vous pouvez les soutenir via le Hon no Mirai Fund.',
+          'IA locale : PLaMo 3 Translate est utilisé sous licence PLaMo Community License (usage non commercial gratuit) ; Qwen3-TTS sous licence Apache 2.0. Les autres outils intégrés incluent Sudachi, kuromoji, FFmpeg, Electron et React.',
+        ],
+      },
+    ],
+  },
+];
+
+const JA_TOPICS: HelpTopic[] = [
+  {
+    id: 'getting-started',
+    title: 'はじめかた',
+    sections: [
+      {
+        paragraphs: [
+          'Entrelignes は、いろいろな言語の本を読んだり聞いたりするためのアプリです。画面で本を読み、行の下に翻訳を表示し、自然な声で聞き、わからない単語を調べられます。',
+          '青空文庫、Project Gutenberg、手元の EPUB やテキストファイルに対応しています。共有を選ばない限り、読む内容はこのMacの中に残ります。',
+        ],
+      },
+      {
+        heading: '3つのステップ',
+        paragraphs: ['どの本も同じ流れで使えます:'],
+        steps: [
+          '本を探す: 「作品」タブで青空文庫や Project Gutenberg を検索するか、Macのファイルを開きます。',
+          '準備する: 本のウィザードで言語、翻訳、声を選びます。あとから「本の設定」で変更できます。',
+          '読む・聞く: 行をクリックして再生したり、連続再生したり、原文と翻訳を切り替えたりできます。',
+        ],
+      },
+      {
+        heading: '保存',
+        paragraphs: [
+          'Cmd+S（ほかのOSでは Ctrl+S）か「マイライブラリに保存」を押すと、読み修正・翻訳・配役・辞書を保存できます。保存した本は「作品」タブのマイライブラリに表示されます。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'finding-books',
+    title: '本を探す',
+    sections: [
+      {
+        heading: '青空文庫',
+        paragraphs: [
+          '青空文庫カタログ検索では、作品名や著者名を漢字・かなで検索できます。初回検索で公式カタログ（約17,700作品）をダウンロードし、以後はオフラインでもすぐ検索できます。新字新仮名や著作権なしの作品だけに絞り込めます。',
+          '50音インデックスでは、作家別・作品別に五十音から探せます。作品をクリックすると、本文・ルビ・注記を自動で処理して読み込みます。',
+        ],
+      },
+      {
+        heading: 'Project Gutenberg',
+        paragraphs: [
+          '「作品」タブの Gutenberg 検索では、英語などの西洋古典を探せます。結果はそのまま編集できる行として開きます。',
+        ],
+      },
+      {
+        heading: '手元のファイル',
+        paragraphs: [
+          '「ローカルファイルを開く」から .txt / .html / .xhtml / .zip / .epub を選べます。文字コード（UTF-8・Shift_JIS）は自動判定します。DRM付きの EPUB は開けません。',
+        ],
+      },
+      {
+        heading: '著作権について',
+        paragraphs: [
+          'Project Gutenberg や著作権の切れた作品は自由に読んだり共有したりできます。青空文庫には著作権が存続する作品も含まれており、読むことや私的使用の範囲での複製はできますが、それを超える再配布には権利者の許諾が必要です。翻訳作品では、原作者の権利が切れていても訳者の権利が残っている場合があります。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'preparing-a-book',
+    title: '本を準備する',
+    sections: [
+      {
+        heading: '本のウィザード',
+        paragraphs: [
+          '本を読み込むと「この本を準備する」ウィザードが開きます。本の言語（自動判定）、翻訳を1つか2つ表示するか、翻訳エンジン、音声エンジンと声を選びます。今すぐ翻訳する、今すぐ全音声を準備する、あとでまとめて保存する、から選べます。',
+          '確認画面には、行数と選んだエンジンから見積もった所要時間が表示されます。',
+        ],
+      },
+      {
+        heading: '本の設定',
+        paragraphs: [
+          '編集画面のツールバーから、いつでも「本の設定」を開けます。翻訳言語の追加・削除、別のエンジンや声でのやり直し、前の版を残す、今すぐ全音声を準備する、などができます。',
+        ],
+      },
+      {
+        heading: '翻訳と音声準備',
+        paragraphs: [
+          '翻訳は本の行を選んだエンジンに送ります。進捗が表示され、中止もできます。翻訳済みの行は保持されます。音声準備は各行を合成してローカルキャッシュに保存するので、再生はすぐで、あとからオフラインでも聞けます。',
+        ],
+      },
+      {
+        heading: '所要時間の目安',
+        paragraphs: [
+          '短編ならオンラインエンジンで数秒〜数分、長編はそれ以上かかります。ローカルエンジンは最初の1文でモデルをメモリに読み込むため遅くなります。メモリ16 GBのMacでは、翻訳と音声準備を同時に進めないでください。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'translations',
+    title: '翻訳',
+    sections: [
+      {
+        heading: 'エンジンの比較',
+        paragraphs: [
+          'Gemini（オンライン・自分のキーで無料枠あり）: 文学的品質と文脈の保持が良好。https://aistudio.google.com/apikey でキーを作れます。',
+          'OpenAI（オンライン・有料キー）: 高品質で対応言語も多い。',
+          'DeepL（オンライン・無料/有料キー）: 速く正確。文学では Gemini より直訳寄り。',
+          'このMac上の PLaMo（無料・プライベート・Ollama経由）: モデルをダウンロードすればネット不要。プライバシー向き。',
+          'その他のローカルサーバー: Ollama、LM Studio、Google Colab トンネルなど OpenAI 互換サーバー。',
+        ],
+      },
+      {
+        heading: '2つの言語を同時に',
+        paragraphs: [
+          '表示設定で1つ目の翻訳言語と、任意の2つ目の言語を選べます。どちらも各行の下に表示されます。「本の設定」で各言語を追加して翻訳すると、2つの翻訳は別々に保存されます。',
+        ],
+      },
+      {
+        heading: 'やり直しと過去の版',
+        paragraphs: [
+          '「本の設定」で翻訳をやり直すとき、今の翻訳を過去の版として残すか確認されます。残した版はいつでも切り替えて使えます。声や準備済み音声でも同じです。',
+        ],
+      },
+      {
+        heading: '用語集ファイル',
+        paragraphs: [
+          'PLaMo とローカル翻訳は共通の用語集を使えます。~/Library/Application Support/LocalTranslate/glossary.txt に置きます。# で始まる行はコメント、[ja>en] で言語ペアの区切り、各項目は 元の語 => 訳語 と書きます。',
+          '例:',
+        ],
+        code: ['# 用語集', '[ja>en]', '猫耳 => cat ears', '先輩 => senpai'],
+      },
+    ],
+  },
+  {
+    id: 'listening',
+    title: '聞く',
+    sections: [
+      {
+        heading: '声',
+        paragraphs: [
+          '「声」タブで音声エンジンを選びます。オンライン音声（Microsoft Edge TTS・Google TTS）は無料でインストール不要ですが、インターネットが必要です。OpenAI TTS は OpenAI キーを使います。ローカル音声には VOICEVOX、AivisSpeech、SHAREVOX、COEIROINK、Style-Bert-VITS2、Kokoro、Qwen ローカル音声があり、導入後はオフラインで動きます。',
+          '同じタブでナレーターの声、セリフの声、登場人物ごとの声を選べます。',
+        ],
+      },
+      {
+        heading: '読み上げ: 原文 / 翻訳',
+        paragraphs: [
+          'ツールバーの「読み上げ」で、ナレーターが読むテキスト（原文か翻訳か）を選びます。画面の表示は変わりません。翻訳を聞くには、先に本を翻訳してください。',
+        ],
+      },
+      {
+        heading: 'リピート練習',
+        paragraphs: [
+          '「リピート練習」では、1行を指定回数くり返し、間をあけて再生します。各行の小さなリピートボタンでシャドーイング練習もできます。通常の連続再生には影響しません。',
+        ],
+      },
+      {
+        heading: 'オフラインで聞く',
+        paragraphs: [
+          '準備済みの音声はこのMacにキャッシュされ、インターネットなしで再生できます。ローカルエンジンはモデルのダウンロード時だけネットを使います。無料のオンライン音声は、事前に音声を準備していない限り再生のたびにネットが必要です。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'hover-dictionary',
+    title: 'ホバー辞書',
+    sections: [
+      {
+        paragraphs: [
+          '読んでいるときに単語へマウスを乗せると、ページを離れずに読みや意味を確認できます。辞書はアプリに同梱されているので、オフラインで調べられ、どこにも送信しません。',
+        ],
+      },
+      {
+        heading: '対応言語',
+        paragraphs: [
+          '日本語の本は、内蔵の学習者辞書で英語の意味、JLPT レベル（N5〜N1）、ピッチアクセント、助詞・助動詞の文法説明を表示します。活用した語は辞書形も表示します。',
+          '英語の本は EJDict の英和辞書、フランス語・ドイツ語・スペイン語の本は Wiktionary 由来の辞書（各言語→英語）を使います。辞書は今後追加される可能性があります。',
+        ],
+      },
+      {
+        heading: '日本語の読み',
+        paragraphs: [
+          '日本語の本では、語の上にふりがなやローマ字ルビを表示でき、ホバーの吹き出しにカーソル下の語の読みが出ます。単語を右クリックして読み辞書や単語帳に追加できます。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'library',
+    title: 'ライブラリと複数のMac',
+    sections: [
+      {
+        paragraphs: ['本は既定でアプリの中に保存されます。いちばん簡単で、設定は不要です。'],
+      },
+      {
+        heading: '共有フォルダを選ぶ',
+        paragraphs: [
+          'ウェルカムガイド、またはこのヘルプの「ライブラリの保存先」で「自分で選んだフォルダ」を選び、フォルダを指定します。各本は専用のサブフォルダに、本文・翻訳・準備済み音声（MP3）として保存されます。変更時に既存の本をコピーすることもできます。',
+        ],
+      },
+      {
+        heading: 'Syncthing や iCloud Drive',
+        paragraphs: [
+          'Syncthing や iCloud Drive でMac間を同期しているフォルダを選びます。あるMacで準備した本がほかのMacにも現れ、音声は各Macのローカルキャッシュに自動で取り込まれます。',
+        ],
+      },
+      {
+        heading: '読書位置',
+        paragraphs: [
+          '各Macは本フォルダ内の位置ファイルに自分の読書位置を記憶します。本を開くと、どのMacの位置でも最も新しいものが使われるので、別のMacで止めた場所から続けられます。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sharing',
+    title: '共有と iPad / Android',
+    sections: [
+      {
+        heading: '共有パッケージ（.elbook）',
+        paragraphs: [
+          '本をライブラリに保存してから「共有パッケージ」を押すと、本・翻訳・準備済み音声（MP3）をまとめた .elbook ファイルが1つ作られます。メール、AirDrop、USBメモリで渡せます。サーバーには何もアップロードしません。',
+        ],
+      },
+      {
+        heading: 'Web リーダー',
+        paragraphs: [
+          'プロジェクトには小さなオフライン Web リーダー（web-reader フォルダ）が含まれています。iPad、Android、パソコンのモダンブラウザで動き、HTTPS かローカルサーバーで配信すれば初回読み込み後はオフラインでも使えます。',
+        ],
+      },
+      {
+        heading: 'iPad / Android で .elbook を開く',
+        paragraphs: [
+          'Safari や Chrome で Web リーダーを開き、「本を開く（.elbook）」をタップしてファイルを選びます。本はその端末のブラウザ内だけに保存され、ネット接続なしで読んだり聞いたりできます。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'local-tools',
+    title: 'ローカルツール（Ollama・PLaMo・Qwen 音声）',
+    sections: [
+      {
+        heading: '概要とサイズ',
+        paragraphs: [
+          'Ollama は Mac 上でローカル AI モデルを動かす無料の小さなアプリ（約0.5 GB）です。PLaMo 3 Translate は Ollama の中で動き、プライベートな翻訳をします。サイズは PLaMo 2B（1.8 GB）、8B（5.3 GB）、31B（19 GB）。2B はメモリ8 GB向け（遅いので1つずつ）、8B は16〜48 GB向け、31B は64 GB以上が必要です。',
+          'Qwen ローカル音声は mlx-audio サーバーで動き、オフラインで最高品質の声を出します。1.7B モデルは約2.4 GB＋ツール0.6 GB、小さい 0.6B モデルは約1 GBでメモリ8 GB向けです。ローカルツールには Apple Silicon のMac（macOS 14以上）が必要です。',
+        ],
+      },
+      {
+        heading: 'ウェルカムガイドでインストール',
+        paragraphs: [
+          'このヘルプからウェルカムガイドをもう一度実行します。「声」と「翻訳」のステップで「今すぐインストール」を押すと、サイズが表示され、確認してからインストールします。Ollama 本体は https://ollama.com/download からダウンロードして Applications にドラッグします。',
+        ],
+      },
+      {
+        heading: '自分でインストールする',
+        paragraphs: [
+          'ターミナルを開いて下のコマンドを実行します。PLaMo の場合は先に ollama.com/download から Ollama をインストールして一度起動し、モデルを取得します（8b は 2b や 31b に置き換え可）。',
+        ],
+        code: [
+          'curl -LsSf https://astral.sh/uv/install.sh | sh',
+          "~/.local/bin/uv tool install 'mlx-audio[tts,server]'",
+          'ollama pull hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M',
+        ],
+      },
+      {
+        heading: '削除するには',
+        paragraphs: [
+          'PLaMo モデルは ollama rm で削除します（例: ollama rm hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M）。不要なら Ollama アプリを終了して削除します。',
+          'ローカル音声は ~/.local/bin/uv tool uninstall mlx-audio で削除します。空き容量を戻すには ~/.cache/huggingface/hub/models--mlx-community--Qwen3-TTS-* と Ollama のモデルフォルダ ~/.ollama も削除できます。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'shortcuts',
+    title: 'キーボードショートカット',
+    sections: [
+      {
+        paragraphs: ['アプリに実際にあるショートカットです。Mac では Cmd、ほかでは Ctrl を使います。'],
+        steps: [
+          'Cmd/Ctrl+S: 開いている本をマイライブラリに保存。',
+          'Cmd/Ctrl+F: 本の中を検索。Enter で次の一致、Shift+Enter で前の一致、Escape で検索バーを閉じる。',
+          'Space: しおり位置から再生、または再生中は一時停止・再開。',
+          '↑ / ↓: 前の行・次の行を再生。',
+          'R: しおり位置または再生中の行をくり返す。',
+          'Escape: 「この本を準備する」ウィザード、検索バー、音量スライダーを閉じる。',
+          'メディアキー（再生/一時停止・次へ・前へ）: 読み上げ中の再生操作。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'troubleshooting',
+    title: '困ったとき',
+    sections: [
+      {
+        heading: '音が出ない・オンライン音声でエラー',
+        paragraphs: [
+          '無料のオンライン音声は非公式のため、仕様変更で使えなくなることがあります。「声」タブで「再確認」を押し、別の声を試してください。直らない場合は別のオンラインエンジンにするか、ローカル音声をインストールします。',
+        ],
+      },
+      {
+        heading: 'Ollama not running（Ollama が起動していない）',
+        paragraphs: [
+          'Applications（またはメニューバー）から Ollama アプリを開き、アイコンが有効になるまで待ってから再確認してください。PLaMo の翻訳とインストールには Ollama の起動が必要です。',
+        ],
+      },
+      {
+        heading: '翻訳キーのエラー',
+        paragraphs: [
+          '「AI配役」タブで API キーを最後まで貼り付けて保存したか確認してください。Gemini のキーは https://aistudio.google.com/apikey で作れます。OpenAI や DeepL は利用枠と請求を確認してください。ウィザードや「本の設定」で別の翻訳エンジンも選べます。',
+        ],
+      },
+      {
+        heading: '最初のローカル音声が遅い',
+        paragraphs: [
+          '最初の1文で声のモデルをメモリに読み込むため、時間がかかることがあります。2文目以降は速くなります。メモリ16 GBのMacでは、翻訳と音声準備を同時に進めないでください。',
+        ],
+      },
+      {
+        heading: '診断ログ',
+        paragraphs: [
+          '問題を報告するときのメイン診断ログは ~/Library/Application Support/entrelignes/app-diagnostic.log です。ローカルツールのインストールログは ~/Library/Application Support/entrelignes/install-logs/ にあります。インストール失敗後は「ログを表示」で開けます。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'privacy',
+    title: 'プライバシー',
+    sections: [
+      {
+        paragraphs: [
+          'Macの外に何が出るかは選んだエンジンによります。',
+          'オンライン翻訳（Gemini・OpenAI・DeepL）は本の行をその提供元に送ります。オンライン音声（Edge TTS・Google TTS・OpenAI TTS）は読み上げるテキストをそのサービスに送ります。それ以外は送りません。',
+          'ローカルエンジンは何も送りません。Ollama 経由の PLaMo、Qwen ローカル音声、その他のローカル TTS サーバー、ホバー辞書、Web リーダーはすべて端末内で動きます。インターネットを使うのは、モデルやカタログをあなたが頼んだときにダウンロードするときだけです。',
+        ],
+      },
+      {
+        heading: 'API キーとデータの保存',
+        paragraphs: [
+          'API キーは OS の安全な保管場所（macOS ではキーチェーン）を使って、このMacに暗号化して保存されます。本・翻訳・音声・ログは、ライブラリフォルダかアプリのローカルデータフォルダに残ります。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'credits',
+    title: 'クレジットとライセンス',
+    sections: [
+      {
+        paragraphs: [
+          'Entrelignes は sukesan666 氏の AozoraVoice（MIT ライセンス）をもとにしています: https://github.com/sukesan666/AozoraVoice',
+          'ホバー辞書: 日本語の学習者データは JMdict（EDRDG）、kanjium のアクセント、OpenJLPT を使用。英語→日本語は EJDict（CC0）、フランス語・ドイツ語・スペイン語は kaikki.org 経由の Wiktionary（CC BY-SA 4.0）由来です。',
+          '本は Project Gutenberg と青空文庫から。青空文庫はボランティアに支えられています。ぜひ「本の未来基金」での支援をご検討ください。',
+          'ローカル AI: PLaMo 3 Translate は PLaMo Community License（非商用は無料）、Qwen3-TTS は Apache 2.0 ライセンスで使用しています。ほかに Sudachi、kuromoji、FFmpeg、Electron、React などを使っています。',
+        ],
+      },
+    ],
+  },
+];
+
+export const HELP_CONTENT: Record<HelpLocale, HelpTopic[]> = {
+  en: EN_TOPICS,
+  fr: FR_TOPICS,
+  ja: JA_TOPICS,
+};

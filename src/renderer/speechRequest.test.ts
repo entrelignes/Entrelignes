@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { QWEN_MODEL_DEFAULT, QWEN_MODEL_SMALL } from '@shared/qwenModels';
 import type {
   DictionaryEntry,
   ScriptLine,
@@ -203,6 +204,26 @@ describe('buildSpeechRequest', () => {
   it('keeps dialogue voice precedence in the built request', () => {
     const line = makeLine({ type: 'dialogue', character: '知らない人' });
     expect(buildSpeechRequest(line, makeContext())?.voiceId).toBe('ja-JP-KeitaNeural');
+  });
+
+  it('includes the Qwen model only for qwen-local requests and changes the cache key', () => {
+    const qwenSettings: TtsVoiceSettings = {
+      ...settings,
+      engine: 'qwen-local',
+      qwenModel: QWEN_MODEL_SMALL,
+    };
+    const qwenReq = buildSpeechRequest(makeLine(), makeContext({ settings: qwenSettings }))!;
+    expect(qwenReq.qwenModel).toBe(QWEN_MODEL_SMALL);
+    expect(speechDiskCacheKey(qwenReq)).not.toBe(
+      speechDiskCacheKey({ ...qwenReq, qwenModel: QWEN_MODEL_DEFAULT }),
+    );
+
+    const edgeReq = buildSpeechRequest(
+      makeLine(),
+      makeContext({ settings: { ...settings, qwenModel: QWEN_MODEL_SMALL } }),
+    )!;
+    expect('qwenModel' in edgeReq).toBe(false);
+    expect(speechDiskCacheKey(edgeReq)).toBe(speechDiskCacheKey({ ...edgeReq }));
   });
 });
 

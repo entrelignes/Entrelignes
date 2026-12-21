@@ -13,6 +13,8 @@ import type {
   ExportBookRequest,
   ExportProgressEvent,
   GutenbergSearchQuery,
+  PlamoSize,
+  QwenModelId,
   SaveAiSettingsRequest,
   SavedBookProject,
   SynthesizeRequest,
@@ -127,6 +129,26 @@ const api: AozoraApi = {
   setLibraryFolder: (folderPath: string | null) =>
     ipcRenderer.invoke('settings:setLibraryFolder', folderPath),
   revealLibraryFolder: () => ipcRenderer.invoke('settings:revealLibraryFolder'),
+  getMachineInfo: () => ipcRenderer.invoke('localTools:machineInfo'),
+  getLocalToolsStatus: () => ipcRenderer.invoke('localTools:status'),
+  installOllamaApp: () => ipcRenderer.invoke('localTools:installOllama'),
+  installPlamoModel: (size: PlamoSize) => ipcRenderer.invoke('localTools:installPlamo', size),
+  installLocalVoice: (qwenModel?: QwenModelId) =>
+    ipcRenderer.invoke('localTools:installLocalVoice', qwenModel),
+  cancelLocalToolInstall: () => ipcRenderer.invoke('localTools:cancel'),
+  onLocalToolProgress: (listener) => {
+    const handler = (
+      _ipcEvent: Electron.IpcRendererEvent,
+      progress: import('../src/shared/types').LocalToolProgressEvent,
+    ) => {
+      listener(progress);
+    };
+    ipcRenderer.on('localTools:progress', handler);
+    return () => {
+      ipcRenderer.removeListener('localTools:progress', handler);
+    };
+  },
+  openLocalToolLog: (logPath: string) => ipcRenderer.invoke('localTools:openLog', logPath),
   copyBooksToFolder: (
     target: string,
     audioByBook?: Record<string, import('../src/shared/types').LibraryCopyBookAudio>,

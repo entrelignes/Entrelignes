@@ -1,7 +1,7 @@
 import type { MessageKey } from '../i18n';
 import { NEW_UI_MESSAGES_EN } from './newUiMessages';
 
-export const ZH_MESSAGES: Record<MessageKey, string> = {
+export const ZH_MESSAGES: Partial<Record<MessageKey, string>> = {
   'app.subtitle': '青空文库有声书工作室',
   'tts.engineLabel': '语音引擎',
   'tts.connected': '已连接',
@@ -307,7 +307,7 @@ export const ZH_MESSAGES: Record<MessageKey, string> = {
   ...NEW_UI_MESSAGES_EN,
 };
 
-export const ZH_TW_MESSAGES: Record<MessageKey, string> = {
+export const ZH_TW_MESSAGES: Partial<Record<MessageKey, string>> = {
   'app.subtitle': '青空文庫有聲書工作室',
   'tts.engineLabel': '語音引擎',
   'tts.connected': '已連線',
@@ -613,7 +613,7 @@ export const ZH_TW_MESSAGES: Record<MessageKey, string> = {
   ...NEW_UI_MESSAGES_EN,
 };
 
-export const KO_MESSAGES: Record<MessageKey, string> = {
+export const KO_MESSAGES: Partial<Record<MessageKey, string>> = {
   'app.subtitle': '아오조라 문고 오디오북 스튜디오',
   'tts.engineLabel': '음성 엔진',
   'tts.connected': '연결됨',

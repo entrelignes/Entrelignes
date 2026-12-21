@@ -29,6 +29,7 @@ import type {
   LibraryCopyBookAudio,
   ManifestVoice,
   MorphemeToken,
+  QwenModelId,
   SaveAiSettingsRequest,
   SavedBookProject,
   PracticeMode,
@@ -54,10 +55,12 @@ import { ScriptEditor, type PrepareAudioState } from './components/ScriptEditor'
 import { Sidebar } from './components/Sidebar';
 import { UnsavedConfirmModal } from './components/UnsavedConfirmModal';
 import { VocabModal } from './components/VocabModal';
+import { WelcomeWizard } from './components/WelcomeWizard';
 import { useI18n, type MessageKey } from './i18n';
 import { oneOf, usePersistedState } from './persistedState';
 import { bookLanguage } from '@shared/bookLanguage';
 import { hasSpeakableText } from '@shared/speakable';
+import { isQwenModelId, QWEN_MODEL_DEFAULT } from '@shared/qwenModels';
 import { translationModelForEngine } from './translationEngines';
 import { extractSentenceContaining } from '@shared/sentence';
 import {
@@ -93,6 +96,15 @@ const BOOK_DICTIONARIES_STORAGE_KEY = 'aozora-voice:book-dictionaries';
 const LAST_OPENED_BOOK_KEY = 'aozora-voice:last-opened-book';
 const PRACTICE_MODE_KEY = 'aozora-voice:practice-mode';
 const VOCAB_STORAGE_KEY = 'aozora-voice:vocab';
+const WELCOME_DONE_STORAGE_KEY = 'entrelignes.welcome.done';
+
+function loadWelcomeOpen(): boolean {
+  try {
+    return localStorage.getItem(WELCOME_DONE_STORAGE_KEY) === null;
+  } catch {
+    return false;
+  }
+}
 
 function loadVocab(): VocabEntry[] {
   try {
@@ -249,6 +261,7 @@ function loadVoiceSettings(): TtsVoiceSettings {
       }
     }
     if (typeof merged.voiceId !== 'string') merged.voiceId = DEFAULT_VOICE_SETTINGS.voiceId;
+    if (!isQwenModelId(merged.qwenModel)) merged.qwenModel = QWEN_MODEL_DEFAULT;
     return merged;
   } catch {
     return DEFAULT_VOICE_SETTINGS;
@@ -455,6 +468,7 @@ const DEFAULT_VOICE_SETTINGS: TtsVoiceSettings = {
   pauseSentenceMs: 350,
   pauseParagraphMs: 750,
   pauseChapterMs: 1600,
+  qwenModel: QWEN_MODEL_DEFAULT,
 };
 
 function base64ToBlobUrl(base64: string, mimeType: string): string {
@@ -543,6 +557,8 @@ export default function App() {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [browserModalOpen, setBrowserModalOpen] = useState(false);
   const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [helpInitialTopic, setHelpInitialTopic] = useState<string | null>(null);
+  const [welcomeOpen, setWelcomeOpen] = useState(loadWelcomeOpen);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [bookSettingsOpen, setBookSettingsOpen] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
@@ -898,6 +914,46 @@ export default function App() {
     } catch {
       // 無視
     }
+  }, []);
+
+  const markWelcomeDone = useCallback(() => {
+    try {
+      localStorage.setItem(WELCOME_DONE_STORAGE_KEY, '1');
+    } catch {
+      // 無視
+    }
+  }, []);
+
+  const closeWelcome = useCallback(() => {
+    markWelcomeDone();
+    setWelcomeOpen(false);
+  }, [markWelcomeDone]);
+
+  const handleWelcomeOpenHelp = useCallback(
+    (topicId?: string) => {
+      markWelcomeDone();
+      setWelcomeOpen(false);
+      setHelpInitialTopic(topicId ?? 'getting-started');
+      setHelpModalOpen(true);
+    },
+    [markWelcomeDone],
+  );
+
+  const handleWelcomeFindBook = useCallback(() => {
+    markWelcomeDone();
+    setWelcomeOpen(false);
+    setBrowserModalOpen(true);
+  }, [markWelcomeDone]);
+
+  const handleOpenHelp = useCallback(() => {
+    setHelpInitialTopic(null);
+    setHelpModalOpen(true);
+  }, []);
+
+  const handleRunWelcomeGuide = useCallback(() => {
+    setHelpModalOpen(false);
+    setHelpInitialTopic(null);
+    setWelcomeOpen(true);
   }, []);
 
   const buildAudioPayloadForProject = useCallback(
@@ -1417,6 +1473,29 @@ export default function App() {
       void refreshEngine(nextEngine, engineUrlsRef.current[nextEngine]);
     },
     [refreshEngine, stopPlayback],
+  );
+
+  const handleWelcomeApplyVoice = useCallback(
+    (nextEngine: TtsEngineId, qwenModel?: QwenModelId) => {
+      const current = voiceSettingsRef.current;
+      const nextQwenModel = qwenModel ?? current.qwenModel ?? QWEN_MODEL_DEFAULT;
+      const changed = current.engine !== nextEngine || current.qwenModel !== nextQwenModel;
+      if (changed) {
+        stopPlayback();
+        setErrorMessage(null);
+        setInfoMessage(null);
+        updateVoiceSettingsImmediate((prev) => ({
+          ...prev,
+          engine: nextEngine,
+          qwenModel: nextQwenModel,
+          ...(nextEngine !== prev.engine
+            ? { voiceId: '', dialogueVoiceId: null, characterVoiceMap: {} }
+            : {}),
+        }));
+      }
+      void refreshEngine(nextEngine, engineUrlsRef.current[nextEngine]);
+    },
+    [refreshEngine, stopPlayback, updateVoiceSettingsImmediate],
   );
 
   const handleEngineUrlChange = useCallback((engine: TtsEngineId, url: string) => {
@@ -3134,7 +3213,7 @@ export default function App() {
           loadingDoc={loadingDoc}
           morphemeRevision={morphemeRevision}
           onSaveToLibrary={() => void saveCurrentToLibrary()}
-          onOpenHelp={() => setHelpModalOpen(true)}
+          onOpenHelp={handleOpenHelp}
           vocabCount={vocab.length}
           onOpenVocab={() => setVocabModalOpen(true)}
           onOpenExternalUrl={(url) => void window.aozoraApi.openExternalUrl(url)}
@@ -3164,11 +3243,27 @@ export default function App() {
 
       <HelpModal
         open={helpModalOpen}
-        onClose={() => setHelpModalOpen(false)}
+        onClose={() => {
+          setHelpModalOpen(false);
+          setHelpInitialTopic(null);
+        }}
         onOpenExternalUrl={(url) => void window.aozoraApi.openExternalUrl(url)}
         libraryBooks={libraryBooks}
         onLibraryChanged={refreshLibrary}
         onCopyBooksToFolder={handleCopyBooksToFolder}
+        onRunWelcomeGuide={handleRunWelcomeGuide}
+        initialTopic={helpInitialTopic}
+      />
+
+      <WelcomeWizard
+        open={welcomeOpen}
+        onClose={closeWelcome}
+        onOpenHelp={handleWelcomeOpenHelp}
+        onFindBook={handleWelcomeFindBook}
+        onLibraryChanged={refreshLibrary}
+        aiSettings={aiSettings}
+        onSaveAiSettings={handleSaveAiSettings}
+        onApplyVoice={handleWelcomeApplyVoice}
       />
 
       <UnsavedConfirmModal

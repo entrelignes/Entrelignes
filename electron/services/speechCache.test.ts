@@ -25,6 +25,7 @@ function exporterFormula(req: SynthesizeRequest): string {
     req.intonationScale,
     req.volumeScale,
     req.styleWeight,
+    ...(req.qwenModel ? [req.qwenModel] : []),
     req.text,
   ];
   return crypto.createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 32);
@@ -54,6 +55,20 @@ describe('speechCacheKey', () => {
 
     const withStyle: SynthesizeRequest = { ...sampleRequest, styleWeight: 0.5 };
     expect(speechCacheKey(withStyle)).toBe(exporterFormula(withStyle));
+  });
+
+  it('changes the key when the Qwen model changes', () => {
+    const qwen: SynthesizeRequest = {
+      ...sampleRequest,
+      engine: 'qwen-local',
+      qwenModel: 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit',
+    };
+    const small: SynthesizeRequest = {
+      ...qwen,
+      qwenModel: 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit',
+    };
+    expect(speechCacheKey(qwen)).not.toBe(speechCacheKey(small));
+    expect(speechCacheKey(small)).toBe(exporterFormula(small));
   });
 });
 

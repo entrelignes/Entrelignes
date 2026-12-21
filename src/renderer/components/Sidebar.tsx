@@ -37,6 +37,7 @@ import {
   getLocalizedVoiceLabel,
 } from '@shared/ttsEngineLocales';
 import { getEnginePreset, TTS_ENGINE_PRESETS, type TtsEngineId } from '@shared/ttsEngines';
+import { QWEN_MODEL_DEFAULT, QWEN_MODEL_SMALL, resolveQwenModel } from '@shared/qwenModels';
 import { lookupLearnerReading } from '@shared/learnerDict';
 import { kanaToHepburnRomajiSimple } from '@shared/morphemeDictionary';
 import type {
@@ -804,6 +805,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </button>
                   </div>
                 </form>
+              </div>
+            )}
+
+            {voiceSettings.engine === 'qwen-local' && (
+              <div className="space-y-1.5 border-t border-slate-800 pt-4">
+                <div className="text-xs font-semibold text-slate-300">
+                  {t('voice.qwenModelLabel')}
+                </div>
+                <select
+                  value={resolveQwenModel(voiceSettings.qwenModel)}
+                  onChange={(e) =>
+                    onVoiceSettingsChange({
+                      ...voiceSettings,
+                      qwenModel: e.target.value === QWEN_MODEL_SMALL ? QWEN_MODEL_SMALL : QWEN_MODEL_DEFAULT,
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-100 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value={QWEN_MODEL_DEFAULT}>{t('voice.qwenModelLarge')}</option>
+                  <option value={QWEN_MODEL_SMALL}>{t('voice.qwenModelSmall')}</option>
+                </select>
               </div>
             )}
 
