@@ -80,7 +80,7 @@ export function speechRequestKey(req: SynthesizeRequest): string {
     req.intonationScale,
     req.volumeScale,
     req.styleWeight,
-    ...(req.qwenModel ? [req.qwenModel] : []),
+    ...(req.qwenModel && req.qwenModel.includes('0.6B') ? [req.qwenModel] : []),
     req.text,
   ].join('|');
 }
@@ -180,7 +180,7 @@ export function speechDiskCacheKey(req: SynthesizeRequest): string {
     req.intonationScale,
     req.volumeScale,
     req.styleWeight,
-    ...(req.qwenModel ? [req.qwenModel] : []),
+    ...(req.qwenModel && req.qwenModel.includes('0.6B') ? [req.qwenModel] : []),
     req.text,
   ];
   return sha256Hex(parts.join('|')).slice(0, 32);

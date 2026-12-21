@@ -18,7 +18,7 @@ export function speechCacheKey(req: SynthesizeRequest): string {
     req.intonationScale,
     req.volumeScale,
     req.styleWeight,
-    ...(req.qwenModel ? [req.qwenModel] : []),
+    ...(req.qwenModel && req.qwenModel.includes('0.6B') ? [req.qwenModel] : []),
     req.text,
   ];
   return crypto.createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 32);

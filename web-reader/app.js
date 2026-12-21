@@ -579,9 +579,11 @@ function buildSettings(s) {
   const stored = loadJson(`avreader:settings:${s.book.id}`, {});
   const src = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
   const defaultTrans1 = s.translatedLangs.length > 0 ? s.translatedLangs[0] : 'none';
+  // Show every translation the book has (up to two) unless the reader chose otherwise.
+  const defaultTrans2 = s.translatedLangs.length > 1 ? s.translatedLangs[1] : 'none';
   const settings = {
     trans1: typeof src.trans1 === 'string' ? src.trans1 : defaultTrans1,
-    trans2: typeof src.trans2 === 'string' ? src.trans2 : 'none',
+    trans2: typeof src.trans2 === 'string' ? src.trans2 : defaultTrans2,
     showOriginal: src.showOriginal !== false,
     fontSize: Number.isFinite(Number(src.fontSize)) ? Math.round(Number(src.fontSize)) : 18,
   };
@@ -928,7 +930,9 @@ function renderReading() {
   );
 
   renderLines(s);
-  screen.append(top, panel, listEl, playerBar);
+  // The panel lives inside the sticky top bar so it is visible wherever the reader has scrolled.
+  top.append(panel);
+  screen.append(top, listEl, playerBar);
   root.appendChild(screen);
 
   updatePlayerUI();
@@ -1222,7 +1226,8 @@ function renderLibrary() {
 
   const fileInput = h('input', {
     type: 'file',
-    accept: '.elbook,.avbook,application/zip',
+    // No accept filter: iPadOS greys out files whose extension it does not know (.elbook/.avbook).
+    // The package is checked after it is chosen.
     class: 'visually-hidden',
     tabindex: '-1',
   });
