@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bookmark as BookmarkIcon,
   BookOpen,
   Database,
   ExternalLink,
@@ -16,9 +17,11 @@ import {
 import type {
   AozoraCatalogItem,
   AozoraCatalogStatus,
+  Bookmark,
   GutenbergBook,
   LibraryBookSummary,
 } from '@shared/types';
+import { BOOKMARK_COLOR_HEX } from '@shared/bookmarks';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
 import type { FindBookFocusRequest } from '../searchFocus';
@@ -62,7 +65,7 @@ interface LibraryHomeProps {
   showSamples: boolean;
   findBookRequest?: FindBookFocusRequest | null;
   onFindBookRequestHandled?: () => void;
-  onOpenLibraryBook: (id: string) => void;
+  onOpenLibraryBook: (id: string, lineIndex?: number) => void;
   onDeleteLibraryBook: (id: string) => void;
   onLoadUrl: (url: string) => void;
   onLoadWebInput: (input: string) => Promise<void>;
@@ -128,6 +131,66 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [allBookmarks, setAllBookmarks] = useState<Bookmark[]>([]);
+  const [bookmarksLoading, setBookmarksLoading] = useState(false);
+
+  useEffect(() => {
+    if (!bookmarksOpen) return;
+    let alive = true;
+    setBookmarksLoading(true);
+    window.aozoraApi
+      .listBookmarks()
+      .then((list) => {
+        if (!alive) return;
+        setAllBookmarks(list);
+        setBookmarksLoading(false);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setBookmarksLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [bookmarksOpen]);
+
+  const bookmarkGroups = useMemo(() => {
+    const knownBooks = new Map(libraryBooks.map((book) => [book.id, book]));
+    const groups = new Map<
+      string,
+      {
+        bookId: string;
+        title: string;
+        author: string;
+        missing: boolean;
+        bookmarks: Bookmark[];
+      }
+    >();
+    const sorted = [...allBookmarks].sort(
+      (a, b) =>
+        a.bookTitle.localeCompare(b.bookTitle) ||
+        a.bookId.localeCompare(b.bookId) ||
+        a.lineIndex - b.lineIndex,
+    );
+    for (const bookmark of sorted) {
+      if (bookmark.deleted) continue;
+      const known = knownBooks.get(bookmark.bookId);
+      const existing = groups.get(bookmark.bookId);
+      if (existing) {
+        existing.bookmarks.push(bookmark);
+      } else {
+        groups.set(bookmark.bookId, {
+          bookId: bookmark.bookId,
+          title: known?.title || bookmark.bookTitle || bookmark.bookId,
+          author: known?.author || bookmark.bookAuthor || '',
+          missing: !known,
+          bookmarks: [bookmark],
+        });
+      }
+    }
+    return Array.from(groups.values());
+  }, [allBookmarks, libraryBooks]);
 
   useEffect(() => {
     void window.aozoraApi
@@ -439,6 +502,14 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                 {t('source.offlineDemo')}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setBookmarksOpen(true)}
+              className="inline-flex items-center gap-1.5 text-slate-300 transition hover:text-slate-100"
+            >
+              <BookmarkIcon className="h-3.5 w-3.5" />
+              {t('home.bookmarks')}
+            </button>
             {!catalogStatus.loaded && (
               <button
                 type="button"
@@ -636,6 +707,97 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
           </button>
         </footer>
       </div>
+
+      {bookmarksOpen && (
+        <div
+          data-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+        >
+          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                <BookmarkIcon className="h-4 w-4 text-indigo-400" />
+                {t('bookmarks.title')}
+              </div>
+              <button
+                type="button"
+                onClick={() => setBookmarksOpen(false)}
+                aria-label={t('bookmarks.close')}
+                title={t('bookmarks.close')}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              {bookmarksLoading ? (
+                <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-400">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                </div>
+              ) : bookmarkGroups.length === 0 ? (
+                <p className="py-8 text-center text-sm text-slate-500">
+                  {t('bookmarks.empty')}
+                </p>
+              ) : (
+                <div className="space-y-5">
+                  {bookmarkGroups.map((group) => (
+                    <section
+                      key={group.bookId}
+                      className={group.missing ? 'opacity-50' : ''}
+                    >
+                      <h3 className="font-serif text-sm font-semibold text-slate-100">
+                        {group.title}
+                      </h3>
+                      {group.missing ? (
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {t('bookmarks.missingBook')}
+                        </p>
+                      ) : (
+                        group.author && (
+                          <p className="mt-0.5 text-[11px] text-slate-500">{group.author}</p>
+                        )
+                      )}
+                      <div className="mt-2 space-y-1">
+                        {group.bookmarks.map((bookmark) => (
+                          <button
+                            key={bookmark.id}
+                            type="button"
+                            disabled={group.missing || loadingDoc}
+                            onClick={() => {
+                              setBookmarksOpen(false);
+                              onOpenLibraryBook(bookmark.bookId, bookmark.lineIndex);
+                            }}
+                            className="flex w-full items-start gap-2.5 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-left transition hover:border-slate-600 hover:bg-slate-950 disabled:cursor-not-allowed"
+                          >
+                            <BookmarkIcon
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                              style={{ color: BOOKMARK_COLOR_HEX[bookmark.color] }}
+                              fill={BOOKMARK_COLOR_HEX[bookmark.color]}
+                            />
+                            <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-500">
+                              {(bookmark.lineIndex + 1).toLocaleString()}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs text-slate-200">
+                                {bookmark.excerpt || '—'}
+                              </span>
+                              {bookmark.note && (
+                                <span className="mt-0.5 block truncate text-[11px] text-slate-400">
+                                  {bookmark.note}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {urlDialogOpen && (
         <div

@@ -1,7 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
+import {
+  BOOKMARKS_VERSION,
+  MAX_PACKAGE_BOOKMARKS,
+  MAX_PACKAGE_BOOKMARKS_BYTES,
+  isValidBookmark,
+  makeExcerpt,
+  resolveBookmarkLine,
+  type Bookmark,
+} from '../../src/shared/bookmarks';
 import type {
   AozoraDocument,
   BookAudioEstimate,
@@ -226,6 +236,8 @@ export async function exportBookPackage(opts: {
   /** When provided, only these translation languages are written to the exported copy. */
   languages?: string[];
   includeNotes?: boolean;
+  includeBookmarks?: boolean;
+  bookmarks?: Bookmark[];
   /** Directories searched for referenced picture files (book folder first, then userData). */
   imageDirs?: string[];
   /** Extra single-directory aliases for callers/tests. */
@@ -292,6 +304,30 @@ export async function exportBookPackage(opts: {
       noteFiles += 1;
     }
 
+    if (opts.includeBookmarks) {
+      let bookmarkRecords = (opts.bookmarks ?? [])
+        .filter(
+          (bookmark): bookmark is Bookmark =>
+            isValidBookmark(bookmark) &&
+            !bookmark.deleted &&
+            bookmark.bookId === project.id,
+        )
+        .slice(0, MAX_PACKAGE_BOOKMARKS)
+        .map(({ deleted: _deleted, ...bookmark }) => bookmark);
+      while (bookmarkRecords.length > 0) {
+        const payload = JSON.stringify(
+          { version: BOOKMARKS_VERSION, bookmarks: bookmarkRecords },
+          null,
+          2,
+        );
+        if (Buffer.byteLength(payload, 'utf8') <= MAX_PACKAGE_BOOKMARKS_BYTES) {
+          zip.addFile('bookmarks.json', Buffer.from(payload, 'utf8'));
+          break;
+        }
+        bookmarkRecords = bookmarkRecords.slice(0, -1);
+      }
+    }
+
     const imageDirs = [
       ...(opts.imageDirs ?? []),
       opts.imageDir,
@@ -340,8 +376,10 @@ export async function exportBookPackage(opts: {
       appVersion,
     });
 
+    const bookForPackage = { ...project };
+    delete bookForPackage.lastLineIndex;
     zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
-    zip.addFile('book.json', Buffer.from(JSON.stringify(project, null, 2), 'utf8'));
+    zip.addFile('book.json', Buffer.from(JSON.stringify(bookForPackage, null, 2), 'utf8'));
 
     const buffer = zip.toBuffer();
     await fs.mkdir(path.dirname(outPath), { recursive: true });
@@ -368,6 +406,7 @@ export async function importBookPackage(opts: {
   save: (project: SavedBookProject) => Promise<unknown>;
   notesDir?: string;
   notesDirFor?: (id: string) => string | Promise<string>;
+  saveBookmarks?: (bookmarks: Bookmark[]) => Promise<void> | void;
   /** Directory where imported pictures are stored. Defaults beside the internal library. */
   imagesDirFor?: (id: string) => string | Promise<string>;
   userDataDir?: string;
@@ -492,6 +531,7 @@ export async function importBookPackage(opts: {
   const nextProject: SavedBookProject = renamed
     ? { ...project, id, document: nextDocument }
     : { ...project, document: nextDocument };
+  delete nextProject.lastLineIndex;
   await save(nextProject);
 
   const noteEntries: Array<{ lang: string; text: string }> = [];
@@ -525,6 +565,62 @@ export async function importBookPackage(opts: {
       } catch {
         // Ignore notes that cannot be stored.
       }
+    }
+  }
+
+  if (opts.saveBookmarks) {
+    try {
+      const bookmarksEntry = zip.getEntry('bookmarks.json');
+      if (
+        bookmarksEntry &&
+        !bookmarksEntry.isDirectory &&
+        bookmarksEntry.header.size > 0 &&
+        bookmarksEntry.header.size <= MAX_PACKAGE_BOOKMARKS_BYTES
+      ) {
+        const data = bookmarksEntry.getData();
+        if (data.byteLength > 0 && data.byteLength <= MAX_PACKAGE_BOOKMARKS_BYTES) {
+          const parsed = JSON.parse(data.toString('utf8')) as {
+            version?: unknown;
+            bookmarks?: unknown;
+          };
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            parsed.version === BOOKMARKS_VERSION &&
+            Array.isArray(parsed.bookmarks)
+          ) {
+            const now = new Date().toISOString();
+            const imported: Bookmark[] = [];
+            for (const raw of parsed.bookmarks.slice(0, MAX_PACKAGE_BOOKMARKS)) {
+              if (!raw || typeof raw !== 'object') continue;
+              const candidateInput = {
+                ...(raw as Record<string, unknown>),
+                machine:
+                  typeof (raw as Record<string, unknown>).machine === 'string'
+                    ? ((raw as Record<string, unknown>).machine as string)
+                    : '',
+              };
+              if (!isValidBookmark(candidateInput) || candidateInput.deleted) continue;
+              imported.push({
+                id: randomUUID(),
+                bookId: id,
+                bookTitle: project.document.title ?? '',
+                bookAuthor: project.document.author ?? '',
+                lineIndex: resolveBookmarkLine(candidateInput, project.document.lines),
+                excerpt: makeExcerpt(candidateInput.excerpt),
+                color: candidateInput.color,
+                ...(candidateInput.note ? { note: candidateInput.note } : {}),
+                createdAt: now,
+                updatedAt: now,
+                machine: '',
+              });
+            }
+            if (imported.length > 0) await opts.saveBookmarks(imported);
+          }
+        }
+      }
+    } catch {
+      // Ignore unreadable or invalid bookmarks payloads.
     }
   }
 

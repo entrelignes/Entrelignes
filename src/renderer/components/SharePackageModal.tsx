@@ -8,8 +8,14 @@ interface SharePackageModalProps {
   title: string;
   languages: string[];
   audioEstimate: BookAudioEstimate | null;
+  bookmarkCount?: number;
   onClose: () => void;
-  onConfirm: (opts: { languages: string[]; includeAudio: boolean; includeNotes: boolean }) => void;
+  onConfirm: (opts: {
+    languages: string[];
+    includeAudio: boolean;
+    includeNotes: boolean;
+    includeBookmarks: boolean;
+  }) => void;
 }
 
 export const SharePackageModal: React.FC<SharePackageModalProps> = ({
@@ -17,6 +23,7 @@ export const SharePackageModal: React.FC<SharePackageModalProps> = ({
   title,
   languages,
   audioEstimate,
+  bookmarkCount = 0,
   onClose,
   onConfirm,
 }) => {
@@ -24,12 +31,14 @@ export const SharePackageModal: React.FC<SharePackageModalProps> = ({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [includeAudio, setIncludeAudio] = useState(true);
   const [includeNotes, setIncludeNotes] = useState(true);
+  const [includeBookmarks, setIncludeBookmarks] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setSelected(new Set(languages));
     setIncludeAudio(true);
     setIncludeNotes(true);
+    setIncludeBookmarks(false);
     // Only reset when the dialog opens; the language list is fixed while it is open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -146,6 +155,20 @@ export const SharePackageModal: React.FC<SharePackageModalProps> = ({
             />
             {t('share.includeNotes')}
           </label>
+          <label
+            className={`flex items-center gap-2 text-xs text-slate-200 ${
+              bookmarkCount > 0 ? 'cursor-pointer' : 'cursor-default opacity-60'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={includeBookmarks && bookmarkCount > 0}
+              disabled={bookmarkCount === 0}
+              onChange={(e) => setIncludeBookmarks(e.target.checked)}
+              className="h-3.5 w-3.5 accent-indigo-500"
+            />
+            {t('share.includeBookmarks', { count: bookmarkCount })}
+          </label>
         </div>
 
         <p className="mt-4 text-[11px] leading-relaxed text-slate-500">{t('share.libraryNote')}</p>
@@ -165,6 +188,7 @@ export const SharePackageModal: React.FC<SharePackageModalProps> = ({
                 languages: selectedLanguages,
                 includeAudio,
                 includeNotes,
+                includeBookmarks: includeBookmarks && bookmarkCount > 0,
               })
             }
             className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500"

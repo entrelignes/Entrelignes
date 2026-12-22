@@ -16,6 +16,7 @@ import {
   getMachineName,
   importAudioFromBookFolder,
   listBooksInFolder,
+  listPositionsInFolder,
   loadBookFromFolder,
   saveBookToFolder,
   updatePositionInFolder,
@@ -328,6 +329,78 @@ describe('bookFolderStore', () => {
     expect(await listBooksInFolder(sourceDir)).toHaveLength(0);
     expect(await fs.readdir(sourceDir)).toContain('book-one.json');
     expect(await fs.readdir(sourceDir)).toContain('book-two.json');
+  });
+
+  it('never treats the bookmarks directory as a book when listing or copying', async () => {
+    const sourceRoot = await makeTempDir('book-folder-src-bm-');
+    const targetRoot = await makeTempDir('book-folder-dst-bm-');
+    const cacheDir = await makeTempDir('book-folder-empty-cache-');
+    await saveBookToFolder(sourceRoot, makeProject({ id: 'book-one' }));
+
+    const bookmarksDir = path.join(sourceRoot, 'bookmarks');
+    await fs.mkdir(bookmarksDir, { recursive: true });
+    await fs.writeFile(
+      path.join(bookmarksDir, 'book.json'),
+      JSON.stringify(makeProject({ id: 'not-a-book' })),
+      'utf-8',
+    );
+    await fs.writeFile(
+      path.join(bookmarksDir, `${getMachineName()}.json`),
+      JSON.stringify({ version: 1, bookmarks: [] }),
+      'utf-8',
+    );
+
+    expect((await listBooksInFolder(sourceRoot)).map((book) => book.id)).toEqual(['book-one']);
+    const copied = await copyBooksToFolder(targetRoot, {
+      sourceFolderRoot: sourceRoot,
+      sourceLibraryDir: sourceRoot,
+      cacheDir,
+      appVersion: '1.2.3',
+    });
+    expect(copied).toEqual({ copied: 1, skipped: 0 });
+    expect((await listBooksInFolder(targetRoot)).map((book) => book.id)).toEqual(['book-one']);
+    expect(await fs.stat(path.join(targetRoot, 'bookmarks')).catch(() => null)).toBeNull();
+  });
+
+  it('lists per-Mac positions newest first and marks this Mac', async () => {
+    const root = await makeTempDir();
+    const project = makeProject({ id: 'book-positions' });
+    await saveBookToFolder(root, project);
+    const folder = path.join(root, buildBookFolderName(project));
+    const positionsDir = path.join(folder, 'positions');
+    await fs.mkdir(positionsDir, { recursive: true });
+    await fs.writeFile(
+      path.join(positionsDir, 'other-mac_local.json'),
+      JSON.stringify({ lastLineIndex: 42, updatedAt: '2026-01-02T00:00:00.000Z' }),
+      'utf-8',
+    );
+    await fs.writeFile(
+      path.join(positionsDir, `${getMachineName()}.json`),
+      JSON.stringify({ lastLineIndex: 7, updatedAt: '2026-01-01T00:00:00.000Z' }),
+      'utf-8',
+    );
+    await fs.writeFile(
+      path.join(positionsDir, 'broken.sync-conflict-20260101.json'),
+      JSON.stringify({ lastLineIndex: 99, updatedAt: '2999-01-01T00:00:00.000Z' }),
+      'utf-8',
+    );
+    await fs.writeFile(path.join(positionsDir, 'broken.json'), '{bad', 'utf-8');
+
+    const positions = await listPositionsInFolder(root, 'book-positions');
+    expect(positions.map((position) => position.machine)).toEqual([
+      'other-mac_local',
+      getMachineName(),
+    ]);
+    expect(positions[0]).toMatchObject({
+      lastLineIndex: 42,
+      isThisMac: false,
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    });
+    expect(positions[1]).toMatchObject({
+      lastLineIndex: 7,
+      isThisMac: true,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
   });
 
   it('copies books from another folder library without deleting the source', async () => {

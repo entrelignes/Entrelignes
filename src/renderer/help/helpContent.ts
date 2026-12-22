@@ -22,6 +22,7 @@ export const HELP_TOPIC_IDS = [
   'listening',
   'hover-dictionary',
   'reading-notes',
+  'bookmarks',
   'library',
   'sharing',
   'local-tools',
@@ -324,6 +325,25 @@ const EN_TOPICS: HelpTopic[] = [
         heading: 'Asking an AI for help',
         paragraphs: [
           'Copy a request for your AI copies a prompt with the title, author, language and section list. Paste it into any AI assistant, then paste the answer back with Paste notes. The prompt asks the AI not to spoil the plot, but AI text can contain mistakes: check names, dates and facts before relying on them.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'bookmarks',
+    title: 'Bookmarks, line numbers and reading positions',
+    sections: [
+      {
+        paragraphs: [
+          'Each book remembers where you stopped reading on every Mac. When you open a library book it goes to the newest position; if another Mac was more than ten lines further, a small bar offers to take you there.',
+          'Line numbers are shown in the left margin of the horizontal reader. Choose On hover, Always or Off under Reading aids in the Aa menu.',
+        ],
+      },
+      {
+        heading: 'Adding and using bookmarks',
+        paragraphs: [
+          'Hover a line and click the ribbon beside the play button, or press Cmd/Ctrl+D, to bookmark the current line. Pick one of five colours and add a one-line note in the small popover. Click a ribbon again to edit or remove it. The bookmark icon in the toolbar lists this book’s bookmarks and the last position on each Mac.',
+          'Use Cmd/Ctrl+L or click the line counter in the player bar to jump to a line. Bookmarks are stored per Mac in the library folder and can be included when sharing an .elbook package.',
         ],
       },
     ],
@@ -777,6 +797,25 @@ const FR_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: 'bookmarks',
+    title: 'Signets, numéros de ligne et positions de lecture',
+    sections: [
+      {
+        paragraphs: [
+          'Chaque livre retient où vous vous êtes arrêté sur chaque Mac. À l’ouverture d’un livre de la bibliothèque, le lecteur reprend à la position la plus récente ; si un autre Mac était plus de dix lignes plus loin, une petite barre propose d’y aller.',
+          'Les numéros de ligne apparaissent dans la marge gauche du lecteur horizontal. Choisissez Au survol, Toujours ou Masquer dans Aides à la lecture du menu Aa.',
+        ],
+      },
+      {
+        heading: 'Ajouter et utiliser des signets',
+        paragraphs: [
+          'Survolez une ligne puis cliquez sur le ruban à côté du bouton de lecture, ou appuyez sur Cmd/Ctrl+D, pour ajouter un signet à la ligne courante. Choisissez une des cinq couleurs et ajoutez une note sur une ligne dans la petite fenêtre. Cliquez de nouveau sur un ruban pour le modifier ou le retirer. L’icône de signet dans la barre d’outils liste les signets de ce livre et la dernière position sur chaque Mac.',
+          'Utilisez Cmd/Ctrl+L ou cliquez sur le compteur de lignes de la barre de lecture pour aller à une ligne. Les signets sont enregistrés par Mac dans le dossier de la bibliothèque et peuvent être inclus dans un paquet .elbook partagé.',
+        ],
+      },
+    ],
+  },
+  {
     id: 'library',
     title: 'Votre bibliothèque et plusieurs Mac',
     sections: [
@@ -1220,6 +1259,25 @@ const JA_TOPICS: HelpTopic[] = [
         heading: 'AI に手伝ってもらう',
         paragraphs: [
           '「AI に書いてもらう」を押すと、書名・著者・言語・見出しの一覧を含む依頼文がクリップボードにコピーされます。AI アシスタントに貼り付けて、返ってきた答えを「貼り付け」で取り込めます。依頼文にはネタバレを避けるよう書いてありますが、AI の文章には誤りが含まれることがあります。人名・年号・事実は確認してから使ってください。',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'bookmarks',
+    title: 'ブックマーク・行番号・読書位置',
+    sections: [
+      {
+        paragraphs: [
+          '本ごとに、Mac ごとの読書位置が保存されます。ライブラリの本を開くと、いちばん新しい位置から始まります。ほかの Mac の位置が 10 行以上先だった場合は、そこへ移動する小さなバーが表示されます。',
+          '横書きの読書画面では、左の余白に行番号を表示します。Aa メニューの「読書補助」で「ホバー時」「常に表示」「非表示」を選べます。',
+        ],
+      },
+      {
+        heading: 'ブックマークを追加・利用する',
+        paragraphs: [
+          '行にマウスを乗せて再生ボタンの横のリボンをクリックするか、Cmd/Ctrl+D を押すと、現在の行をブックマークできます。小さなポップアップで 5 色から選び、一行メモを追加できます。リボンをもう一度クリックすると編集・削除できます。ツールバーのブックマークアイコンから、この本のブックマークと各 Mac の最近の読書位置を確認できます。',
+          'Cmd/Ctrl+L を押すか、プレイヤーバーの行数表示をクリックすると、指定した行へ移動できます。ブックマークはライブラリフォルダ内に Mac ごとに保存され、.elbook パッケージを共有するときに含めることもできます。',
         ],
       },
     ],

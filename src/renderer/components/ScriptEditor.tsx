@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   BookOpen,
-  Bookmark,
+  Bookmark as BookmarkIcon,
+  Check,
   ChevronDown,
   ChevronUp,
   Download,
@@ -74,6 +75,18 @@ import {
   needsFurigana,
   type FuriganaLevel,
 } from '@shared/kanjiLevels';
+import {
+  BOOKMARK_COLORS,
+  BOOKMARK_COLOR_HEX,
+  BOOKMARK_NOTE_MAX,
+  displayMachineName,
+  isBookmarkColor,
+  makeExcerpt,
+  resolveBookmarkLine,
+  type Bookmark,
+  type BookmarkColor,
+  type ReadingPosition,
+} from '@shared/bookmarks';
 import type {
   AozoraDocument,
   BookImage,
@@ -96,6 +109,7 @@ import { useHoverTip } from '../useHoverTip';
 import { normalizeTheme } from '../themes';
 import { ThemeSwatches } from './ThemeSwatches';
 import { BookNotesPanel } from './BookNotesPanel';
+import { BookmarksPanel } from './BookmarksPanel';
 
 export interface PrepareAudioState {
   running: boolean;
@@ -116,6 +130,16 @@ interface ScriptEditorProps {
   dictionary: DictionaryEntry[];
   displaySettings: DisplaySettings;
   onDisplaySettingsChange: (next: DisplaySettings) => void;
+  bookmarks?: Bookmark[];
+  libraryPositions?: ReadingPosition[];
+  furtherPosition?: ReadingPosition | null;
+  onDismissFurtherPosition?: () => void;
+  onGoToFurtherPosition?: () => void;
+  onSaveBookmark?: (bookmark: Bookmark) => Promise<Bookmark> | void;
+  onDeleteBookmark?: (id: string) => void;
+  onGoToLine?: (lineIndex: number) => void;
+  onRefreshBookmarks?: () => void;
+  lineRequest?: { bookId: string; lineIndex: number; nonce: number } | null;
   characters: CastCharacter[];
   playingIndex: number | null;
   bookmarkIndex: number | null;
@@ -235,6 +259,16 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   dictionary,
   displaySettings,
   onDisplaySettingsChange,
+  bookmarks = [],
+  libraryPositions = [],
+  furtherPosition = null,
+  onDismissFurtherPosition,
+  onGoToFurtherPosition,
+  onSaveBookmark,
+  onDeleteBookmark,
+  onGoToLine,
+  onRefreshBookmarks,
+  lineRequest = null,
   characters,
   playingIndex,
   bookmarkIndex,
@@ -374,10 +408,55 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const [bookNotes, setBookNotes] = useState<Record<string, string>>({});
   const [notesLoading, setNotesLoading] = useState(false);
   const hasBookNotes = Object.values(bookNotes).some((value) => value.trim().length > 0);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [bookmarkPopover, setBookmarkPopover] = useState<{
+    bookmarkId: string;
+    lineIndex: number;
+  } | null>(null);
+  const bookmarkPopoverRef = useRef<HTMLDivElement | null>(null);
+  const [bookmarkNoteDraft, setBookmarkNoteDraft] = useState('');
+  const [lastBookmarkColor, setLastBookmarkColor] = useState<BookmarkColor>(() => {
+    try {
+      const raw = localStorage.getItem('entrelignes:bookmark-color');
+      return isBookmarkColor(raw) ? raw : 'red';
+    } catch {
+      return 'red';
+    }
+  });
+  const [bookmarkColorDraft, setBookmarkColorDraft] = useState<BookmarkColor>(lastBookmarkColor);
+  const [highlightLineIndex, setHighlightLineIndex] = useState<number | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const [goToOpen, setGoToOpen] = useState(false);
+  const [goToValue, setGoToValue] = useState('');
+  const goToWrapRef = useRef<HTMLDivElement | null>(null);
+  const goToInputRef = useRef<HTMLInputElement | null>(null);
+
+  const rememberBookmarkColor = (color: BookmarkColor) => {
+    setLastBookmarkColor(color);
+    try {
+      localStorage.setItem('entrelignes:bookmark-color', color);
+    } catch {
+      // ignore storage failures
+    }
+  };
 
   const setNotesPanelOpen = (open: boolean) => {
+    if (open) {
+      setBookmarksOpen(false);
+      setBookmarkPopover(null);
+    }
     if (document?.id) notesOpenByBookRef.current.set(document.id, open);
     setNotesOpen(open);
+  };
+
+  const setBookmarksPanelOpen = (open: boolean) => {
+    if (open) {
+      if (document?.id) notesOpenByBookRef.current.set(document.id, false);
+      setNotesOpen(false);
+      setBookmarkPopover(null);
+      onRefreshBookmarks?.();
+    }
+    setBookmarksOpen(open);
   };
 
   const translationLanguages = availableLangs;
@@ -543,6 +622,115 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   }, []);
   // 縦書きの行用に、行ごとに変わらない ref 関数を使い回す
   // （描き直すたびに監視の外し・付け直しが起きないように）
+  const goToLineIndex = (raw: number, notify = true) => {
+    if (!document || document.lines.length === 0) return;
+    const clamped = Math.max(0, Math.min(Math.trunc(raw), document.lines.length - 1));
+    setHighlightLineIndex(clamped);
+    if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightLineIndex(null);
+      highlightTimerRef.current = null;
+    }, 1600);
+    if (notify) onGoToLine?.(clamped);
+    window.setTimeout(() => {
+      lineRefs.current[clamped]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+        inline: 'center',
+      });
+    }, 20);
+  };
+
+  const findBookmarkAtLine = (lineIndex: number): Bookmark | undefined => {
+    if (!document) return undefined;
+    return bookmarks.find(
+      (bookmark) =>
+        !bookmark.deleted &&
+        bookmark.bookId === document.id &&
+        resolveBookmarkLine(bookmark, document.lines) === lineIndex,
+    );
+  };
+
+  const openBookmarkPopover = (bookmark: Bookmark, lineIndex: number) => {
+    setBookmarkPopover({ bookmarkId: bookmark.id, lineIndex });
+    setBookmarkNoteDraft(bookmark.note ?? '');
+    setBookmarkColorDraft(bookmark.color);
+  };
+
+  const addBookmarkAtLine = async (lineIndex: number) => {
+    if (!document || !onSaveBookmark) return;
+    const line = document.lines[lineIndex];
+    if (!line) return;
+    const now = new Date().toISOString();
+    const id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `bookmark-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const candidate: Bookmark = {
+      id,
+      bookId: document.id,
+      bookTitle: document.title,
+      bookAuthor: document.author,
+      lineIndex,
+      excerpt: makeExcerpt(line.displayText),
+      color: lastBookmarkColor,
+      createdAt: now,
+      updatedAt: now,
+      machine: '',
+    };
+    try {
+      const saved = (await onSaveBookmark(candidate)) ?? candidate;
+      setBookmarkPopover({ bookmarkId: saved.id, lineIndex });
+      setBookmarkNoteDraft('');
+      setBookmarkColorDraft(saved.color);
+    } catch {
+      // App reports the error in its banner.
+    }
+  };
+
+  const toggleBookmarkAtLine = (lineIndex: number) => {
+    const existing = findBookmarkAtLine(lineIndex);
+    if (existing) {
+      onDeleteBookmark?.(existing.id);
+      if (bookmarkPopover?.bookmarkId === existing.id) setBookmarkPopover(null);
+    } else {
+      void addBookmarkAtLine(lineIndex);
+    }
+  };
+
+  const handleBookmarkClick = (lineIndex: number) => {
+    const existing = findBookmarkAtLine(lineIndex);
+    if (existing) openBookmarkPopover(existing, lineIndex);
+    else void addBookmarkAtLine(lineIndex);
+  };
+
+  const saveBookmarkPopover = async () => {
+    if (!bookmarkPopover || !onSaveBookmark) return;
+    const existing = bookmarks.find((bookmark) => bookmark.id === bookmarkPopover.bookmarkId);
+    if (!existing) {
+      setBookmarkPopover(null);
+      return;
+    }
+    const trimmed = bookmarkNoteDraft.trim();
+    try {
+      await onSaveBookmark({
+        ...existing,
+        color: bookmarkColorDraft,
+        note: trimmed ? trimmed : undefined,
+      });
+      rememberBookmarkColor(bookmarkColorDraft);
+      setBookmarkPopover(null);
+    } catch {
+      // App reports the error in its banner.
+    }
+  };
+
+  const removeBookmarkPopover = () => {
+    if (!bookmarkPopover) return;
+    onDeleteBookmark?.(bookmarkPopover.bookmarkId);
+    setBookmarkPopover(null);
+  };
+
   const verticalLineRefCallbacks = useRef<Map<number, (el: HTMLElement | null) => void>>(new Map());
   const getVerticalLineRef = React.useCallback(
     (index: number) => {
@@ -706,6 +894,10 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }
     setBookNotes({});
     setNotesOpen(notesOpenByBookRef.current.get(id) ?? false);
+    setBookmarksOpen(false);
+    setBookmarkPopover(null);
+    setHighlightLineIndex(null);
+    setGoToOpen(false);
   }, [document?.id]);
 
   useEffect(() => {
@@ -743,6 +935,10 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         e.preventDefault();
         setNotesOpen((prev) => {
           const next = !prev;
+          if (next) {
+            setBookmarksOpen(false);
+            setBookmarkPopover(null);
+          }
           notesOpenByBookRef.current.set(document.id, next);
           return next;
         });
@@ -751,6 +947,76 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     window.addEventListener('keydown', onNotesShortcut);
     return () => window.removeEventListener('keydown', onNotesShortcut);
   }, [document]);
+
+  useEffect(() => {
+    const onBookmarkShortcut = (e: KeyboardEvent) => {
+      if (window.document.querySelector('[data-modal="true"]')) return;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        if (e.key.toLowerCase() === 'd') {
+          if (!document || document.lines.length === 0) return;
+          e.preventDefault();
+          const raw = playingIndex ?? bookmarkIndex ?? 0;
+          const lineIndex = Math.max(0, Math.min(raw, document.lines.length - 1));
+          toggleBookmarkAtLine(lineIndex);
+        } else if (e.key.toLowerCase() === 'l') {
+          if (!document) return;
+          e.preventDefault();
+          setGoToValue(String((playingIndex ?? bookmarkIndex ?? 0) + 1));
+          setGoToOpen(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', onBookmarkShortcut);
+    return () => window.removeEventListener('keydown', onBookmarkShortcut);
+  }, [document, playingIndex, bookmarkIndex, bookmarks, bookmarkPopover, lastBookmarkColor]);
+
+  useEffect(() => {
+    if (!bookmarkPopover) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (bookmarkPopoverRef.current?.contains(e.target as Node)) return;
+      setBookmarkPopover(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBookmarkPopover(null);
+    };
+    window.document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [bookmarkPopover]);
+
+  useEffect(() => {
+    if (!goToOpen) return;
+    const focusTimer = window.setTimeout(() => {
+      goToInputRef.current?.focus();
+      goToInputRef.current?.select();
+    }, 10);
+    const onPointerDown = (e: PointerEvent) => {
+      if (goToWrapRef.current?.contains(e.target as Node)) return;
+      setGoToOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setGoToOpen(false);
+    };
+    window.document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [goToOpen]);
+
+  useEffect(
+    () => () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const saveBookNote = async (lang: string, text: string) => {
     const id = document?.id;
@@ -1048,6 +1314,15 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }, 80);
     return () => window.clearTimeout(timer);
   }, [document, bookmarkIndex]);
+
+  useEffect(() => {
+    if (!document || !lineRequest || lineRequest.bookId !== document.id) return;
+    const timer = window.setTimeout(() => {
+      goToLineIndex(lineRequest.lineIndex, false);
+    }, 120);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineRequest?.nonce, document?.id]);
 
   const bodyCssFont = resolveBodyCssFontFamily(displaySettings);
   const translationCssFont = resolveTranslationCssFontFamily(displaySettings);
@@ -1588,7 +1863,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   className="inline-flex items-center gap-1 rounded bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 transition hover:bg-indigo-500/25"
                   title={t('editor.bookmarkResume')}
                 >
-                  <Bookmark className="h-3 w-3" />
+                  <BookmarkIcon className="h-3 w-3" />
                   {bookmarkIndex + 1} / {document.lines.length} (
                   {Math.min(100, Math.round(((bookmarkIndex + 1) / document.lines.length) * 100))}%)
                 </button>
@@ -2491,6 +2766,85 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     </button>
   );
 
+  const bookmarkByLine = new Map<number, Bookmark>();
+  for (const bookmark of bookmarks) {
+    if (bookmark.deleted || bookmark.bookId !== document.id) continue;
+    const lineIndex = resolveBookmarkLine(bookmark, document.lines);
+    if (!bookmarkByLine.has(lineIndex)) bookmarkByLine.set(lineIndex, bookmark);
+  }
+  const docBookmarkCount = bookmarks.filter(
+    (bookmark) => !bookmark.deleted && bookmark.bookId === document.id,
+  ).length;
+
+  const renderBookmarkPopover = () => {
+    const popover = bookmarkPopover;
+    if (!popover) return null;
+    return (
+      <div
+        ref={bookmarkPopoverRef}
+        className="theme-popover absolute left-10 top-10 z-40 w-64 space-y-2 p-2.5 text-xs shadow-2xl"
+      >
+        <div className="flex items-center gap-1.5">
+          {BOOKMARK_COLORS.map((color) => (
+            <button
+              key={color}
+              type="button"
+              onClick={() => {
+                setBookmarkColorDraft(color);
+                rememberBookmarkColor(color);
+              }}
+              aria-label={color}
+              aria-pressed={bookmarkColorDraft === color}
+              title={color}
+              className={`flex h-6 w-6 items-center justify-center rounded-full border transition ${
+                bookmarkColorDraft === color
+                  ? 'border-[var(--text)]'
+                  : 'border-transparent opacity-75 hover:opacity-100'
+              }`}
+            >
+              <span
+                className="h-3.5 w-3.5 rounded-full"
+                style={{ backgroundColor: BOOKMARK_COLOR_HEX[color] }}
+              />
+            </button>
+          ))}
+        </div>
+        <input
+          type="text"
+          value={bookmarkNoteDraft}
+          maxLength={BOOKMARK_NOTE_MAX}
+          onChange={(event) => setBookmarkNoteDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void saveBookmarkPopover();
+            }
+          }}
+          placeholder={t('bookmarks.notePlaceholder')}
+          className="theme-field w-full rounded-md px-2 py-1.5 text-xs outline-none"
+        />
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={removeBookmarkPopover}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-rose-400 transition hover:bg-rose-500/10"
+          >
+            <Trash2 className="h-3 w-3" />
+            {t('bookmarks.remove')}
+          </button>
+          <button
+            type="button"
+            onClick={() => void saveBookmarkPopover()}
+            className="theme-accent-bg inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium"
+          >
+            <Check className="h-3 w-3" />
+            {t('notes.save')}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <SpeakWordContext.Provider value={onSpeakWord}>
       <main className="flex flex-1 flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
@@ -2866,6 +3220,34 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         )}
                     </div>
 
+                    <div className="flex items-center gap-2 pt-1">
+                      <span className="w-20 shrink-0 text-[11px] text-[var(--text-secondary)]">
+                        {t('editor.lineNumbers')}
+                      </span>
+                      <div className="theme-field inline-flex items-center overflow-hidden rounded-lg text-[11px]">
+                        {(['hover', 'always', 'off'] as const).map((mode) => {
+                          const active = (displaySettings.lineNumbers ?? 'hover') === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() =>
+                                onDisplaySettingsChange({ ...displaySettings, lineNumbers: mode })
+                              }
+                              aria-pressed={active}
+                              className={`px-2 py-1 transition ${
+                                active
+                                  ? 'theme-accent-bg'
+                                  : 'opacity-75 hover:bg-[var(--hover-bg)] hover:opacity-100'
+                              }`}
+                            >
+                              {t(`editor.lineNumbers.${mode}`)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     {japaneseBook && (
                       <div className="space-y-1.5 pt-1">
                         <select
@@ -2975,6 +3357,31 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 </div>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDisplayOpen(false);
+                setMenuOpen(false);
+                setBookmarksPanelOpen(!bookmarksOpen);
+              }}
+              aria-pressed={bookmarksOpen}
+              aria-label={t('bookmarks.title')}
+              title={t('bookmarks.title')}
+              className={`theme-icon-button relative h-10 w-10 justify-center !px-0 ${
+                bookmarksOpen ? 'theme-accent-bg' : ''
+              }`}
+            >
+              <BookmarkIcon className="h-4 w-4" />
+              {docBookmarkCount > 0 && (
+                <span
+                  className="absolute right-0.5 top-0.5 min-w-3.5 rounded-full bg-[var(--accent-soft)] px-0.5 text-center text-[9px] font-mono leading-4 tabular-nums text-[var(--accent)]"
+                  aria-hidden="true"
+                >
+                  {docBookmarkCount}
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -3214,6 +3621,32 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
         <div className="reading-shell">
           <div className="reading-main">
+        {furtherPosition && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2 text-xs text-[var(--text-secondary)]">
+            <span className="min-w-0 flex-1">
+              {t('editor.furtherPosition', {
+                line: furtherPosition.lastLineIndex + 1,
+                machine: displayMachineName(furtherPosition.machine),
+              })}
+            </span>
+            <button
+              type="button"
+              onClick={() => onGoToFurtherPosition?.()}
+              className="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--accent)] transition hover:bg-[var(--accent-soft)]"
+            >
+              {t('editor.goThere')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onDismissFurtherPosition?.()}
+              aria-label={t('editor.dismiss')}
+              title={t('editor.dismiss')}
+              className="shrink-0 rounded p-0.5 text-[var(--text-muted)] transition hover:text-[var(--text)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         {(loadingDoc || (analyzingMorphemes && morphemeProgress) || bookJobRunning) && (
           <div className="shrink-0 space-y-1.5 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2">
             {loadingDoc && (
@@ -3476,6 +3909,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   !isFindActiveLine &&
                   !isEditingReading &&
                   !isEditingTranslation &&
+                  bookmarkPopover?.lineIndex !== line.index &&
                   synthesizingIndex !== line.index;
                 return (
                   <React.Fragment key={line.id}>
@@ -3495,6 +3929,14 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       bookLang={bookLang}
                       fontPx={fontPx}
                       translationCssFont={translationCssFont}
+                      bookmark={bookmarkByLine.get(line.index) ?? null}
+                      isHighlighted={highlightLineIndex === line.index}
+                      onBookmarkClick={handleBookmarkClick}
+                      bookmarkPopover={
+                        bookmarkPopover?.lineIndex === line.index
+                          ? renderBookmarkPopover()
+                          : null
+                      }
                       isPlaying={playingIndex === line.index}
                       practiceMode={practiceMode}
                       practiceRemaining={playingIndex === line.index ? practiceRemaining : null}
@@ -3673,12 +4115,69 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             <Repeat1 className="h-3.5 w-3.5" />
           </button>
 
-          <span
-            className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]"
-            aria-live="polite"
-          >
-            {savingLibrary || hasUnsavedChanges ? t('editor.saving') : t('editor.saved')}
-          </span>
+          <div className="relative ml-auto flex items-center gap-2">
+            <div ref={goToWrapRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setGoToValue(String(Math.min(document.lines.length, currentLineForNav + 1)));
+                  setGoToOpen((prev) => !prev);
+                }}
+                aria-expanded={goToOpen}
+                aria-label={t('editor.goToLine')}
+                title={t('editor.goToLine')}
+                className="theme-field rounded-md px-2 py-1 font-mono text-[11px] tabular-nums transition hover:brightness-110"
+              >
+                {Math.min(document.lines.length, currentLineForNav + 1)} / {document.lines.length}
+              </button>
+              {goToOpen && (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!goToValue.trim()) return;
+                    const parsed = Number(goToValue);
+                    if (!Number.isFinite(parsed)) return;
+                    const index = Math.max(
+                      0,
+                      Math.min(document.lines.length - 1, Math.trunc(parsed) - 1),
+                    );
+                    goToLineIndex(index, true);
+                    setGoToOpen(false);
+                  }}
+                  className="theme-popover absolute bottom-full right-0 z-50 mb-2 w-44 space-y-1.5 p-2 shadow-2xl"
+                >
+                  <label className="block text-[10px] font-medium text-[var(--text-muted)]">
+                    {t('editor.goToLine')}
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      ref={goToInputRef}
+                      type="number"
+                      min={1}
+                      max={document.lines.length}
+                      value={goToValue}
+                      onChange={(event) => setGoToValue(event.target.value)}
+                      placeholder={t('editor.goToLinePlaceholder')}
+                      className="theme-field min-w-0 flex-1 rounded-md px-2 py-1 text-xs outline-none"
+                    />
+                    <button
+                      type="submit"
+                      aria-label={t('editor.goToLine')}
+                      className="theme-accent-bg flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+            <span
+              className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]"
+              aria-live="polite"
+            >
+              {savingLibrary || hasUnsavedChanges ? t('editor.saving') : t('editor.saved')}
+            </span>
+          </div>
         </footer>
           </div>
           {notesOpen && (
@@ -3694,6 +4193,18 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               onSave={saveBookNote}
               onClose={() => setNotesPanelOpen(false)}
               onOpenExternalUrl={onOpenExternalUrl}
+            />
+          )}
+          {bookmarksOpen && (
+            <BookmarksPanel
+              key={document.id}
+              document={document}
+              bookmarks={bookmarks}
+              positions={libraryPositions}
+              onClose={() => setBookmarksPanelOpen(false)}
+              onGoToLine={(lineIndex) => goToLineIndex(lineIndex, true)}
+              onSaveBookmark={onSaveBookmark ?? (async (bookmark) => bookmark)}
+              onDeleteBookmark={onDeleteBookmark ?? (() => undefined)}
             />
           )}
         </div>
@@ -3813,6 +4324,10 @@ interface ScriptLineCardProps {
   bookLang: string;
   fontPx: FontPxSizes;
   translationCssFont: string;
+  bookmark?: Bookmark | null;
+  isHighlighted?: boolean;
+  onBookmarkClick?: (lineIndex: number) => void;
+  bookmarkPopover?: React.ReactNode;
   isPlaying: boolean;
   practiceMode: PracticeMode;
   /** 再生中カードだけに渡るリピーティング残り回数（現在の回を含む） */
@@ -3861,6 +4376,10 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     bookLang,
     fontPx,
     translationCssFont,
+    bookmark = null,
+    isHighlighted = false,
+    onBookmarkClick,
+    bookmarkPopover,
     isPlaying,
     practiceMode,
     practiceRemaining,
@@ -3894,15 +4413,27 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
       (el: HTMLDivElement | null) => registerLineRef(line.index, el),
       [registerLineRef, line.index],
     );
-    const cardClassName = `aozora-line-row group relative rounded-lg px-3 py-2.5 transition ${
+    const lineNumbersMode = displaySettings.lineNumbers ?? 'hover';
+    const lineNumberClassName =
+      lineNumbersMode === 'always'
+        ? 'opacity-100'
+        : lineNumbersMode === 'off'
+          ? 'opacity-0'
+          : isPlaying || isHighlighted
+            ? 'opacity-100'
+            : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100';
+    const bookmarkHex = bookmark ? BOOKMARK_COLOR_HEX[bookmark.color] : null;
+    const cardClassName = `aozora-line-row group relative rounded-lg py-2.5 pl-8 pr-3 transition ${
       isPlaying
         ? 'theme-current-line'
         : isFindActive
           ? 'bg-amber-500/25 ring-1 ring-amber-500/50'
           : isFindMatched
             ? 'bg-amber-500/10'
-            : 'hover:bg-[var(--hover-bg)]'
-    }`;
+            : isHighlighted
+              ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]'
+              : 'hover:bg-[var(--hover-bg)]'
+    }${isPlaying && isHighlighted ? ' ring-1 ring-[var(--accent)]' : ''}`;
 
     if (lite) {
       return (
@@ -3913,6 +4444,27 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
           className={`${cardClassName} overflow-hidden`}
           style={liteSize ? { height: `${liteSize}px` } : undefined}
         >
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute left-1.5 top-[0.8rem] w-4 text-right font-mono text-[10px] tabular-nums leading-4 text-[var(--text-muted)] select-none ${lineNumberClassName}`}
+          >
+            {line.index + 1}
+          </span>
+          {bookmark && bookmarkHex && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-1 rounded-full"
+                style={{ backgroundColor: bookmarkHex }}
+              />
+              <BookmarkIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2.5 top-7 h-3 w-3"
+                style={{ color: bookmarkHex }}
+                fill={bookmarkHex}
+              />
+            </>
+          )}
           <p
             style={{
               fontSize: `${line.type === 'chapter' ? fontPx.chapter : fontPx.body}px`,
@@ -3945,10 +4497,25 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
 
     return (
       <div ref={setCardRef} data-line-index={line.index} className={cardClassName}>
+        {bookmark && bookmarkHex && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-1 rounded-full"
+            style={{ backgroundColor: bookmarkHex }}
+          />
+        )}
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute left-1.5 top-[0.9rem] w-4 text-right font-mono text-[10px] tabular-nums leading-4 text-[var(--text-muted)] select-none ${lineNumberClassName}`}
+        >
+          {line.index + 1}
+        </span>
         <div className="flex items-start gap-2">
           <div
             className={`flex shrink-0 flex-col items-center gap-1 pt-1 font-sans transition ${
-              isPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+              isPlaying || bookmark
+                ? 'opacity-100'
+                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
             }`}
           >
             <button
@@ -3969,6 +4536,23 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
               ) : (
                 <Play className="h-3 w-3 fill-current" />
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => onBookmarkClick?.(line.index)}
+              aria-label={
+                bookmark ? t('bookmarks.removeLine') : t('bookmarks.addLine')
+              }
+              title={bookmark ? t('bookmarks.removeLine') : t('bookmarks.addLine')}
+              className={`flex h-6 w-6 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] ${
+                bookmark ? 'opacity-100' : 'text-[var(--text-muted)]'
+              }`}
+            >
+              <BookmarkIcon
+                className="h-3.5 w-3.5"
+                style={bookmarkHex ? { color: bookmarkHex } : undefined}
+                fill={bookmarkHex ?? 'none'}
+              />
             </button>
             {practiceMode !== 'off' && (() => {
               const settingRepeats =
@@ -4246,11 +4830,15 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
               })}
           </div>
         </div>
+        {bookmarkPopover}
       </div>
     );
   },
   (prev, next) =>
     prev.lite === next.lite &&
+    prev.bookmark === next.bookmark &&
+    prev.isHighlighted === next.isHighlighted &&
+    prev.bookmarkPopover === next.bookmarkPopover &&
     prev.liteSize === next.liteSize &&
     prev.line === next.line &&
     prev.dictionary === next.dictionary &&

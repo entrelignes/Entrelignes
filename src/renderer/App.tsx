@@ -30,6 +30,7 @@ import type {
   AppUpdateInfo,
   BookAudioEstimate,
   BookAudioItem,
+  Bookmark,
   CastCharacter,
   DictionaryEntry,
   DisplaySettings,
@@ -41,6 +42,7 @@ import type {
   SaveAiSettingsRequest,
   SavedBookProject,
   PracticeMode,
+  ReadingPosition,
   ScriptLine,
   SleepTimerMode,
   SuggestedReadingEntry,
@@ -90,6 +92,7 @@ import {
   repeatPauseMs,
 } from '@shared/repeatPractice';
 import { normalizeTheme } from './themes';
+import { findFurtherPosition } from '@shared/bookmarks';
 import {
   lookupLearnerReading,
   lookupLearnerWord,
@@ -450,6 +453,7 @@ const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   showTranslation: true,
   translationLang: 'en',
   showPictures: true,
+  lineNumbers: 'hover',
   showSamples: true,
   theme: 'night',
 };
@@ -629,6 +633,7 @@ export default function App() {
     audio: BookAudioItem[];
     voice: ManifestVoice;
     languages: string[];
+    bookmarkCount: number;
   } | null>(null);
   const [shareAudioEstimate, setShareAudioEstimate] = useState<BookAudioEstimate | null>(null);
   const openBookFileRef = useRef<(filePath: string) => void>(() => {});
@@ -689,6 +694,19 @@ export default function App() {
     false,
   );
   const [bookmarkIndex, setBookmarkIndex] = useState<number | null>(null);
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [libraryPositions, setLibraryPositions] = useState<ReadingPosition[]>([]);
+  const [furtherPosition, setFurtherPosition] = useState<ReadingPosition | null>(null);
+  const [positionRevision, setPositionRevision] = useState(0);
+  const [pendingLineRequest, setPendingLineRequest] = useState<{
+    bookId: string;
+    lineIndex: number;
+    nonce: number;
+  } | null>(null);
+  const pendingLineNonceRef = useRef(0);
+  const readingPositionChangedRef = useRef(false);
+  const bookmarksRef = useRef<Bookmark[]>(bookmarks);
+  bookmarksRef.current = bookmarks;
 
   // ミニプレイヤー（コンパクト表示）
   const [compactMode, setCompactMode] = usePersistedState('aozora-voice:compact-mode', false);
@@ -1124,7 +1142,7 @@ export default function App() {
     const doc = documentRef.current;
     if (!doc) return null;
     const settings = voiceSettingsRef.current;
-    return {
+    const project: SavedBookProject = {
       id: doc.id,
       savedAt: new Date().toISOString(),
       document: doc,
@@ -1134,8 +1152,16 @@ export default function App() {
       engine: settings.engine,
       voiceId: settings.voiceId,
       dialogueVoiceId: settings.dialogueVoiceId,
-      lastLineIndex: playingIndexRef.current ?? bookmarkIndexRef.current ?? undefined,
     };
+    const readingPosition = bookmarkIndexRef.current ?? playingIndexRef.current;
+    if (
+      readingPositionChangedRef.current &&
+      readingPosition !== null &&
+      readingPosition !== undefined
+    ) {
+      project.lastLineIndex = readingPosition;
+    }
+    return project;
   }, []);
 
   const saveCurrentToLibrary = useCallback(
@@ -1216,6 +1242,66 @@ export default function App() {
     if (lines.length === 0) return 0;
     const raw = playingIndexRef.current ?? bookmarkIndexRef.current ?? 0;
     return Math.max(0, Math.min(raw, lines.length - 1));
+  }, []);
+
+  const recordReadingPosition = useCallback((index: number) => {
+    const doc = documentRef.current;
+    if (!doc || doc.lines.length === 0) return;
+    const clamped = Math.max(0, Math.min(Math.trunc(index), doc.lines.length - 1));
+    bookmarkIndexRef.current = clamped;
+    readingPositionChangedRef.current = true;
+    setBookmarkIndex(clamped);
+    saveBookmarkForDoc(doc, clamped);
+    setPositionRevision((prev) => prev + 1);
+  }, []);
+
+  const refreshCurrentBookmarks = useCallback(async (): Promise<void> => {
+    const docId = documentRef.current?.id;
+    if (!docId) {
+      setBookmarks([]);
+      setLibraryPositions([]);
+      return;
+    }
+    try {
+      const [nextBookmarks, positions] = await Promise.all([
+        window.aozoraApi.listBookmarks(docId),
+        window.aozoraApi.listLibraryPositions(docId),
+      ]);
+      setBookmarks(nextBookmarks);
+      setLibraryPositions(positions);
+    } catch {
+      // Reading stays available if bookmark refresh fails.
+    }
+  }, []);
+
+  useEffect(() => {
+    setBookmarks([]);
+    setLibraryPositions([]);
+    void refreshCurrentBookmarks();
+  }, [document?.id, refreshCurrentBookmarks]);
+
+  const handleSaveBookmark = useCallback(async (bookmark: Bookmark): Promise<Bookmark> => {
+    try {
+      const saved = await window.aozoraApi.saveBookmark(bookmark);
+      setBookmarks((prev) =>
+        [...prev.filter((entry) => entry.id !== saved.id), saved].sort(
+          (a, b) => a.lineIndex - b.lineIndex || a.id.localeCompare(b.id),
+        ),
+      );
+      return saved;
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+      throw err;
+    }
+  }, []);
+
+  const handleDeleteBookmark = useCallback(async (id: string): Promise<void> => {
+    try {
+      await window.aozoraApi.deleteBookmark(id);
+      setBookmarks((prev) => prev.filter((entry) => entry.id !== id));
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    }
   }, []);
 
   const flushPendingPartials = useCallback((): boolean => {
@@ -1385,12 +1471,13 @@ export default function App() {
     const onBeforeUnload = () => {
       const doc = documentRef.current;
       if (!doc) return;
+      if (!readingPositionChangedRef.current) return;
       const position =
         pausedNextIndexRef.current ??
         pendingNextIndexRef.current ??
         synthesizingIndexRef.current ??
-        playingIndexRef.current ??
-        bookmarkIndexRef.current;
+        bookmarkIndexRef.current ??
+        playingIndexRef.current;
       if (position !== null && position >= 0 && position < doc.lines.length) {
         saveBookmarkForDoc(doc, position);
       }
@@ -1405,14 +1492,16 @@ export default function App() {
   libraryBooksRef.current = libraryBooks;
   useEffect(() => {
     if (!document || bookmarkIndex === null) return;
+    if (!readingPositionChangedRef.current) return;
     if (!libraryBooksRef.current.some((b) => b.id === document.id)) return;
     const docId = document.id;
     const position = bookmarkIndex;
     const timer = window.setTimeout(() => {
+      if (!readingPositionChangedRef.current) return;
       void window.aozoraApi.updateLibraryBookPosition(docId, position).catch(() => {});
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [document?.id, bookmarkIndex]);
+  }, [document?.id, bookmarkIndex, positionRevision]);
 
   // 左側パネルの音声設定・接続先URL・読み辞書を自動永続化（作品切替や再起動でも保持）
   useEffect(() => {
@@ -1509,16 +1598,27 @@ export default function App() {
         if (lastBook?.kind === 'library' && libs.some((b) => b.id === lastBook.id)) {
           try {
             const project = await window.aozoraApi.loadLibraryBook(lastBook.id);
+            const positions = await window.aozoraApi
+              .listLibraryPositions(lastBook.id)
+              .catch(() => [] as ReadingPosition[]);
             if (restoreSeq !== loadSeqRef.current) return;
             setDocument(project.document);
             // しおりは再生のたびに更新される最新の位置。プロジェクト内の
             // lastLineIndex は保存時点の位置なので、しおりを優先する
-            const rawBm =
-              loadBookmarkForDoc(project.document) ??
-              (typeof project.lastLineIndex === 'number' ? project.lastLineIndex : null);
-            setBookmarkIndex(
-              rawBm !== null && rawBm >= 0 && rawBm < project.document.lines.length ? rawBm : null,
-            );
+            const newestPosition = positions[0];
+            const rawBm = newestPosition
+              ? newestPosition.lastLineIndex
+              : loadBookmarkForDoc(project.document) ??
+                (typeof project.lastLineIndex === 'number' ? project.lastLineIndex : null);
+            const validBm =
+              rawBm !== null && rawBm >= 0 && project.document.lines.length > 0
+                ? Math.min(rawBm, project.document.lines.length - 1)
+                : null;
+            readingPositionChangedRef.current = false;
+            bookmarkIndexRef.current = validBm;
+            setBookmarkIndex(validBm);
+            setLibraryPositions(positions);
+            setFurtherPosition(findFurtherPosition(positions));
             setCharacters(project.characters ?? []);
             const localBookDict = loadBookDictionaryForDoc(project.document);
             const savedProjectDict = sanitizeDictionaryArray(project.dictionary);
@@ -1545,7 +1645,12 @@ export default function App() {
             setDocument(doc);
             setBookDictionary(loadBookDictionaryForDoc(doc));
             const urlBm = loadBookmarkForDoc(doc);
-            setBookmarkIndex(urlBm !== null && urlBm < doc.lines.length ? urlBm : null);
+            const validUrlBm = urlBm !== null && urlBm < doc.lines.length ? urlBm : null;
+            readingPositionChangedRef.current = false;
+            bookmarkIndexRef.current = validUrlBm;
+            setBookmarkIndex(validUrlBm);
+            setLibraryPositions([]);
+            setFurtherPosition(null);
             restored = true;
           } catch {
             // オフライン等でURL復元失敗時はオフラインデモへフォールバック
@@ -1557,7 +1662,12 @@ export default function App() {
             setDocument(doc);
             setBookDictionary(loadBookDictionaryForDoc(doc));
             const fileBm = loadBookmarkForDoc(doc);
-            setBookmarkIndex(fileBm !== null && fileBm < doc.lines.length ? fileBm : null);
+            const validFileBm = fileBm !== null && fileBm < doc.lines.length ? fileBm : null;
+            readingPositionChangedRef.current = false;
+            bookmarkIndexRef.current = validFileBm;
+            setBookmarkIndex(validFileBm);
+            setLibraryPositions([]);
+            setFurtherPosition(null);
             restored = true;
           } catch {
             // ファイルが移動・削除されていたらライブラリ画面を表示する
@@ -1569,7 +1679,12 @@ export default function App() {
             setDocument(demo);
             setBookDictionary(loadBookDictionaryForDoc(demo));
             const demoBm = loadBookmarkForDoc(demo);
-            setBookmarkIndex(demoBm !== null && demoBm < demo.lines.length ? demoBm : null);
+            const validDemoBm = demoBm !== null && demoBm < demo.lines.length ? demoBm : null;
+            readingPositionChangedRef.current = false;
+            bookmarkIndexRef.current = validDemoBm;
+            setBookmarkIndex(validDemoBm);
+            setLibraryPositions([]);
+            setFurtherPosition(null);
             restored = true;
           } catch {
             // デモを読み込めなければライブラリ画面を表示する
@@ -2144,8 +2259,7 @@ export default function App() {
         );
         // 数字ボタンでの単発N回再生は練習用の寄り道なので、しおりは動かさない
         if (repeatCount === 0) {
-          setBookmarkIndex(index);
-          saveBookmarkForDoc(doc, index);
+          recordReadingPosition(index);
         }
 
         // 記号だけの行：音は鳴らさず、連続再生なら「間」をあけて次の行へ進む
@@ -2323,7 +2437,7 @@ export default function App() {
         stopPlayback();
       }
     },
-    [clearSleepTimer, getOrSynthesizeAudioUrl, stopPlayback],
+    [clearSleepTimer, getOrSynthesizeAudioUrl, recordReadingPosition, stopPlayback],
   );
 
   const handlePlaySingleLine = useCallback(
@@ -3225,7 +3339,12 @@ export default function App() {
     bookDictionaryRef.current = loadedBookDict;
     setBookDictionary(loadedBookDict);
     const savedBm = loadBookmarkForDoc(doc);
-    setBookmarkIndex(savedBm !== null && savedBm < doc.lines.length ? savedBm : null);
+    const validSavedBm = savedBm !== null && savedBm < doc.lines.length ? savedBm : null;
+    readingPositionChangedRef.current = false;
+    bookmarkIndexRef.current = validSavedBm;
+    setBookmarkIndex(validSavedBm);
+    setLibraryPositions([]);
+    setFurtherPosition(null);
     charactersRef.current = [];
     setCharacters([]);
     setSuggestedReadings([]);
@@ -3475,9 +3594,22 @@ export default function App() {
     });
   };
 
-  const handleOpenLibraryBook = (id: string, notice?: NoticePayload) => {
+  const handleOpenLibraryBook = (
+    id: string,
+    notice?: NoticePayload,
+    openAtLine?: number,
+  ) => {
     if (id === document?.id && !hasUnsavedChanges) {
       setView('reader');
+      if (typeof openAtLine === 'number' && document.lines.length > 0) {
+        const clamped = Math.max(0, Math.min(Math.trunc(openAtLine), document.lines.length - 1));
+        recordReadingPosition(clamped);
+        setPendingLineRequest({
+          bookId: document.id,
+          lineIndex: clamped,
+          nonce: ++pendingLineNonceRef.current,
+        });
+      }
       return;
     }
     guardUnsaved(async () => {
@@ -3487,15 +3619,41 @@ export default function App() {
       setErrorMessage(null);
       try {
         const project = await window.aozoraApi.loadLibraryBook(id);
+        const positions = await window.aozoraApi
+          .listLibraryPositions(id)
+          .catch(() => [] as ReadingPosition[]);
         if (seq !== loadSeqRef.current) return;
         clearAudioCache();
         setDocument(project.document);
+        const newestPosition = positions[0];
         const rawBm =
-          loadBookmarkForDoc(project.document) ??
-          (typeof project.lastLineIndex === 'number' ? project.lastLineIndex : null);
-        setBookmarkIndex(
-          rawBm !== null && rawBm >= 0 && rawBm < project.document.lines.length ? rawBm : null,
+          typeof openAtLine === 'number'
+            ? openAtLine
+            : newestPosition
+              ? newestPosition.lastLineIndex
+              : loadBookmarkForDoc(project.document) ??
+                (typeof project.lastLineIndex === 'number' ? project.lastLineIndex : null);
+        const validBm =
+          rawBm !== null && rawBm >= 0 && project.document.lines.length > 0
+            ? Math.min(Math.trunc(rawBm), project.document.lines.length - 1)
+            : null;
+        readingPositionChangedRef.current = typeof openAtLine === 'number';
+        bookmarkIndexRef.current = validBm;
+        setBookmarkIndex(validBm);
+        setLibraryPositions(positions);
+        setFurtherPosition(
+          typeof openAtLine === 'number' ? null : findFurtherPosition(positions),
         );
+        if (typeof openAtLine === 'number' && validBm !== null) {
+          saveBookmarkForDoc(project.document, validBm);
+          setPendingLineRequest({
+            bookId: project.id,
+            lineIndex: validBm,
+            nonce: ++pendingLineNonceRef.current,
+          });
+        } else {
+          setPendingLineRequest(null);
+        }
         setCharacters(project.characters ?? []);
         setSuggestedReadings([]);
         const localBookDict = loadBookDictionaryForDoc(project.document);
@@ -3695,6 +3853,9 @@ export default function App() {
         audio,
         voice,
         languages: availableTranslations(project.document),
+        bookmarkCount: bookmarksRef.current.filter(
+          (bookmark) => bookmark.bookId === project.id && !bookmark.deleted,
+        ).length,
       });
       void window.aozoraApi
         .estimateBookPackageAudio(audio, project.id)
@@ -3706,7 +3867,12 @@ export default function App() {
   }, [buildCurrentProject, hasUnsavedChanges, locale, saveCurrentToLibrary]);
 
   const handleConfirmSharePackage = useCallback(
-    async (opts: { languages: string[]; includeAudio: boolean; includeNotes: boolean }) => {
+    async (opts: {
+      languages: string[];
+      includeAudio: boolean;
+      includeNotes: boolean;
+      includeBookmarks: boolean;
+    }) => {
       const dialog = shareDialog;
       if (!dialog) return;
       setShareDialog(null);
@@ -3718,6 +3884,7 @@ export default function App() {
           languages: opts.languages,
           includeAudio: opts.includeAudio,
           includeNotes: opts.includeNotes,
+          includeBookmarks: opts.includeBookmarks,
         });
         if (!result) return;
         const title = dialog.project.document.title;
@@ -4144,7 +4311,9 @@ export default function App() {
             showSamples={displaySettings.showSamples ?? true}
             findBookRequest={findBookRequest}
             onFindBookRequestHandled={() => setFindBookRequest(null)}
-            onOpenLibraryBook={handleOpenLibraryBook}
+            onOpenLibraryBook={(id, lineIndex) =>
+              handleOpenLibraryBook(id, undefined, lineIndex)
+            }
             onDeleteLibraryBook={(id) => void handleDeleteLibraryBook(id)}
             onLoadUrl={handleLoadUrl}
             onLoadWebInput={handleLoadWebInput}
@@ -4162,6 +4331,29 @@ export default function App() {
           dictionary={effectiveDictionary}
           displaySettings={displaySettings}
           onDisplaySettingsChange={handleDisplaySettingsChange}
+          bookmarks={bookmarks}
+          libraryPositions={libraryPositions}
+          furtherPosition={furtherPosition}
+          onDismissFurtherPosition={() => setFurtherPosition(null)}
+          onGoToFurtherPosition={() => {
+            if (!furtherPosition || document.lines.length === 0) return;
+            const lineIndex = Math.max(
+              0,
+              Math.min(furtherPosition.lastLineIndex, document.lines.length - 1),
+            );
+            recordReadingPosition(lineIndex);
+            setPendingLineRequest({
+              bookId: document.id,
+              lineIndex,
+              nonce: ++pendingLineNonceRef.current,
+            });
+            setFurtherPosition(null);
+          }}
+          onSaveBookmark={handleSaveBookmark}
+          onDeleteBookmark={(id) => void handleDeleteBookmark(id)}
+          onGoToLine={recordReadingPosition}
+          onRefreshBookmarks={() => void refreshCurrentBookmarks()}
+          lineRequest={pendingLineRequest}
           characters={characters}
           playingIndex={playingIndex}
           bookmarkIndex={bookmarkIndex}
@@ -4384,6 +4576,7 @@ export default function App() {
         title={shareDialog?.project.document.title ?? ''}
         languages={shareDialog?.languages ?? []}
         audioEstimate={shareAudioEstimate}
+        bookmarkCount={shareDialog?.bookmarkCount ?? 0}
         onClose={() => setShareDialog(null)}
         onConfirm={(opts) => void handleConfirmSharePackage(opts)}
       />

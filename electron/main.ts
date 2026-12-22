@@ -105,6 +105,19 @@ import {
   saveLibraryBook,
   updateLibraryBookPosition,
 } from './services/libraryService';
+import {
+  normalizeBookmarkForMachine,
+  type Bookmark,
+  type ReadingPosition,
+} from '../src/shared/bookmarks';
+import {
+  copyBookmarksFromUserData,
+  deleteBookmark as deleteBookmarkInStore,
+  listBookmarks,
+  saveBookmark as saveBookmarkInStore,
+  saveImportedBookmarks,
+} from './services/bookmarkStore';
+import { getMachineName } from './services/machineName';
 import { loadAppSettings, setLibraryFolder as saveLibraryFolderSetting } from './services/appSettings';
 import {
   copyBooksToFolder,
@@ -113,6 +126,7 @@ import {
   findBookFolder,
   importAudioFromBookFolder,
   listBooksInFolder,
+  listPositionsInFolder,
   loadBookFromFolder,
   saveBookToFolder,
   updatePositionInFolder,
@@ -1249,6 +1263,36 @@ function registerIpcHandlers() {
         await updateLibraryBookPosition(getLibraryDir(), id, lastLineIndex);
       }
     },
+    positions: async (id: string): Promise<ReadingPosition[]> => {
+      const folder = await getLibraryFolder();
+      if (folder) return listPositionsInFolder(folder, id);
+      const project = await loadLibraryBook(getLibraryDir(), id);
+      if (
+        Number.isInteger(project.lastLineIndex) &&
+        (project.lastLineIndex as number) >= 0
+      ) {
+        return [
+          {
+            machine: getMachineName(),
+            lastLineIndex: project.lastLineIndex as number,
+            updatedAt: project.savedAt,
+            isThisMac: true,
+          },
+        ];
+      }
+      return [];
+    },
+  };
+
+  const persistImportedBookmarks = async (bookmarks: Bookmark[]): Promise<void> => {
+    if (!Array.isArray(bookmarks) || bookmarks.length === 0) return;
+    await saveImportedBookmarks(
+      {
+        libraryFolder: await getLibraryFolder(),
+        userDataDir: getUserData(),
+      },
+      bookmarks,
+    );
   };
 
   ipcMain.handle('library:list', async () => {
@@ -1278,6 +1322,59 @@ function registerIpcHandlers() {
       await libraryRouter.updatePosition(id, lastLineIndex);
     },
   );
+
+  ipcMain.handle('library:positions', async (_event, id: string) => {
+    if (typeof id !== 'string' || !id) return [];
+    try {
+      return await libraryRouter.positions(id);
+    } catch {
+      return [];
+    }
+  });
+
+  ipcMain.handle('bookmarks:list', async (_event, bookId?: unknown) => {
+    if (bookId !== undefined && typeof bookId !== 'string') return [];
+    try {
+      return await listBookmarks({
+        libraryFolder: await getLibraryFolder(),
+        userDataDir: getUserData(),
+        ...(typeof bookId === 'string' && bookId ? { bookId } : {}),
+      });
+    } catch {
+      return [];
+    }
+  });
+
+  ipcMain.handle('bookmarks:save', async (_event, bookmark: unknown) => {
+    const machine = getMachineName();
+    const normalized = normalizeBookmarkForMachine(bookmark, machine);
+    if (!normalized) throw new Error('Invalid bookmark.');
+    return saveBookmarkInStore(
+      {
+        libraryFolder: await getLibraryFolder(),
+        userDataDir: getUserData(),
+        machine,
+      },
+      normalized,
+    );
+  });
+
+  ipcMain.handle('bookmarks:delete', async (_event, id: unknown) => {
+    if (typeof id !== 'string' || !id) return;
+    const machine = getMachineName();
+    try {
+      await deleteBookmarkInStore(
+        {
+          libraryFolder: await getLibraryFolder(),
+          userDataDir: getUserData(),
+          machine,
+        },
+        id,
+      );
+    } catch (err) {
+      diagLog(`bookmarks delete failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
 
   // 音声準備の完了後、準備済み音声を選んだフォルダの本フォルダへ MP3 で書き出す
   ipcMain.handle('library:syncAudio', async (_event, project, audio, voice) => {
@@ -1334,6 +1431,13 @@ function registerIpcHandlers() {
     const next = folderPath === null || !folderPath.trim() ? null : folderPath.trim();
     if (next) {
       await fs.promises.mkdir(next, { recursive: true });
+      try {
+        await copyBookmarksFromUserData(next, getUserData());
+      } catch (err) {
+        diagLog(
+          `bookmark fallback copy failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
     await saveLibraryFolderSetting(getUserData(), next);
   });
@@ -1429,6 +1533,7 @@ function registerIpcHandlers() {
         existingIds: books.map((book) => book.id),
         save: (project) => libraryRouter.save(project),
         notesDirFor: (id) => resolveBookNotesDir(id),
+        saveBookmarks: persistImportedBookmarks,
         imagesDirFor: (id) => bookImagesDirFor(getUserData(), id),
       });
       return { kind: 'package', result };
@@ -1505,6 +1610,14 @@ function registerIpcHandlers() {
     if (req?.project?.id) {
       imageDirs.push(bookImagesDirFor(getUserData(), req.project.id));
     }
+    const bookmarks =
+      req.includeBookmarks && req.project?.id
+        ? await listBookmarks({
+            libraryFolder: bookFolderRoot,
+            userDataDir: getUserData(),
+            bookId: req.project.id,
+          })
+        : [];
     return exportBookPackage({
       project: req.project,
       audio: req.includeAudio === false ? [] : req.audio,
@@ -1516,6 +1629,7 @@ function registerIpcHandlers() {
       ...(req.languages ? { languages: req.languages } : {}),
       ...(req.includeNotes !== undefined ? { includeNotes: req.includeNotes } : {}),
       ...(notesDir ? { notesDir } : {}),
+      ...(req.includeBookmarks ? { includeBookmarks: true, bookmarks } : {}),
     });
   });
 
@@ -1534,6 +1648,7 @@ function registerIpcHandlers() {
       existingIds: books.map((book) => book.id),
       save: (project) => libraryRouter.save(project),
       notesDirFor: (id) => resolveBookNotesDir(id),
+      saveBookmarks: persistImportedBookmarks,
       imagesDirFor: (id) => bookImagesDirFor(getUserData(), id),
     });
   });

@@ -54,6 +54,28 @@ const STRINGS = {
     notes: 'Notes',
     notesTitle: 'Reading notes',
     notesClose: 'Close',
+    lineNumbers: 'Line numbers',
+    lineNumbersHover: 'On hover',
+    lineNumbersAlways: 'Always',
+    lineNumbersOff: 'Off',
+    goToLine: 'Go to line',
+    goToLinePlaceholder: 'Line number',
+    go: 'Go',
+    bookmarks: 'Bookmarks',
+    bookmarksTitle: 'Bookmarks',
+    bookmarksEmpty: 'No bookmarks yet.',
+    bookmarkAdd: 'Bookmark this line',
+    bookmarkEdit: 'Edit bookmark',
+    bookmarkRemove: 'Remove bookmark',
+    bookmarkGo: 'Go there',
+    bookmarkLine: 'Line {line}',
+    bookmarkNote: 'Note (optional)',
+    bookmarkColor: 'Color',
+    colorRed: 'Red',
+    colorOrange: 'Orange',
+    colorGreen: 'Green',
+    colorBlue: 'Blue',
+    colorPurple: 'Purple',
   },
   fr: {
     appName: 'Entrelignes Reader',
@@ -106,6 +128,28 @@ const STRINGS = {
     notes: 'Notes',
     notesTitle: 'Fiche de lecture',
     notesClose: 'Fermer',
+    lineNumbers: 'Numéros de ligne',
+    lineNumbersHover: 'Au survol',
+    lineNumbersAlways: 'Toujours',
+    lineNumbersOff: 'Désactivés',
+    goToLine: 'Aller à la ligne',
+    goToLinePlaceholder: 'Numéro de ligne',
+    go: 'Aller',
+    bookmarks: 'Signets',
+    bookmarksTitle: 'Signets',
+    bookmarksEmpty: 'Aucun signet pour le moment.',
+    bookmarkAdd: 'Ajouter un signet',
+    bookmarkEdit: 'Modifier le signet',
+    bookmarkRemove: 'Supprimer le signet',
+    bookmarkGo: 'Y aller',
+    bookmarkLine: 'Ligne {line}',
+    bookmarkNote: 'Note (facultatif)',
+    bookmarkColor: 'Couleur',
+    colorRed: 'Rouge',
+    colorOrange: 'Orange',
+    colorGreen: 'Vert',
+    colorBlue: 'Bleu',
+    colorPurple: 'Violet',
   },
   ja: {
     appName: 'Entrelignes Reader',
@@ -158,6 +202,28 @@ const STRINGS = {
     notes: 'ノート',
     notesTitle: '読書ノート',
     notesClose: '閉じる',
+    lineNumbers: '行番号',
+    lineNumbersHover: 'ホバー時',
+    lineNumbersAlways: '常に表示',
+    lineNumbersOff: 'オフ',
+    goToLine: '行へ移動',
+    goToLinePlaceholder: '行番号',
+    go: '移動',
+    bookmarks: 'ブックマーク',
+    bookmarksTitle: 'ブックマーク',
+    bookmarksEmpty: 'ブックマークはまだありません。',
+    bookmarkAdd: 'ブックマークを追加',
+    bookmarkEdit: 'ブックマークを編集',
+    bookmarkRemove: 'ブックマークを削除',
+    bookmarkGo: 'この行へ移動',
+    bookmarkLine: '{line} 行目',
+    bookmarkNote: 'メモ（任意）',
+    bookmarkColor: '色',
+    colorRed: '赤',
+    colorOrange: 'オレンジ',
+    colorGreen: '緑',
+    colorBlue: '青',
+    colorPurple: '紫',
   },
 };
 
@@ -168,6 +234,195 @@ const LANG_OPTIONS = [
 ];
 
 const RATES = [0.75, 1, 1.25, 1.5];
+
+const BOOKMARK_COLORS = ['red', 'orange', 'green', 'blue', 'purple'];
+const BOOKMARK_COLOR_HEX = {
+  red: '#ef4444',
+  orange: '#f97316',
+  green: '#22c55e',
+  blue: '#3b82f6',
+  purple: '#a855f7',
+};
+const BOOKMARK_COLOR_LABEL_KEYS = {
+  red: 'colorRed',
+  orange: 'colorOrange',
+  green: 'colorGreen',
+  blue: 'colorBlue',
+  purple: 'colorPurple',
+};
+const BOOKMARK_EXCERPT_MAX = 80;
+const BOOKMARK_NOTE_MAX = 500;
+const MAX_PACKAGE_BOOKMARKS = 1000;
+const MAX_PACKAGE_BOOKMARKS_BYTES = 1024 * 1024;
+
+function isBookmarkColor(value) {
+  return typeof value === 'string' && BOOKMARK_COLORS.includes(value);
+}
+
+function makeWebExcerpt(text) {
+  return Array.from(String(text || '')).slice(0, BOOKMARK_EXCERPT_MAX).join('');
+}
+
+function newBookmarkId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function lineTextForBookmark(line) {
+  if (!line || typeof line !== 'object') return '';
+  const raw =
+    line.displayText !== null && line.displayText !== undefined && line.displayText !== ''
+      ? line.displayText
+      : line.readingText || '';
+  return String(raw);
+}
+
+function loadBookmarks(bookId) {
+  const stored = loadJson(`avreader:bookmarks:${bookId}`, []);
+  if (!Array.isArray(stored)) return [];
+  const result = [];
+  for (const item of stored) {
+    if (!item || typeof item !== 'object') continue;
+    if (typeof item.id !== 'string' || !item.id) continue;
+    if (!Number.isInteger(item.lineIndex) || item.lineIndex < 0) continue;
+    if (!isBookmarkColor(item.color)) continue;
+    result.push({
+      id: item.id,
+      bookId,
+      bookTitle: typeof item.bookTitle === 'string' ? item.bookTitle : '',
+      bookAuthor: typeof item.bookAuthor === 'string' ? item.bookAuthor : '',
+      lineIndex: item.lineIndex,
+      excerpt: typeof item.excerpt === 'string' ? makeWebExcerpt(item.excerpt) : '',
+      color: item.color,
+      note: typeof item.note === 'string' ? Array.from(item.note).slice(0, BOOKMARK_NOTE_MAX).join('') : '',
+      createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
+      updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date().toISOString(),
+      machine: typeof item.machine === 'string' && item.machine ? item.machine : 'web',
+    });
+  }
+  return result;
+}
+
+function saveBookmarks(s) {
+  if (!s || !s.book) return;
+  safeSetItem(`avreader:bookmarks:${s.book.id}`, JSON.stringify(s.bookmarks || []));
+}
+
+function bookmarkForLine(s, lineIndex) {
+  return (s.bookmarks || []).find((bookmark) => bookmark.lineIndex === lineIndex) || null;
+}
+
+function markBookmarkRibbons(s) {
+  for (let pos = 0; pos < s.cards.length; pos += 1) {
+    const card = s.cards[pos];
+    if (!card) continue;
+    const existing = card.querySelector('.bookmark-ribbon');
+    if (existing) existing.remove();
+    const bookmark = bookmarkForLine(s, pos);
+    if (bookmark) {
+      card.appendChild(
+        h('span', {
+          class: 'bookmark-ribbon',
+          'aria-hidden': 'true',
+          style: { background: BOOKMARK_COLOR_HEX[bookmark.color] || BOOKMARK_COLOR_HEX.red },
+        }),
+      );
+    }
+    card.classList.toggle('bookmarked', !!bookmark);
+    const button = card.querySelector('.bookmark-line');
+    if (button) {
+      button.setAttribute('aria-label', bookmark ? t('bookmarkEdit') : t('bookmarkAdd'));
+      button.setAttribute('title', bookmark ? t('bookmarkEdit') : t('bookmarkAdd'));
+      button.setAttribute('aria-pressed', String(!!bookmark));
+      if (bookmark) button.style.color = BOOKMARK_COLOR_HEX[bookmark.color] || '';
+      else button.style.removeProperty('color');
+    }
+  }
+}
+
+function updateBookmarkButton(s) {
+  if (!s || !s.bookmarkBtn) return;
+  const count = (s.bookmarks || []).length;
+  s.bookmarkBtn.textContent = `🔖 ${t('bookmarks')}${count ? ` (${count})` : ''}`;
+  s.bookmarkBtn.setAttribute('aria-label', t('bookmarksTitle'));
+}
+
+function findBookmarkLine(s, lineIndex, excerpt) {
+  const lines = s.lines || [];
+  if (Number.isInteger(lineIndex) && lineIndex >= 0 && lineIndex < lines.length) return lineIndex;
+  const needle = String(excerpt || '').trim();
+  if (!needle) return null;
+  let starts = null;
+  let contains = null;
+  for (let pos = 0; pos < lines.length; pos += 1) {
+    const text = lineTextForBookmark(lines[pos]);
+    if (text.startsWith(needle)) {
+      if (starts === null || Math.abs(pos - lineIndex) < Math.abs(starts - lineIndex)) starts = pos;
+    } else if (text.includes(needle)) {
+      if (contains === null || Math.abs(pos - lineIndex) < Math.abs(contains - lineIndex)) contains = pos;
+    }
+  }
+  return starts !== null ? starts : contains;
+}
+
+function importBookmarksFromPackage(entries, manifest, project) {
+  const bytes = entries.get('bookmarks.json');
+  if (!bytes) return;
+  const bookId = project.id;
+  const marker = `avreader:bookmarks-imported:${bookId}`;
+  if (safeGetItem(marker)) return;
+  try {
+    if (bytes.byteLength > MAX_PACKAGE_BOOKMARKS_BYTES) return;
+    const payload = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    if (!payload || typeof payload !== 'object' || payload.version !== 1) return;
+    if (!Array.isArray(payload.bookmarks)) return;
+    const lines = project.document && Array.isArray(project.document.lines) ? project.document.lines : [];
+    const bookTitle = String(manifest.title || project.document.title || '');
+    const bookAuthor = String(manifest.author || project.document.author || '');
+    const now = new Date().toISOString();
+    const imported = [];
+    for (const raw of payload.bookmarks.slice(0, MAX_PACKAGE_BOOKMARKS)) {
+      if (!raw || typeof raw !== 'object' || raw.deleted === true) continue;
+      if (raw.bookId !== undefined && raw.bookId !== bookId) continue;
+      if (!Number.isInteger(raw.lineIndex) || raw.lineIndex < 0) continue;
+      const lineIndex = findBookmarkLine(
+        { lines },
+        raw.lineIndex,
+        typeof raw.excerpt === 'string' ? raw.excerpt : '',
+      );
+      if (lineIndex === null) continue;
+      imported.push({
+        id: typeof raw.id === 'string' && raw.id ? raw.id : newBookmarkId(),
+        bookId,
+        bookTitle,
+        bookAuthor,
+        lineIndex,
+        excerpt: typeof raw.excerpt === 'string'
+          ? makeWebExcerpt(raw.excerpt)
+          : makeWebExcerpt(lineTextForBookmark(lines[lineIndex])),
+        color: isBookmarkColor(raw.color) ? raw.color : 'orange',
+        note: typeof raw.note === 'string' ? Array.from(raw.note).slice(0, BOOKMARK_NOTE_MAX).join('') : '',
+        createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : now,
+        updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : now,
+        machine: typeof raw.machine === 'string' && raw.machine ? raw.machine : 'web',
+      });
+    }
+    const existing = loadBookmarks(bookId);
+    const byId = new Map();
+    for (const bookmark of [...existing, ...imported]) {
+      const previous = byId.get(bookmark.id);
+      if (!previous || (Date.parse(bookmark.updatedAt) || 0) >= (Date.parse(previous.updatedAt) || 0)) {
+        byId.set(bookmark.id, bookmark);
+      }
+    }
+    safeSetItem(`avreader:bookmarks:${bookId}`, JSON.stringify(Array.from(byId.values())));
+    safeSetItem(marker, '1');
+  } catch {
+    // Ignore malformed bookmark files; the book itself still imports.
+  }
+}
 
 function pickInitialLang() {
   try {
@@ -670,6 +925,15 @@ function setPlayerMessage(message) {
   if (session && session.messageEl) session.messageEl.textContent = message || '';
 }
 
+function updateLineCounter(s) {
+  if (!s || !s.lineCounter) return;
+  const total = s.lines.length;
+  const current = total > 0 && Number.isInteger(s.currentPos) ? s.currentPos + 1 : 0;
+  s.lineCounter.textContent = `${current} / ${total}`;
+  s.lineCounter.setAttribute('aria-label', `${t('goToLine')} (${current} / ${total})`);
+  s.lineCounter.setAttribute('title', t('goToLine'));
+}
+
 function updatePlayerUI() {
   const s = session;
   if (!s) return;
@@ -680,6 +944,7 @@ function updatePlayerUI() {
   if (s.repeatSelect) {
     s.repeatSelect.value = String(s.repeatMode || 0);
   }
+  updateLineCounter(s);
 }
 
 function scrollCard(card, smooth) {
@@ -704,6 +969,7 @@ function selectPos(pos, options) {
   if (card) card.classList.add('current');
   if (opts.record !== false) safeSetItem(`avreader:pos:${s.book.id}`, String(pos));
   updateChapterSelect();
+  updateLineCounter(s);
   if (opts.scroll && card) scrollCard(card, !!opts.smooth);
 }
 
@@ -872,6 +1138,7 @@ function buildSettings(s) {
     showOriginal: src.showOriginal !== false,
     showPictures: src.showPictures !== false,
     fontSize: Number.isFinite(Number(src.fontSize)) ? Math.round(Number(src.fontSize)) : 18,
+    lineNumbers: ['hover', 'always', 'off'].includes(src.lineNumbers) ? src.lineNumbers : 'hover',
   };
   if (typeof src.showOriginal !== 'boolean') settings.showOriginal = true;
   settings.fontSize = Math.min(28, Math.max(14, settings.fontSize));
@@ -882,12 +1149,79 @@ function saveSettings(s) {
   saveJson(`avreader:settings:${s.book.id}`, s.settings);
 }
 
+function refreshBookmarkUI(s) {
+  if (!s) return;
+  markBookmarkRibbons(s);
+  updateBookmarkButton(s);
+  if (s.bookmarksOpen && typeof s.renderBookmarkSheet === 'function') s.renderBookmarkSheet();
+}
+
+function setBookmarkSheetOpen(s, open) {
+  if (!s) return;
+  s.bookmarksOpen = !!open;
+  if (s.bookmarkSheet) s.bookmarkSheet.hidden = !s.bookmarksOpen;
+  if (s.bookmarkBtn) s.bookmarkBtn.setAttribute('aria-expanded', String(s.bookmarksOpen));
+  if (s.bookmarksOpen && typeof s.renderBookmarkSheet === 'function') s.renderBookmarkSheet();
+}
+
+function openBookmarkSheet(s) {
+  if (!s) return;
+  if (s.notesSheet) s.notesSheet.hidden = true;
+  s.notesOpen = false;
+  if (s.notesBtn) s.notesBtn.setAttribute('aria-expanded', 'false');
+  setBookmarkSheetOpen(s, true);
+}
+
+function addBookmarkAt(s, pos) {
+  if (!s) return;
+  if (bookmarkForLine(s, pos)) {
+    openBookmarkSheet(s);
+    return;
+  }
+  const line = s.lines[pos];
+  if (!line) return;
+  const storedColor = safeGetItem('avreader:bookmark-color');
+  const color = isBookmarkColor(storedColor) ? storedColor : 'orange';
+  const now = new Date().toISOString();
+  s.bookmarks.push({
+    id: newBookmarkId(),
+    bookId: s.book.id,
+    bookTitle: String(s.book.title || ''),
+    bookAuthor: String(s.book.author || ''),
+    lineIndex: pos,
+    excerpt: makeWebExcerpt(lineTextForBookmark(line)),
+    color,
+    note: '',
+    createdAt: now,
+    updatedAt: now,
+    machine: 'web',
+  });
+  saveBookmarks(s);
+  refreshBookmarkUI(s);
+  openBookmarkSheet(s);
+}
+
 function buildLineCard(s, line, pos) {
   const isChapter = line.type === 'chapter';
+  const bookmark = bookmarkForLine(s, pos);
   const card = h('article', {
-    class: `line-card${isChapter ? ' chapter-card' : ''}${line.type === 'dialogue' ? ' dialogue-card' : ''}`,
+    class: `line-card${isChapter ? ' chapter-card' : ''}${line.type === 'dialogue' ? ' dialogue-card' : ''}${bookmark ? ' bookmarked' : ''}`,
     dataset: { pos: String(pos) },
   });
+  const lineNumber = h('span', {
+    class: 'line-number',
+    'aria-hidden': 'true',
+    text: String(pos + 1),
+  });
+  if (bookmark) {
+    card.appendChild(
+      h('span', {
+        class: 'bookmark-ribbon',
+        'aria-hidden': 'true',
+        style: { background: BOOKMARK_COLOR_HEX[bookmark.color] || BOOKMARK_COLOR_HEX.orange },
+      }),
+    );
+  }
   const playBtn = h('button', {
     class: 'play-line',
     type: 'button',
@@ -901,6 +1235,23 @@ function buildLineCard(s, line, pos) {
       },
     },
   });
+  const bookmarkBtn = h('button', {
+    class: 'bookmark-line',
+    type: 'button',
+    'aria-label': bookmark ? t('bookmarkEdit') : t('bookmarkAdd'),
+    title: bookmark ? t('bookmarkEdit') : t('bookmarkAdd'),
+    'aria-pressed': String(!!bookmark),
+    text: '🔖',
+    on: {
+      click: (event) => {
+        event.stopPropagation();
+        if (bookmarkForLine(s, pos)) openBookmarkSheet(s);
+        else addBookmarkAt(s, pos);
+      },
+    },
+  });
+  if (bookmark) bookmarkBtn.style.color = BOOKMARK_COLOR_HEX[bookmark.color] || '';
+  const actions = h('div', { class: 'line-actions' }, playBtn, bookmarkBtn);
   const body = h('div', { class: 'line-body' });
   const text =
     line.displayText !== null && line.displayText !== undefined && line.displayText !== ''
@@ -938,7 +1289,7 @@ function buildLineCard(s, line, pos) {
     );
   });
 
-  card.append(playBtn, body);
+  card.append(lineNumber, actions, body);
   card.addEventListener('click', (event) => {
     if (event.target && event.target.closest && event.target.closest('button')) return;
     selectPos(pos);
@@ -1081,6 +1432,8 @@ function renderLines(s) {
     s.cards[s.currentPos].classList.add('current');
   }
   if (s.practicePause) renderPracticePauseUI(s);
+  markBookmarkRibbons(s);
+  updateBookmarkButton(s);
 }
 
 function rerenderLinesPreservingPosition(s) {
@@ -1100,6 +1453,7 @@ function renderReading() {
 
   const screen = h('div', {
     class: 'screen reader-screen',
+    dataset: { lineNumbers: s.settings.lineNumbers || 'hover' },
     style: { '--reader-font-size': `${s.settings.fontSize}px` },
   });
   s.screen = screen;
@@ -1174,10 +1528,27 @@ function renderReading() {
             s.notesOpen = !s.notesOpen;
             if (notesSheet) notesSheet.hidden = !s.notesOpen;
             notesBtn.setAttribute('aria-expanded', String(!!s.notesOpen));
+            if (s.notesOpen) setBookmarkSheetOpen(s, false);
           },
         },
       })
     : null;
+
+  const bookmarkBtn = h('button', {
+    class: 'btn ghost bookmark-btn',
+    type: 'button',
+    'aria-label': t('bookmarksTitle'),
+    'aria-expanded': String(!!s.bookmarksOpen),
+    text: `🔖 ${t('bookmarks')}`,
+    on: {
+      click: () => {
+        if (s.bookmarksOpen) setBookmarkSheetOpen(s, false);
+        else openBookmarkSheet(s);
+      },
+    },
+  });
+  s.bookmarkBtn = bookmarkBtn;
+  s.notesBtn = notesBtn;
 
   const top = h(
     'header',
@@ -1189,7 +1560,7 @@ function renderReading() {
       on: { click: () => renderLibrary() },
     }),
     h('div', { class: 'top-title', text: s.book.title || '' }),
-    h('div', { class: 'top-actions' }, chapterSelect, notesBtn, settingsBtn),
+    h('div', { class: 'top-actions' }, chapterSelect, bookmarkBtn, notesBtn, settingsBtn),
   );
 
   const translationRows = [];
@@ -1285,6 +1656,30 @@ function renderReading() {
   });
   fontSizeInput.value = String(s.settings.fontSize);
 
+  const lineNumbersSelect = h(
+    'select',
+    {
+      class: 'speed-select line-numbers-select',
+      'aria-label': t('lineNumbers'),
+      on: {
+        change: (event) => {
+          const value = ['hover', 'always', 'off'].includes(event.target.value)
+            ? event.target.value
+            : 'hover';
+          s.settings.lineNumbers = value;
+          saveSettings(s);
+          screen.dataset.lineNumbers = value;
+        },
+      },
+    },
+    [
+      h('option', { value: 'hover', text: t('lineNumbersHover') }),
+      h('option', { value: 'always', text: t('lineNumbersAlways') }),
+      h('option', { value: 'off', text: t('lineNumbersOff') }),
+    ],
+  );
+  lineNumbersSelect.value = s.settings.lineNumbers || 'hover';
+
   const panel = h(
     'section',
     { class: 'settings-panel' },
@@ -1304,6 +1699,12 @@ function renderReading() {
         { class: 'setting-row' },
         h('span', { text: t('fontSize') }),
         h('span', { class: 'range-wrap' }, fontSizeInput, fontSizeValue),
+      ),
+      h(
+        'label',
+        { class: 'setting-row' },
+        h('span', { text: t('lineNumbers') }),
+        lineNumbersSelect,
       ),
       h('div', { class: 'setting-row' }, h('span', { text: t('theme') }), themeButton()),
     ),
@@ -1365,6 +1766,127 @@ function renderReading() {
     notesSheet.hidden = !s.notesOpen;
     renderNote();
   }
+  s.notesSheet = notesSheet;
+
+  const bookmarkContentEl = h('div', { class: 'bookmark-list' });
+  const bookmarkSheet = h(
+    'aside',
+    { class: 'notes-sheet bookmark-sheet', 'aria-label': t('bookmarksTitle') },
+    h(
+      'div',
+      { class: 'notes-header' },
+      h('h2', { class: 'notes-title', text: t('bookmarksTitle') }),
+      h('button', {
+        class: 'btn ghost notes-close',
+        type: 'button',
+        'aria-label': t('notesClose'),
+        title: t('notesClose'),
+        text: '✕',
+        on: { click: () => setBookmarkSheetOpen(s, false) },
+      }),
+    ),
+    bookmarkContentEl,
+  );
+  bookmarkSheet.hidden = !s.bookmarksOpen;
+  s.bookmarkSheet = bookmarkSheet;
+  s.renderBookmarkSheet = () => {
+    bookmarkContentEl.textContent = '';
+    const sorted = [...(s.bookmarks || [])].sort(
+      (a, b) => a.lineIndex - b.lineIndex || a.id.localeCompare(b.id),
+    );
+    if (sorted.length === 0) {
+      bookmarkContentEl.appendChild(
+        h('p', { class: 'bookmark-empty', text: t('bookmarksEmpty') }),
+      );
+      return;
+    }
+    for (const bookmark of sorted) {
+      const colorButtons = BOOKMARK_COLORS.map((color) =>
+        h('button', {
+          class: `bookmark-color-btn${bookmark.color === color ? ' active' : ''}`,
+          type: 'button',
+          'aria-label': `${t('bookmarkColor')}: ${t(BOOKMARK_COLOR_LABEL_KEYS[color])}`,
+          title: t(BOOKMARK_COLOR_LABEL_KEYS[color]),
+          'aria-pressed': String(bookmark.color === color),
+          style: { background: BOOKMARK_COLOR_HEX[color] },
+          on: {
+            click: () => {
+              bookmark.color = color;
+              bookmark.updatedAt = new Date().toISOString();
+              safeSetItem('avreader:bookmark-color', color);
+              saveBookmarks(s);
+              refreshBookmarkUI(s);
+            },
+          },
+        }),
+      );
+      const noteInput = h('input', {
+        class: 'bookmark-note-input',
+        type: 'text',
+        maxlength: String(BOOKMARK_NOTE_MAX),
+        placeholder: t('bookmarkNote'),
+        'aria-label': t('bookmarkNote'),
+        value: bookmark.note || '',
+        on: {
+          input: (event) => {
+            bookmark.note = String(event.target.value || '').slice(0, BOOKMARK_NOTE_MAX);
+            bookmark.updatedAt = new Date().toISOString();
+            saveBookmarks(s);
+          },
+        },
+      });
+      const excerpt =
+        bookmark.excerpt ||
+        makeWebExcerpt(lineTextForBookmark(s.lines[bookmark.lineIndex]));
+      bookmarkContentEl.appendChild(
+        h(
+          'div',
+          { class: 'bookmark-item', dataset: { id: bookmark.id } },
+          h(
+            'div',
+            { class: 'bookmark-item-head' },
+            h('span', {
+              class: 'bookmark-line-label',
+              text: t('bookmarkLine', { line: bookmark.lineIndex + 1 }),
+            }),
+            h('span', { class: 'bookmark-swatch', style: { background: BOOKMARK_COLOR_HEX[bookmark.color] } }),
+          ),
+          h('p', { class: 'bookmark-excerpt', text: excerpt || t('bookmarkLine', { line: bookmark.lineIndex + 1 }) }),
+          h('div', { class: 'bookmark-colors' }, colorButtons),
+          noteInput,
+          h(
+            'div',
+            { class: 'bookmark-item-actions' },
+            h('button', {
+              class: 'btn primary',
+              type: 'button',
+              text: t('bookmarkGo'),
+              on: {
+                click: () => {
+                  setBookmarkSheetOpen(s, false);
+                  selectPos(bookmark.lineIndex, { scroll: true, smooth: true, record: true });
+                },
+              },
+            }),
+            h('button', {
+              class: 'btn ghost',
+              type: 'button',
+              text: t('bookmarkRemove'),
+              on: {
+                click: () => {
+                  s.bookmarks = s.bookmarks.filter((item) => item.id !== bookmark.id);
+                  saveBookmarks(s);
+                  refreshBookmarkUI(s);
+                },
+              },
+            }),
+          ),
+        ),
+      );
+    }
+  };
+  s.renderBookmarkSheet();
+  updateBookmarkButton(s);
 
   const prevBtn = h('button', {
     class: 'player-btn',
@@ -1437,16 +1959,79 @@ function renderReading() {
     h('span', { class: 'repeat-label', text: t('repeatAfterMe') }),
     repeatSelect,
   );
+  const lineCounter = h('button', {
+    class: 'player-btn line-counter',
+    type: 'button',
+    'aria-label': t('goToLine'),
+    title: t('goToLine'),
+    text: '0 / 0',
+    on: {
+      click: () => {
+        goToForm.hidden = !goToForm.hidden;
+        if (!goToForm.hidden) {
+          goToInput.value = String((s.currentPos || 0) + 1);
+          goToInput.focus();
+          goToInput.select();
+        }
+      },
+    },
+  });
+  const goToInput = h('input', {
+    class: 'go-to-input',
+    type: 'number',
+    min: '1',
+    max: String(Math.max(1, s.lines.length)),
+    step: '1',
+    inputmode: 'numeric',
+    placeholder: t('goToLinePlaceholder'),
+    'aria-label': t('goToLinePlaceholder'),
+  });
+  const goToForm = h(
+    'form',
+    {
+      class: 'go-to-form',
+      hidden: true,
+      on: {
+        submit: (event) => {
+          event.preventDefault();
+          const n = Number(goToInput.value);
+          if (!Number.isFinite(n) || !goToInput.value.trim()) {
+            goToInput.focus();
+            goToInput.select();
+            return;
+          }
+          const target = Math.max(1, Math.min(s.lines.length, Math.trunc(n)));
+          goToForm.hidden = true;
+          selectPos(target - 1, { scroll: true, smooth: true, record: true });
+        },
+      },
+    },
+    goToInput,
+    h('button', { class: 'btn primary', type: 'submit', text: t('go') }),
+    h('button', {
+      class: 'btn ghost',
+      type: 'button',
+      'aria-label': t('notesClose'),
+      title: t('notesClose'),
+      text: '✕',
+      on: { click: () => { goToForm.hidden = true; } },
+    }),
+  );
+  goToInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') goToForm.hidden = true;
+  });
   const messageEl = h('div', { class: 'player-message', role: 'status' });
   s.playBtn = playBtn;
   s.repeatSelect = repeatSelect;
+  s.lineCounter = lineCounter;
   s.messageEl = messageEl;
 
   const playerBar = h(
     'footer',
     { class: 'player-bar' },
-    h('div', { class: 'player-controls' }, prevBtn, playBtn, nextBtn),
+    h('div', { class: 'player-controls' }, prevBtn, playBtn, nextBtn, lineCounter),
     h('div', { class: 'player-options' }, speedSelect, repeatOption),
+    goToForm,
     messageEl,
   );
 
@@ -1455,6 +2040,7 @@ function renderReading() {
   top.append(panel);
   screen.append(top, listEl, playerBar);
   if (notesSheet) screen.appendChild(notesSheet);
+  screen.appendChild(bookmarkSheet);
   root.appendChild(screen);
 
   updatePlayerUI();
@@ -1530,6 +2116,10 @@ async function openBook(bookId) {
       notes,
       notesOpen: false,
       notesLang: '',
+      bookmarks: loadBookmarks(book.id),
+      bookmarksOpen: false,
+      bookmarkSheet: null,
+      bookmarkBtn: null,
       language: book.language || doc.language || '',
       lineAudioKeys: new Map(),
       audioPositions: [],
@@ -1663,6 +2253,14 @@ async function handleDeleteBook(book) {
   if (!window.confirm(t('deleteConfirm', { title }))) return;
   try {
     await deleteBook(book.id);
+    try {
+      localStorage.removeItem(`avreader:bookmarks:${book.id}`);
+      localStorage.removeItem(`avreader:bookmarks-imported:${book.id}`);
+      localStorage.removeItem(`avreader:settings:${book.id}`);
+      localStorage.removeItem(`avreader:pos:${book.id}`);
+    } catch {
+      // ignore
+    }
     setLibraryStatus('');
     await refreshBookList();
   } catch (err) {
@@ -1796,6 +2394,7 @@ async function handlePackageFile(file) {
 
     setLibraryStatus(t('savingBook'));
     await saveBook(manifest, project, audioMap, notes, imageMap);
+    importBookmarksFromPackage(entries, manifest, project);
 
     if (!safeGetItem('avreader:persisted')) {
       safeSetItem('avreader:persisted', '1');

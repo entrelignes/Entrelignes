@@ -1,11 +1,11 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import type {
   LibraryBookSummary,
   ManifestVoice,
   SavedBookProject,
 } from '../../src/shared/types';
+import type { ReadingPosition } from '../../src/shared/bookmarks';
 import { isReplacedByRetake, mp3FileSeconds, wavFileSeconds } from './speechQuality';
 import { lookupCatalogRomaji } from './aozoraCatalogService';
 import {
@@ -28,6 +28,9 @@ import {
   type PackageManifest,
 } from './bookPackageService';
 import { speechCacheKey } from './speechCache';
+import { getMachineName as resolveMachineName } from './machineName';
+
+export { sanitizeMachineName, resetMachineNameCache } from './machineName';
 import { getInternalNotesDir, readNotes, writeNote } from './bookNotesService';
 import {
   bookImagesDirFor,
@@ -37,6 +40,7 @@ import {
 
 const TRASH_DIR_NAME = '.trash';
 const POSITIONS_DIR_NAME = 'positions';
+export const BOOKMARKS_DIR_NAME = 'bookmarks';
 const AUDIO_DIR_NAME = 'audio';
 
 function sanitizeTitleForFolder(title: string): string {
@@ -53,13 +57,8 @@ export function buildBookFolderName(project: SavedBookProject): string {
   return `${sanitizeTitleForFolder(project.document.title)} — ${sanitizeId(project.id)}`;
 }
 
-export function sanitizeMachineName(hostname = os.hostname()): string {
-  const safe = hostname.replace(/[^A-Za-z0-9_-]/g, '_');
-  return safe || 'machine';
-}
-
 export function getMachineName(): string {
-  return sanitizeMachineName();
+  return resolveMachineName();
 }
 
 function isConflictName(name: string): boolean {
@@ -67,17 +66,22 @@ function isConflictName(name: string): boolean {
 }
 
 function isIgnoredEntryName(name: string): boolean {
-  return name === TRASH_DIR_NAME || name.startsWith('.') || isConflictName(name);
+  return (
+    name === TRASH_DIR_NAME ||
+    name === BOOKMARKS_DIR_NAME ||
+    name.startsWith('.') ||
+    isConflictName(name)
+  );
 }
 
 let folderWriteChain: Promise<unknown> = Promise.resolve();
-function serializeFolderWrite<T>(task: () => Promise<T>): Promise<T> {
+export function serializeFolderWrite<T>(task: () => Promise<T>): Promise<T> {
   const result = folderWriteChain.then(task, task);
   folderWriteChain = result.catch(() => undefined);
   return result;
 }
 
-async function writeFileAtomic(targetPath: string, data: string | Buffer): Promise<void> {
+export async function writeFileAtomic(targetPath: string, data: string | Buffer): Promise<void> {
   await fs.mkdir(path.dirname(targetPath), { recursive: true });
   const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.${Math.random()
     .toString(36)
@@ -410,6 +414,59 @@ export async function loadBookFromFolder(
     return { ...parsed, lastLineIndex: newest };
   }
   return parsed;
+}
+
+export async function listPositionsInFolder(
+  folderRoot: string,
+  id: string,
+): Promise<ReadingPosition[]> {
+  const folder = await findBookFolder(folderRoot, id);
+  if (!folder) return [];
+  const positionsDir = path.join(folder, POSITIONS_DIR_NAME);
+  let names: string[];
+  try {
+    names = await fs.readdir(positionsDir);
+  } catch {
+    return [];
+  }
+  const currentMachine = getMachineName();
+  const positions: ReadingPosition[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.json') || name.startsWith('.') || isConflictName(name)) continue;
+    try {
+      const filePath = path.join(positionsDir, name);
+      const stat = await fs.stat(filePath);
+      if (!stat.isFile()) continue;
+      const parsed = JSON.parse(await fs.readFile(filePath, 'utf-8')) as {
+        lastLineIndex?: unknown;
+        updatedAt?: unknown;
+      };
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        !Number.isInteger(parsed.lastLineIndex) ||
+        (parsed.lastLineIndex as number) < 0
+      ) {
+        continue;
+      }
+      const parsedTime =
+        typeof parsed.updatedAt === 'string' ? Date.parse(parsed.updatedAt) : NaN;
+      const updatedAt = Number.isFinite(parsedTime)
+        ? new Date(parsedTime).toISOString()
+        : stat.mtime.toISOString();
+      const machine = name.slice(0, -'.json'.length);
+      positions.push({
+        machine,
+        lastLineIndex: parsed.lastLineIndex as number,
+        updatedAt,
+        isThisMac: machine === currentMachine,
+      });
+    } catch {
+      // Broken position files are ignored.
+    }
+  }
+  positions.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  return positions;
 }
 
 export async function deleteBookFromFolder(folderRoot: string, id: string): Promise<void> {

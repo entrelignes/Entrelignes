@@ -129,6 +129,11 @@ const api: AozoraApi = {
   deleteLibraryBook: (id: string) => ipcRenderer.invoke('library:delete', id),
   updateLibraryBookPosition: (id: string, lastLineIndex: number) =>
     ipcRenderer.invoke('library:updatePosition', id, lastLineIndex),
+  listLibraryPositions: (id: string) => ipcRenderer.invoke('library:positions', id),
+  listBookmarks: (bookId?: string) => ipcRenderer.invoke('bookmarks:list', bookId),
+  saveBookmark: (bookmark: import('../src/shared/types').Bookmark) =>
+    ipcRenderer.invoke('bookmarks:save', bookmark),
+  deleteBookmark: (id: string) => ipcRenderer.invoke('bookmarks:delete', id),
   syncLibraryAudio: (
     project: SavedBookProject,
     audio: import('../src/shared/types').BookAudioItem[],

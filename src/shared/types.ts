@@ -1,6 +1,9 @@
 import type { TtsEngineId } from './ttsEngines';
+import type { Bookmark, ReadingPosition } from './bookmarks';
 
-export type { TtsEngineId };
+export type { TtsEngineId, Bookmark, ReadingPosition };
+
+export type LineNumbersMode = 'hover' | 'always' | 'off';
 
 export type ScriptLineType = 'chapter' | 'narration' | 'dialogue';
 
@@ -92,6 +95,8 @@ export interface DisplaySettings {
   showHoverReading?: boolean;
   /** Show pictures embedded in the book (default on). */
   showPictures?: boolean;
+  /** Line number visibility in the horizontal reader (default 'hover'). */
+  lineNumbers?: LineNumbersMode;
   /** ホバー読みの吹き出しに学習者辞書の意味も表示する（未設定なら表示する） */
   showHoverGloss?: boolean;
   displayToolbarCollapsed?: boolean;
@@ -782,6 +787,7 @@ export interface BookPackageExportRequest {
   languages?: string[];
   includeAudio?: boolean;
   includeNotes?: boolean;
+  includeBookmarks?: boolean;
 }
 
 export interface BookAudioEstimate {
@@ -982,6 +988,10 @@ export interface AozoraApi {
   deleteLibraryBook: (id: string) => Promise<void>;
   /** 保存済みの本の再生位置だけを更新する（閉じても続きから読めるように） */
   updateLibraryBookPosition: (id: string, lastLineIndex: number) => Promise<void>;
+  listLibraryPositions: (id: string) => Promise<ReadingPosition[]>;
+  listBookmarks: (bookId?: string) => Promise<Bookmark[]>;
+  saveBookmark: (bookmark: Bookmark) => Promise<Bookmark>;
+  deleteBookmark: (id: string) => Promise<void>;
   /** 音声準備完了後などに、準備済み音声をライブラリの本フォルダへ MP3 書き出しする */
   syncLibraryAudio: (
     project: SavedBookProject,

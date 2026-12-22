@@ -489,15 +489,214 @@ input[type='checkbox'] {
 }
 
 .line-card {
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   padding: 12px;
   border-radius: 14px;
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
   cursor: pointer;
+}
+
+.line-number {
+  flex: 0 0 auto;
+  min-width: 26px;
+  padding-top: 13px;
+  text-align: right;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  user-select: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.reader-screen[data-line-numbers='always'] .line-number {
+  opacity: 0.75;
+}
+
+.reader-screen[data-line-numbers='hover'] .line-card:hover .line-number,
+.reader-screen[data-line-numbers='hover'] .line-card.current .line-number,
+.reader-screen[data-line-numbers='hover'] .line-card:focus-within .line-number {
+  opacity: 0.75;
+}
+
+.reader-screen[data-line-numbers='off'] .line-number {
+  display: none;
+}
+
+.line-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.bookmark-line {
+  width: 44px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.45;
+  touch-action: manipulation;
+}
+
+.reader-screen[data-line-numbers='always'] .bookmark-line,
+.line-card:hover .bookmark-line,
+.line-card.current .bookmark-line,
+.line-card:focus-within .bookmark-line,
+.bookmark-line[aria-pressed='true'] {
+  opacity: 1;
+}
+
+.bookmark-line:active {
+  transform: scale(0.96);
+}
+
+.bookmark-ribbon {
+  position: absolute;
+  top: 8px;
+  left: -1px;
+  width: 4px;
+  height: 32px;
+  border-radius: 0 3px 3px 0;
+  pointer-events: none;
+}
+
+.bookmark-btn {
+  white-space: nowrap;
+}
+
+.bookmark-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bookmark-empty {
+  margin: 24px 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+.bookmark-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.bookmark-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bookmark-line-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.bookmark-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.bookmark-excerpt {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.bookmark-colors {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bookmark-color-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.bookmark-color-btn.active {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--surface) inset;
+}
+
+.bookmark-note-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.bookmark-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.line-counter {
+  min-width: 78px;
+  padding: 6px 8px;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.go-to-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.go-to-form[hidden] {
+  display: none;
+}
+
+.go-to-input {
+  width: 100px;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.line-numbers-select {
+  max-width: 150px;
 }
 
 .line-card.current {

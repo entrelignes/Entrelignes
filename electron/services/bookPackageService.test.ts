@@ -270,6 +270,144 @@ describe('bookPackageService', () => {
     expect(savedProjects[1].document.id).toBe(renamedImport.id);
   });
 
+  it('exports bookmarks only when requested and imports them with new ids and no position', async () => {
+    const cacheDir = await makeTempDir();
+    const outDir = await makeTempDir();
+    const project = { ...makeProject(), lastLineIndex: 1 };
+    const bookmark = {
+      id: 'bm-export',
+      bookId: project.id,
+      bookTitle: project.document.title,
+      bookAuthor: project.document.author,
+      lineIndex: 1,
+      excerpt: '二行目',
+      color: 'green' as const,
+      note: 'remember this',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+      machine: 'MacA_local',
+    };
+    const outPath = path.join(outDir, 'bookmarks.elbook');
+    await exportBookPackage({
+      project,
+      audio: [],
+      voice,
+      cacheDir,
+      outPath,
+      appVersion: '1.2.3',
+      includeBookmarks: true,
+      bookmarks: [
+        bookmark,
+        { ...bookmark, id: 'deleted', deleted: true as const },
+        { ...bookmark, id: 'other-book', bookId: 'other' },
+        { ...bookmark, id: 'bad-color', color: 'yellow' as never },
+      ],
+    });
+
+    const zip = new AdmZip(outPath);
+    const bookJson = JSON.parse(zip.getEntry('book.json')!.getData().toString('utf8'));
+    expect(bookJson.lastLineIndex).toBeUndefined();
+    const payload = JSON.parse(zip.getEntry('bookmarks.json')!.getData().toString('utf8'));
+    expect(payload.version).toBe(1);
+    expect(payload.bookmarks.map((item: { id: string }) => item.id)).toEqual(['bm-export']);
+
+    const withoutPath = path.join(outDir, 'no-bookmarks.elbook');
+    await exportBookPackage({
+      project,
+      audio: [],
+      voice,
+      cacheDir,
+      outPath: withoutPath,
+      appVersion: '1.2.3',
+      bookmarks: [bookmark],
+    });
+    expect(new AdmZip(withoutPath).getEntry('bookmarks.json')).toBeFalsy();
+
+    const savedProjects: SavedBookProject[] = [];
+    const importedBookmarks: Array<{ id: string; lineIndex: number; machine: string }> = [];
+    const imported = await importBookPackage({
+      filePath: outPath,
+      libraryDir: await makeTempDir(),
+      cacheDir: await makeTempDir(),
+      existingIds: [],
+      save: async (p) => {
+        savedProjects.push(p);
+      },
+      saveBookmarks: async (items) => {
+        importedBookmarks.push(...items);
+      },
+    });
+    expect(savedProjects[0].lastLineIndex).toBeUndefined();
+    expect(importedBookmarks).toHaveLength(1);
+    expect(importedBookmarks[0].id).not.toBe(bookmark.id);
+    expect(importedBookmarks[0].lineIndex).toBe(1);
+    expect(importedBookmarks[0].machine).toBe('');
+    expect(imported).toMatchObject({ id: project.id, renamed: false });
+  });
+
+  it('ignores an invalid or oversized bookmarks.json on import', async () => {
+    const outDir = await makeTempDir();
+    const project = makeProject();
+    const outPath = path.join(outDir, 'bad-bookmarks.elbook');
+    const zip = new AdmZip();
+    zip.addFile(
+      'manifest.json',
+      Buffer.from(
+        JSON.stringify({
+          format: 'entrelignes-book-package',
+          version: 1,
+          createdAt: new Date().toISOString(),
+          appVersion: '1.2.3',
+          title: project.document.title,
+          author: project.document.author,
+          language: 'ja',
+          translatedLangs: [],
+          voice,
+          audio: [],
+        }),
+        'utf8',
+      ),
+    );
+    zip.addFile('book.json', Buffer.from(JSON.stringify(project), 'utf8'));
+    zip.addFile(
+      'bookmarks.json',
+      Buffer.from(
+        JSON.stringify({
+          version: 1,
+          bookmarks: [
+            {
+              id: 'bad',
+              bookId: project.id,
+              bookTitle: project.document.title,
+              bookAuthor: project.document.author,
+              lineIndex: 0,
+              excerpt: '一行目',
+              color: 'yellow',
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+              machine: 'MacA_local',
+            },
+          ],
+        }),
+        'utf8',
+      ),
+    );
+    zip.writeZip(outPath);
+
+    const importedBookmarks: unknown[] = [];
+    await importBookPackage({
+      filePath: outPath,
+      libraryDir: await makeTempDir(),
+      cacheDir: await makeTempDir(),
+      existingIds: [],
+      save: async () => undefined,
+      saveBookmarks: async (items) => {
+        importedBookmarks.push(...items);
+      },
+    });
+    expect(importedBookmarks).toEqual([]);
+  });
+
   it('imports a package that still uses the legacy aozoravoice-book-package format', async () => {
     const dir = await makeTempDir();
     const project = makeProject();

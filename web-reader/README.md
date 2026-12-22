@@ -11,10 +11,15 @@ and **no network requests** — no CDNs, no web fonts, no analytics. Your books 
 
 - Open one or more `.elbook` files from your device and keep them in an offline library.
 - Reading screen with original text, up to two translated languages side by side (tinted boxes), chapter
-  jumps, adjustable font size, and a light/dark/auto theme.
+  jumps, adjustable font size, optional line numbers (on hover, always, or off), and a light/dark/auto
+  theme.
 - Continuous audio playback with play/pause, previous/next line, playback speed (0.75×–1.5×), and a
-  Repeat after me (Off/1×/2×/3×) practice mode with timed “Your turn” pauses.
-- Remembers your reading position per book and your per-book translation/font settings.
+  Repeat after me (Off/1×/2×/3×) practice mode with timed “Your turn” pauses. The player bar shows a
+  clickable current/total line counter for jumping to any line.
+- Bookmarks kept on the device with the book: add one from the current line, choose one of five colours,
+  write a note, browse the list, and jump back to any bookmark. When a package includes `bookmarks.json`,
+  its bookmarks are imported once on first import.
+- Remembers your reading position per book and your per-book translation/font/line-number settings.
 - UI available in English, French, and Japanese.
 - Installable PWA (web app manifest + `icon.svg`), with a service worker that caches the app shell
   when served over HTTPS or localhost.
@@ -35,4 +40,5 @@ IndexedDB and remain readable without a connection.
 
 - No network requests are made at runtime (other than loading the app's own static files when online).
 - Uploaded `.elbook` files are read in the browser and stored only in this device's IndexedDB.
-- Deleting a book in the library removes its text and audio from the device.
+- Deleting a book in the library removes its text, audio, settings, reading position, and bookmarks from
+  the device.
