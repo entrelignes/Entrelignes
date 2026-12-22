@@ -250,13 +250,21 @@ async function runDryRun({ sample, sources, langs, existingLangs, opts }) {
   }
 }
 
-async function generateAllLanguages({ sample, sources, langs, opts, existingLangs, writeFn, date }) {
+async function generateAllLanguages({ sample, sources, langs, opts, existingLangs, readExisting, writeFn, date }) {
   let firstLang = null;
   let firstText = null;
   const startAll = Date.now();
   for (const lang of langs) {
     if (existingLangs.has(lang) && !opts.replace) {
       log(`Keeping existing notes/${lang}.md (use --replace to overwrite).`);
+      // The other languages must tell the same facts as the notes that already exist.
+      if (firstLang === null) {
+        const existing = await readExisting(lang);
+        if (existing?.trim()) {
+          firstLang = lang;
+          firstText = existing;
+        }
+      }
       continue;
     }
     const start = Date.now();
@@ -368,6 +376,7 @@ async function handleLibraryTarget(target, opts) {
     opts,
     existingLangs,
     date,
+    readExisting: (lang) => fs.readFile(path.join(notesDir, `${lang}.md`), 'utf8').catch(() => ''),
     writeFn: async (lang, text) => {
       const result = await writeNoteWithPolicy({
         notesDir,
@@ -455,6 +464,7 @@ async function handlePackageTarget(target, opts) {
     opts,
     existingLangs,
     date,
+    readExisting: async (lang) => existingNotes[lang] ?? '',
     writeFn: async (lang, text) => {
       if (existingNotes[lang]) {
         backups.push({

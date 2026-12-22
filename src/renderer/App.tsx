@@ -426,7 +426,7 @@ const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   writingMode: 'horizontal',
   showDisplayText: true,
   showReadingText: true,
-  showTranslation: false,
+  showTranslation: true,
   translationLang: 'en',
   showSamples: true,
   theme: 'night',
@@ -3437,6 +3437,7 @@ export default function App() {
       ...prev,
       translationLang: next.first,
       translationLang2: next.second,
+      showTranslation: true,
     }));
     // Only when another book opens, not while its translations are being made.
     // eslint-disable-next-line react-hooks/exhaustive-deps
