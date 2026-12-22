@@ -562,3 +562,21 @@ describe('package output naming', () => {
 });
 
 
+
+describe('isSameWorkTitle', () => {
+  it('ignores punctuation, capitals and "(novel)", but refuses longer titles', async () => {
+    const { isSameWorkTitle } = await import('./notesLib.mjs');
+    expect(isSameWorkTitle("Candide ou l'Optimisme", "Candide, ou l'optimisme")).toBe(true);
+    expect(isSameWorkTitle("Candide ou l'Optimisme au XXe siècle", "Candide, ou l'optimisme")).toBe(false);
+    expect(isSameWorkTitle('The Secret Adversary (novel)', 'The Secret Adversary')).toBe(true);
+  });
+});
+
+describe('isWorkPage with a shorter page name', () => {
+  it('needs the full title and the author in the text', async () => {
+    const { isWorkPage } = await import('./notesLib.mjs');
+    const book = { title: "Candide, ou l'optimisme", author: 'Voltaire' };
+    expect(isWorkPage({ title: 'Candide', extract: "Candide ou l'Optimisme est un conte philosophique de Voltaire." }, book)).toBe(true);
+    expect(isWorkPage({ title: 'Candide', extract: 'Candide est une opérette de Bernstein, d’après Voltaire.' }, book)).toBe(false);
+  });
+});

@@ -285,6 +285,23 @@ export function parseAppSettingsLibraryFolder(raw) {
   return null;
 }
 
+/** Same work, not a film or a sequel whose longer name contains the title; "(novel)" is allowed. */
+export function isSameWorkTitle(pageTitle, title) {
+  const work = wordsOnly(title);
+  return work !== '' && wordsOnly(String(pageTitle ?? '').replace(/\([^)]*\)/g, ' ')) === work;
+}
+
+/** The page name is the beginning of the full title. */
+function isShortTitle(pageTitle, title) {
+  const short = wordsOnly(String(pageTitle ?? '').replace(/\([^)]*\)/g, ' '));
+  return short !== '' && wordsOnly(title).startsWith(`${short} `);
+}
+
+/** Title without punctuation: "Candide, ou l'optimisme" = "Candide ou l'Optimisme". */
+export function wordsOnly(value) {
+  return normalizeForMatch(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
 export function normalizeForMatch(value) {
   return String(value ?? '')
     .normalize('NFKD')
@@ -571,8 +588,11 @@ export function isAuthorPageTitle(pageTitle, author) {
 
 /** The work's page: its title contains the book title, and its text names the author. */
 export function isWorkPage(page, { title, author }) {
-  const work = normalizeForMatch(title);
-  if (!page || !work || !normalizeForMatch(page.title).includes(work)) return false;
+  if (!page) return false;
+  // "Candide" is the page of "Candide, ou l'optimisme": its first sentence gives the full title.
+  const opening = wordsOnly(String(page.extract ?? '').slice(0, 300));
+  const shortName = isShortTitle(page.title, title) && opening.includes(wordsOnly(title));
+  if (!isSameWorkTitle(page.title, title) && !shortName) return false;
   const squash = (value) => normalizeForMatch(value).replace(/\s+/g, '');
   const surname = squash(authorSurname(author));
   return surname !== '' && squash(page.extract).includes(surname);
@@ -651,7 +671,7 @@ export async function lookupWikipediaSources({
       const titles = json ? parseWikipediaSearchResponse(json) : [];
       for (const candidate of titles.slice(0, 5)) {
         if (kind === 'author' && !isAuthorPageTitle(candidate, author)) continue;
-        if (kind === 'work' && !normalizeForMatch(candidate).includes(normalizeForMatch(title))) continue;
+        if (kind === 'work' && !isSameWorkTitle(candidate, title) && !isShortTitle(candidate, title)) continue;
         const page = await getPage(lang, candidate);
         if (page && accepts(page)) {
           found = { lang, page };
