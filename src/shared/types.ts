@@ -745,6 +745,8 @@ export interface SavedBookProject {
   engine: TtsEngineId;
   voiceId: string;
   dialogueVoiceId?: string | null;
+  /** Speed the recordings were made at (1 = normal). Listening speed is a separate setting. */
+  speedScale?: number;
   /** しおり（前回再生していた行インデックス） */
   lastLineIndex?: number;
 }

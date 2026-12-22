@@ -93,6 +93,7 @@ import {
 } from '@shared/repeatPractice';
 import { normalizeTheme } from './themes';
 import { findFurtherPosition } from '@shared/bookmarks';
+import { isPlaybackSpeed, voiceSettingsForBook } from '@shared/bookVoice';
 import { archiveReplacedTranslations } from '@shared/bookVersions';
 import {
   lookupLearnerReading,
@@ -331,6 +332,8 @@ function loadVoiceSettings(): TtsVoiceSettings {
         (merged as unknown as Record<string, unknown>)[key] = DEFAULT_VOICE_SETTINGS[key];
       }
     }
+    // The speed menu used to change this; recordings are made at normal speed now.
+    merged.speedScale = 1;
     if (typeof merged.voiceId !== 'string') merged.voiceId = DEFAULT_VOICE_SETTINGS.voiceId;
     if (!isQwenModelId(merged.qwenModel)) merged.qwenModel = QWEN_MODEL_DEFAULT;
     return merged;
@@ -915,6 +918,12 @@ export default function App() {
 
   // 最新の状態を非同期再生ループから参照するための Ref
   const documentRef = useRef<AozoraDocument | null>(null);
+  const [playbackSpeed, setPlaybackSpeed] = usePersistedState<number>(
+    'entrelignes:playback-speed',
+    1,
+    isPlaybackSpeed,
+  );
+  const playbackSpeedRef = useRef(playbackSpeed);
   const voiceSettingsRef = useRef<TtsVoiceSettings>(voiceSettings);
   const dictionaryRef = useRef<DictionaryEntry[]>(effectiveDictionary);
   const bookDictionaryRef = useRef<DictionaryEntry[]>(bookDictionary);
@@ -1075,6 +1084,23 @@ export default function App() {
     }
   }, []);
 
+  const applyBookVoice = useCallback(
+    (project: SavedBookProject) => {
+      const before = voiceSettingsRef.current.engine;
+      updateVoiceSettingsImmediate((prev) =>
+        voiceSettingsForBook(
+          prev,
+          project,
+          (engine) => VALID_ENGINE_IDS.has(engine),
+          DEFAULT_VOICE_SETTINGS,
+        ),
+      );
+      const engine = voiceSettingsRef.current.engine;
+      if (engine !== before) void refreshEngine(engine, engineUrlsRef.current[engine]);
+    },
+    [refreshEngine, updateVoiceSettingsImmediate],
+  );
+
   const refreshLibrary = useCallback(async () => {
     try {
       const list = await window.aozoraApi.listLibraryBooks();
@@ -1182,6 +1208,7 @@ export default function App() {
       engine: settings.engine,
       voiceId: settings.voiceId,
       dialogueVoiceId: settings.dialogueVoiceId,
+      speedScale: settings.speedScale,
     };
     const readingPosition = bookmarkIndexRef.current ?? playingIndexRef.current;
     if (
@@ -1259,12 +1286,17 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [view, document, characters, bookDictionary, hasUnsavedChanges, triggerAutosave]);
 
-  const handleSpeedScaleChange = useCallback(
+  // Listening speed: the same recording is played faster or slower (the pitch stays natural),
+  // so it works with every voice, at once, and keeps using the prepared audio.
+  const handlePlaybackSpeedChange = useCallback(
     (speed: number) => {
       const clamped = Math.min(2, Math.max(0.5, speed));
-      updateVoiceSettingsImmediate((prev) => ({ ...prev, speedScale: clamped }));
+      playbackSpeedRef.current = clamped;
+      setPlaybackSpeed(clamped);
+      if (audioRef.current) audioRef.current.playbackRate = clamped;
+      if (vocabAudioRef.current) vocabAudioRef.current.playbackRate = clamped;
     },
-    [updateVoiceSettingsImmediate],
+    [setPlaybackSpeed],
   );
 
   const currentReadingStartIndex = useCallback((): number => {
@@ -1674,13 +1706,7 @@ export default function App() {
                 ? mergeTwoLayerDictionaries(localBookDict, savedProjectDict)
                 : localBookDict,
             );
-            setVoiceSettings((prev) => ({
-              ...prev,
-              characterVoiceMap:
-                !project.engine || project.engine === prev.engine
-                  ? (project.characterVoiceMap ?? {})
-                  : {},
-            }));
+            applyBookVoice(project);
             restored = true;
           } catch {
             // ライブラリ復元失敗時はフォールバック
@@ -2361,6 +2387,8 @@ export default function App() {
         audioRef.current = audio;
         // 再生音量と、スリープタイマーのフェード係数を掛け合わせる
         audio.volume = playbackVolumeRef.current * sleepFadeFactorRef.current;
+        audio.defaultPlaybackRate = playbackSpeedRef.current;
+        audio.playbackRate = playbackSpeedRef.current;
 
         audio.onended = () => {
           if (sessionId !== playSessionRef.current) return;
@@ -2379,7 +2407,7 @@ export default function App() {
             if (afterLine === 'pause') {
               const pauseMs = repeatPauseMs(
                 audio.duration,
-                voiceSettingsRef.current.speedScale,
+                playbackSpeedRef.current,
               );
               setPracticePause({
                 lineIndex: index,
@@ -2823,6 +2851,8 @@ export default function App() {
         const url = base64ToBlobUrl(res.audioBase64, res.mimeType);
         const audio = new Audio(url);
         audio.volume = playbackVolumeRef.current;
+        audio.defaultPlaybackRate = playbackSpeedRef.current;
+        audio.playbackRate = playbackSpeedRef.current;
         vocabAudioRef.current = audio;
         const release = () => URL.revokeObjectURL(url);
         audio.onended = release;
@@ -3479,7 +3509,7 @@ export default function App() {
           voiceId: plan.audioVoiceId || prev.voiceId,
           dialogueVoiceId: null,
           characterVoiceMap: {},
-          speedScale: plan.audioSpeed,
+          speedScale: 1,
         }));
       }
 
@@ -3751,13 +3781,7 @@ export default function App() {
             ? mergeTwoLayerDictionaries(localBookDict, savedProjectDict)
             : localBookDict,
         );
-        setVoiceSettings((prev) => ({
-          ...prev,
-          characterVoiceMap:
-            !project.engine || project.engine === prev.engine
-              ? (project.characterVoiceMap ?? {})
-              : {},
-        }));
+        applyBookVoice(project);
         setHasUnsavedChanges(false);
         setView('reader');
         saveLastOpenedBook({ kind: 'library', id: project.id });
@@ -4495,8 +4519,8 @@ export default function App() {
           onRemoveFromLibrary={handleRemoveCurrentFromLibrary}
           hasUnsavedChanges={hasUnsavedChanges}
           savingLibrary={savingLibrary}
-          speedScale={voiceSettings.speedScale}
-          onSpeedScaleChange={handleSpeedScaleChange}
+          speedScale={playbackSpeed}
+          onSpeedScaleChange={handlePlaybackSpeedChange}
           loadingDoc={loadingDoc}
           morphemeRevision={morphemeRevision}
           onSaveToLibrary={() => void saveCurrentToLibrary()}

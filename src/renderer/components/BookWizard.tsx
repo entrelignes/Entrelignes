@@ -35,7 +35,6 @@ export interface BookWizardPlan {
   audioEnabled: boolean;
   audioEngine: TtsEngineId;
   audioVoiceId: string;
-  audioSpeed: number;
   prepareAudioNow: boolean;
 }
 
@@ -73,7 +72,6 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [audioEngine, setAudioEngine] = useState<TtsEngineId>('voicevox');
   const [audioVoiceId, setAudioVoiceId] = useState('');
-  const [audioSpeed, setAudioSpeed] = useState(1);
   const [prepareAudioNow, setPrepareAudioNow] = useState(true);
   const [voices, setVoices] = useState<TtsVoiceOption[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(false);
@@ -107,7 +105,6 @@ export const BookWizard: React.FC<BookWizardProps> = ({
     setAudioEnabled(true);
     setAudioEngine(voiceSettings.engine);
     setAudioVoiceId(voiceSettings.voiceId);
-    setAudioSpeed(voiceSettings.speedScale || 1);
     setPrepareAudioNow(true);
     setStep(0);
     try {
@@ -312,7 +309,6 @@ export const BookWizard: React.FC<BookWizardProps> = ({
       audioEnabled,
       audioEngine,
       audioVoiceId,
-      audioSpeed,
       prepareAudioNow: audioEnabled && prepareAudioNow,
     });
   };
@@ -589,20 +585,6 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                         {t('wizard.noVoices')}
                       </span>
                     )}
-                  </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-slate-300">
-                      {t('wizard.audioSpeed')} ({audioSpeed.toFixed(1)}×)
-                    </span>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={2}
-                      step={0.1}
-                      value={audioSpeed}
-                      onChange={(e) => setAudioSpeed(Number(e.target.value))}
-                      className="w-full accent-indigo-500"
-                    />
                   </label>
                   <label className="flex items-start gap-2 text-slate-200">
                     <input

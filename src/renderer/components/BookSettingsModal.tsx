@@ -132,7 +132,6 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
   const [addLangs, setAddLangs] = useState<string[]>([]);
   const [audioFormEngine, setAudioFormEngine] = useState<TtsEngineId>(voiceSettings.engine);
   const [audioFormVoiceId, setAudioFormVoiceId] = useState(voiceSettings.voiceId);
-  const [audioFormSpeed, setAudioFormSpeed] = useState(voiceSettings.speedScale || 1);
   const [formVoices, setFormVoices] = useState<TtsVoiceOption[]>([]);
   const [formVoicesLoading, setFormVoicesLoading] = useState(false);
   const [dialog, setDialog] = useState<SettingsDialog | null>(null);
@@ -242,7 +241,6 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     if (!open) return;
     setAudioFormEngine(voiceSettings.engine);
     setAudioFormVoiceId(voiceSettings.voiceId);
-    setAudioFormSpeed(voiceSettings.speedScale || 1);
   }, [open, voiceSettings.engine, voiceSettings.voiceId, voiceSettings.speedScale]);
 
   useEffect(() => {
@@ -796,7 +794,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                 {t('bookSettings.currentNarrator')}
               </div>
               <div className="text-[11px] text-slate-200">
-                {currentEngineName} · {currentVoiceLabel} · {voiceSettings.speedScale.toFixed(1)}×
+                {currentEngineName} · {currentVoiceLabel}
               </div>
               {voiceSettings.engine === 'openai-tts' && (
                 <p className="text-[11px] leading-relaxed text-amber-300">
@@ -874,21 +872,6 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                     </option>
                   ))}
                 </select>
-                <div className="flex items-center gap-2 rounded border border-slate-700 bg-slate-900 px-2 py-1.5">
-                  <input
-                    type="range"
-                    min={0.5}
-                    max={2}
-                    step={0.1}
-                    value={audioFormSpeed}
-                    onChange={(e) => setAudioFormSpeed(Number(e.target.value))}
-                    disabled={busy}
-                    className="w-full accent-indigo-500"
-                  />
-                  <span className="shrink-0 text-[10px] text-slate-300">
-                    {audioFormSpeed.toFixed(1)}×
-                  </span>
-                </div>
               </div>
               {audioFormEngine === 'openai-tts' && (
                 <p className="text-[11px] leading-relaxed text-amber-300">
@@ -909,7 +892,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                     kind: 'audio',
                     engine: audioFormEngine,
                     voiceId: audioFormVoiceId,
-                    speed: audioFormSpeed,
+                    speed: 1,
                   })
                 }
                 className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
