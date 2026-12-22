@@ -1,0 +1,2 @@
+#!/bin/zsh
+exec node "$(dirname "$(readlink -f "$0")")/entrelignes-notes.mjs" "$@"

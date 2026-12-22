@@ -4,7 +4,12 @@ import path from 'node:path';
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'electron/**/*.test.ts', 'web-reader/**/*.test.js'],
+    include: [
+      'src/**/*.test.ts',
+      'electron/**/*.test.ts',
+      'web-reader/**/*.test.js',
+      'scripts/lib/**/*.test.js',
+    ],
   },
   resolve: {
     alias: {
