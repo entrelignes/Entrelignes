@@ -123,6 +123,7 @@ function cleanIpcErrorMessage(err: unknown): string {
 }
 
 const DISPLAY_SETTINGS_KEY = 'aozora-voice:display-settings';
+const FURIGANA_DEFAULT_KEY = 'entrelignes.furigana-default';
 const BOOKMARKS_STORAGE_KEY = 'aozora-voice:bookmarks';
 const VOICE_SETTINGS_KEY = 'aozora-voice:voice-settings';
 const ENGINE_URLS_KEY = 'aozora-voice:engine-urls';
@@ -442,7 +443,7 @@ function saveBookmarkForDoc(doc: DocStorageTarget, lineIndex: number) {
 const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   fontPreset: 'serif',
   fontSize: 'base',
-  readingMode: 'plain',
+  readingMode: 'furigana',
   writingMode: 'horizontal',
   showDisplayText: true,
   showReadingText: true,
@@ -492,6 +493,12 @@ function loadDisplaySettings(): DisplaySettings {
             (typeof value === 'number' && Number.isFinite(value))
           ) {
             target[key] = value;
+          } else if (
+            key === 'shownTranslations' &&
+            Array.isArray(value) &&
+            value.every((lang) => typeof lang === 'string')
+          ) {
+            target[key] = value;
           }
         } else if (typeof value === typeof def) {
           target[key] = value;
@@ -499,6 +506,17 @@ function loadDisplaySettings(): DisplaySettings {
       }
     }
     merged.theme = normalizeTheme(merged.theme);
+    // Once: furigana used to be off by default, and opening a book without translations could
+    // store "show none" for every other book.
+    if (localStorage.getItem(FURIGANA_DEFAULT_KEY) !== '1') {
+      localStorage.setItem(FURIGANA_DEFAULT_KEY, '1');
+      if (merged.readingMode === 'plain') {
+        merged.readingMode = 'furigana';
+        merged.showReadingText = true;
+      }
+      if (merged.shownTranslations?.length === 0) delete merged.shownTranslations;
+      localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify(merged));
+    }
     return merged;
   } catch {
     return DEFAULT_DISPLAY_SETTINGS;
@@ -3565,6 +3583,8 @@ export default function App() {
   useEffect(() => {
     if (!document) return;
     const available = availableTranslations(document);
+    // A book without translations says nothing about what to show in the others.
+    if (available.length === 0) return;
     const current = displaySettingsRef.current;
     const nextShown = resolveShown(current, available);
     const same =

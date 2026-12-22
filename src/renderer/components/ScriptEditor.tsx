@@ -2016,7 +2016,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     onDisplaySettingsChange({
                       ...displaySettings,
                       readingMode: e.target.value as ReadingDisplayMode,
-                      showReadingText: true,
+                      showReadingText: e.target.value !== 'plain',
                     })
                   }
                   className="rounded-md border border-indigo-500/40 bg-slate-900 px-2 py-1 text-[11px] text-indigo-200 focus:border-indigo-400 focus:outline-none"
@@ -2874,7 +2874,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                             onDisplaySettingsChange({
                               ...displaySettings,
                               readingMode: e.target.value as ReadingDisplayMode,
-                              showReadingText: true,
+                              showReadingText: e.target.value !== 'plain',
                             })
                           }
                           className="theme-field w-full rounded-lg px-2 py-1.5 text-[11px]"
@@ -3937,6 +3937,12 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     const effectiveTokens = applyRubyHintsAndDictionary(tokens, line.rubyHints, dictionary);
     const hasReadingDiff = effectiveReading !== line.displayText;
 
+    // With furigana or rōmaji above the words, the line is shown once, not plain and then again.
+    const rubyReplacesText =
+      japaneseBook &&
+      displaySettings.showReadingText &&
+      (effectiveReadingMode === 'furigana' || effectiveReadingMode === 'romaji-ruby');
+
     return (
       <div ref={setCardRef} data-line-index={line.index} className={cardClassName}>
         <div className="flex items-start gap-2">
@@ -4028,7 +4034,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
             </div>
 
             {/* 本文 */}
-            {displaySettings.showDisplayText && (
+            {displaySettings.showDisplayText && !rubyReplacesText && (
               <p
                 style={{
                   fontSize: `${line.type === 'chapter' ? fontPx.chapter : fontPx.body}px`,
@@ -4116,7 +4122,9 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                 </div>
               ) : (
                 <div className="group/reading flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
+                  <div
+                    className={`min-w-0 flex-1 ${rubyReplacesText && line.type === 'chapter' ? 'font-bold' : ''}`}
+                  >
                     {effectiveReadingMode === 'plain' ? (
                       <p
                         className="leading-relaxed text-[var(--text-secondary)]"
@@ -4139,8 +4147,8 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                         }
                         mode={effectiveReadingMode}
                         tokens={effectiveTokens}
-                        fallbackText={effectiveReading}
-                        fontSizePx={fontPx.body}
+                        fallbackText={rubyReplacesText ? line.displayText : effectiveReading}
+                        fontSizePx={line.type === 'chapter' ? fontPx.chapter : fontPx.body}
                       />
                     )}
                   </div>
@@ -4280,6 +4288,13 @@ const MorphemeReadingView = React.memo<{
   hoverGloss?: boolean;
 }>(({ mode, tokens, fallbackText, fontSizePx, furiganaLevel = 'all', hoverGloss = false }) => {
   const { t } = useI18n();
+  if (!tokens && mode !== 'romaji-line') {
+    return (
+      <p className="leading-relaxed text-[var(--text)]" style={{ fontSize: `${fontSizePx}px` }}>
+        {fallbackText}
+      </p>
+    );
+  }
   if (!tokens) {
     return (
       <p className="text-xs italic text-slate-500">
