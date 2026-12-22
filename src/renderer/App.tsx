@@ -93,6 +93,7 @@ import {
 } from '@shared/repeatPractice';
 import { normalizeTheme } from './themes';
 import { findFurtherPosition } from '@shared/bookmarks';
+import { archiveReplacedTranslations } from '@shared/bookVersions';
 import {
   lookupLearnerReading,
   lookupLearnerWord,
@@ -1254,6 +1255,23 @@ export default function App() {
     saveBookmarkForDoc(doc, clamped);
     setPositionRevision((prev) => prev + 1);
   }, []);
+
+  // Going back to look at an earlier line must not lose the place: offer the way back.
+  const jumpToLine = useCallback(
+    (index: number) => {
+      const from = bookmarkIndexRef.current;
+      recordReadingPosition(index);
+      if (from !== null && from > index + 10) {
+        setFurtherPosition({
+          machine: '',
+          lastLineIndex: from,
+          updatedAt: new Date().toISOString(),
+          isThisMac: true,
+        });
+      }
+    },
+    [recordReadingPosition],
+  );
 
   const refreshCurrentBookmarks = useCallback(async (): Promise<void> => {
     const docId = documentRef.current?.id;
@@ -2987,6 +3005,15 @@ export default function App() {
         setAiRunning(false);
         return;
       }
+      // Translating everything again never throws the old text away: it is kept as a version.
+      if (!onlyMissing) {
+        const kept = archiveReplacedTranslations(sourceDoc, langs);
+        if (kept !== sourceDoc) {
+          documentRef.current = kept;
+          setDocument(kept);
+          setHasUnsavedChanges(true);
+        }
+      }
 
       setAiProgress({
         task: 'translate',
@@ -3448,7 +3475,8 @@ export default function App() {
             sourceDocId: docNow.id,
             langs: plan.translationLangs,
             provider: plan.translationEngine,
-            onlyMissing: false,
+            // Lines that are already translated stay; Book settings is the place to redo them.
+            onlyMissing: true,
             startIndex,
           }),
         );
@@ -3626,6 +3654,7 @@ export default function App() {
         clearAudioCache();
         setDocument(project.document);
         const newestPosition = positions[0];
+        const lastRead = newestPosition?.lastLineIndex ?? project.lastLineIndex;
         const rawBm =
           typeof openAtLine === 'number'
             ? openAtLine
@@ -3642,7 +3671,16 @@ export default function App() {
         setBookmarkIndex(validBm);
         setLibraryPositions(positions);
         setFurtherPosition(
-          typeof openAtLine === 'number' ? null : findFurtherPosition(positions),
+          typeof openAtLine === 'number'
+            ? typeof lastRead === 'number' && lastRead > openAtLine + 10
+              ? {
+                  machine: '',
+                  lastLineIndex: lastRead,
+                  updatedAt: new Date().toISOString(),
+                  isThisMac: true,
+                }
+              : null
+            : findFurtherPosition(positions),
         );
         if (typeof openAtLine === 'number' && validBm !== null) {
           saveBookmarkForDoc(project.document, validBm);
@@ -4351,7 +4389,7 @@ export default function App() {
           }}
           onSaveBookmark={handleSaveBookmark}
           onDeleteBookmark={(id) => void handleDeleteBookmark(id)}
-          onGoToLine={recordReadingPosition}
+          onGoToLine={jumpToLine}
           onRefreshBookmarks={() => void refreshCurrentBookmarks()}
           lineRequest={pendingLineRequest}
           characters={characters}

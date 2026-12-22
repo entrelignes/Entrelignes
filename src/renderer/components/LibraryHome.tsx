@@ -639,7 +639,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                           </div>
                           <span className="shrink-0 text-[10px] tabular-nums text-slate-500">
                             {t('home.progress', {
-                              current: book.lastLineIndex ?? 0,
+                              current: book.lastLineIndex === undefined ? 0 : book.lastLineIndex + 1,
                               total: book.lineCount,
                             })}
                           </span>

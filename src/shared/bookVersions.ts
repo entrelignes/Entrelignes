@@ -78,6 +78,21 @@ export function archiveActiveTranslation(
   };
 }
 
+/** Keeps the present translation of each language as a version, before it is translated again. */
+export function archiveReplacedTranslations(
+  doc: AozoraDocument,
+  langs: readonly string[],
+): AozoraDocument {
+  let next = doc;
+  for (const lang of langs) {
+    if (!hasActiveTranslation(next, lang)) continue;
+    const info = next.activeTranslationInfo?.[lang];
+    const date = (info?.createdAt ?? new Date().toISOString()).slice(0, 10);
+    next = archiveActiveTranslation(next, lang, `${labelForInfo(info)} · ${date}`);
+  }
+  return next;
+}
+
 export function restoreTranslationVersion(
   doc: AozoraDocument,
   lang: string,

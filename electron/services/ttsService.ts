@@ -404,11 +404,21 @@ async function cloudTtsFetch(
   throw new Error(mapped ?? (lastError instanceof Error ? lastError.message : String(lastError)));
 }
 
-function sortedGeminiTtsModels(models: string[]): string[] {
-  const unique = Array.from(new Set(models.map((m) => m.trim()).filter(Boolean)));
+function geminiModelVersion(model: string): number {
+  return Number(/gemini-(\d+(?:\.\d+)?)/i.exec(model)?.[1] ?? 0);
+}
+
+/** Newest generation first; within it, the cheaper flash-lite, then flash. */
+export function sortedGeminiTtsModels(models: string[]): string[] {
+  const all = Array.from(new Set(models.map((m) => m.trim()).filter(Boolean))).sort(
+    (a, b) => geminiModelVersion(b) - geminiModelVersion(a),
+  );
+  const newest = all.length > 0 ? geminiModelVersion(all[0]) : 0;
+  const unique = all;
+  const latest = unique.filter((m) => geminiModelVersion(m) === newest);
   const preferred =
-    unique.find((m) => m.toLowerCase().includes('flash-lite')) ??
-    unique.find((m) => m.toLowerCase().includes('flash')) ??
+    latest.find((m) => m.toLowerCase().includes('flash-lite')) ??
+    latest.find((m) => m.toLowerCase().includes('flash')) ??
     unique[0];
   if (!preferred) return [];
   return [preferred, ...unique.filter((m) => m !== preferred)];

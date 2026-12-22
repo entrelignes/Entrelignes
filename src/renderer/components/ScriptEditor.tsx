@@ -110,6 +110,7 @@ import { normalizeTheme } from '../themes';
 import { ThemeSwatches } from './ThemeSwatches';
 import { BookNotesPanel } from './BookNotesPanel';
 import { BookmarksPanel } from './BookmarksPanel';
+import { scrollToRow } from '../scrollToRow';
 
 export interface PrepareAudioState {
   running: boolean;
@@ -633,11 +634,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }, 1600);
     if (notify) onGoToLine?.(clamped);
     window.setTimeout(() => {
-      lineRefs.current[clamped]?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'center',
-      });
+      scrollToRow(lineRefs.current[clamped]);
     }, 20);
   };
 
@@ -1087,11 +1084,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   useEffect(() => {
     setFindCursor(0);
     if (matchedLineIndices.length > 0) {
-      lineRefs.current[matchedLineIndices[0]]?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'center',
-      });
+      scrollToRow(lineRefs.current[matchedLineIndices[0]]);
     }
     // 検索語（findQuery）が変わったときだけ動かす
   }, [findQuery]);
@@ -1107,11 +1100,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     if (matchedLineIndices.length === 0) return;
     const next = (findCursor + delta + matchedLineIndices.length) % matchedLineIndices.length;
     setFindCursor(next);
-    lineRefs.current[matchedLineIndices[next]]?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
-      inline: 'center',
-    });
+    scrollToRow(lineRefs.current[matchedLineIndices[next]]);
   };
 
   // 題名のローマ字ルビ用形態素解析（日本語UI以外のときのみ実行）
@@ -1291,11 +1280,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   useEffect(() => {
     if (playingIndex !== null && lineRefs.current[playingIndex]) {
-      lineRefs.current[playingIndex]?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'center',
-      });
+      scrollToRow(lineRefs.current[playingIndex]);
     }
   }, [playingIndex]);
 
@@ -1310,7 +1295,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     if (bookmarkIndex <= 0) return;
     const target = bookmarkIndex;
     const timer = window.setTimeout(() => {
-      lineRefs.current[target]?.scrollIntoView({ behavior: 'auto', block: 'start' });
+      scrollToRow(lineRefs.current[target], 'start');
     }, 80);
     return () => window.clearTimeout(timer);
   }, [document, bookmarkIndex]);
@@ -1400,7 +1385,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   };
 
   const scrollToLine = (idx: number) => {
-    lineRefs.current[idx]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollToRow(lineRefs.current[idx], 'start');
   };
 
   const toggleLayer = (key: 'showDisplayText' | 'showReadingText' | 'showTranslation') => {
@@ -3624,10 +3609,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         {furtherPosition && (
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2 text-xs text-[var(--text-secondary)]">
             <span className="min-w-0 flex-1">
-              {t('editor.furtherPosition', {
-                line: furtherPosition.lastLineIndex + 1,
-                machine: displayMachineName(furtherPosition.machine),
-              })}
+              {furtherPosition.machine
+                ? t('editor.furtherPosition', {
+                    line: furtherPosition.lastLineIndex + 1,
+                    machine: displayMachineName(furtherPosition.machine),
+                  })
+                : t('editor.wereAtLine', { line: furtherPosition.lastLineIndex + 1 })}
             </span>
             <button
               type="button"

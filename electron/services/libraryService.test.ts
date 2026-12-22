@@ -98,6 +98,10 @@ describe('libraryService', () => {
     const loaded = await loadLibraryBook(dir, 'book-pos');
     expect(loaded.lastLineIndex).toBe(42);
     expect(loaded.document.title).toBe('走れメロス');
+    // 読まずに保存しても位置は消えない
+    const { lastLineIndex: _ignored, ...withoutPosition } = project;
+    await saveLibraryBook(dir, withoutPosition);
+    expect((await loadLibraryBook(dir, 'book-pos')).lastLineIndex).toBe(42);
     // 無い本・不正な位置では何も起きない
     await updateLibraryBookPosition(dir, 'no-such-book', 1);
     await updateLibraryBookPosition(dir, 'book-pos', -1);

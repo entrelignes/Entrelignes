@@ -104,6 +104,16 @@ async function saveLibraryBookSerialized(
   const targetPath = path.join(libraryDir, `${safeId}.json`);
   const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
 
+  // Saving without having read (preparing, translating…) must not erase the reading position.
+  if (!Number.isInteger(normalized.lastLineIndex)) {
+    try {
+      const saved = JSON.parse(await fs.readFile(targetPath, 'utf-8')) as SavedBookProject;
+      if (Number.isInteger(saved.lastLineIndex)) normalized.lastLineIndex = saved.lastLineIndex;
+    } catch {
+      // first save
+    }
+  }
+
   await fs.writeFile(tmpPath, JSON.stringify(normalized, null, 2), 'utf-8');
   await fs.rename(tmpPath, targetPath);
 

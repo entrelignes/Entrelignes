@@ -433,7 +433,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
   const handleAddLanguage = () => {
     if (addLangs.length === 0) return;
     void runBusy(async () => {
-      await onRunTranslate({ targetLangs: addLangs, engine: addEngine });
+      await onRunTranslate({ targetLangs: addLangs, engine: addEngine, onlyMissing: true });
     });
   };
 

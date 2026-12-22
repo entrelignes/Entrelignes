@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Headphones, Languages, X } from 'lucide-react';
 import { bookLanguage } from '@shared/bookLanguage';
+import { hasActiveTranslation } from '@shared/bookVersions';
 import { TTS_ENGINE_PRESETS, isTtsEngineAvailable, type TtsEngineId } from '@shared/ttsEngines';
 import {
   countLinesAndCharacters,
@@ -202,6 +203,8 @@ export const BookWizard: React.FC<BookWizardProps> = ({
     ? getLocalizedVoiceLabel(selectedVoice, locale)
     : voiceLabel;
   const willTranslate = translateNow && targetLangs.length > 0;
+  const keepsTranslated =
+    willTranslate && targetLangs.some((lang) => hasActiveTranslation(doc, lang));
   const willPrepareAudio = audioEnabled && prepareAudioNow;
   const lineCount = doc.lines.length;
   const formattedCount = new Intl.NumberFormat(locale).format(lineCount);
@@ -503,6 +506,11 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                 />
                 {t('wizard.translateNow')}
               </label>
+              {keepsTranslated && (
+                <p className="text-[11px] leading-relaxed text-slate-300">
+                  {t('wizard.keepsTranslated')}
+                </p>
+              )}
               {willTranslate && isPaidTranslationProvider(engine) && (
                 <p className="text-[11px] leading-relaxed text-amber-300">
                   {billingNotice(engine)}
@@ -614,6 +622,11 @@ export const BookWizard: React.FC<BookWizardProps> = ({
               <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-sm leading-relaxed text-slate-200">
                 {summary}
               </p>
+              {keepsTranslated && (
+                <p className="text-[11px] leading-relaxed text-slate-300">
+                  {t('wizard.keepsTranslated')}
+                </p>
+              )}
               {willTranslate && isPaidTranslationProvider(engine) && (
                 <p className="text-[11px] leading-relaxed text-amber-300">
                   {billingNotice(engine)}
