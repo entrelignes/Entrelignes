@@ -1,3 +1,4 @@
+import { pickShownTranslations } from './bookLanguage';
 import { describe, expect, it } from 'vitest';
 import { bookLanguage, isJapaneseBook, normalizeLanguageTag } from './bookLanguage';
 
@@ -21,5 +22,15 @@ describe('bookLanguage', () => {
     expect(isJapaneseBook(undefined)).toBe(true);
     expect(isJapaneseBook({ language: 'ja' })).toBe(true);
     expect(isJapaneseBook({ language: 'en' })).toBe(false);
+  });
+});
+
+describe('pickShownTranslations', () => {
+  it('keeps the choice when the book has it, else shows what the book has', () => {
+    expect(pickShownTranslations(['fr'], 'fr', '')).toBeNull();
+    expect(pickShownTranslations(['fr'], 'ja', 'fr')).toBeNull();
+    expect(pickShownTranslations([], 'en', '')).toBeNull();
+    expect(pickShownTranslations(['fr'], 'en', '')).toEqual({ first: 'fr', second: '' });
+    expect(pickShownTranslations(['ja', 'fr'], 'en', '')).toEqual({ first: 'ja', second: 'fr' });
   });
 });

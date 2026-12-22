@@ -3993,7 +3993,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
             )}
 
             {/* 読み */}
-            {displaySettings.showReadingText &&
+            {japaneseBook && displaySettings.showReadingText &&
               (isEditingReading ? (
                 <div className="space-y-1.5 pt-1 font-sans">
                   <textarea

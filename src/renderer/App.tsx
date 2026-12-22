@@ -62,7 +62,7 @@ import { useI18n, type MessageKey } from './i18n';
 import { oneOf, usePersistedState } from './persistedState';
 import { isBookJobRunning } from './bookJobState';
 import type { FindBookFocusRequest } from './searchFocus';
-import { bookLanguage } from '@shared/bookLanguage';
+import { bookLanguage, pickShownTranslations } from '@shared/bookLanguage';
 import { hasSpeakableText } from '@shared/speakable';
 import { mergePartialTranslations } from '@shared/translationPartial';
 import { nextAudioScheduleStep, orderFromStart } from '@shared/preparation';
@@ -3420,6 +3420,27 @@ export default function App() {
       }
     })();
   }, [stopPlayback, refreshLibrary, t]);
+
+  // Opening a book whose translations are in other languages than the ones shown: show the book's own.
+  useEffect(() => {
+    if (!document) return;
+    const available = new Set<string>();
+    for (const line of document.lines) {
+      for (const [lang, text] of Object.entries(line.translations ?? {})) {
+        if (text?.trim()) available.add(lang);
+      }
+    }
+    const { translationLang, translationLang2 } = displaySettingsRef.current;
+    const next = pickShownTranslations([...available], translationLang, translationLang2 ?? '');
+    if (!next) return;
+    setDisplaySettings((prev) => ({
+      ...prev,
+      translationLang: next.first,
+      translationLang2: next.second,
+    }));
+    // Only when another book opens, not while its translations are being made.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [document?.id]);
 
   const handleCopyBooksToFolder = useCallback(async (target: string) => {
     const globalSettings = voiceSettingsRef.current;
