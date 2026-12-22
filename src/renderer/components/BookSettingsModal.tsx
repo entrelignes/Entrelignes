@@ -45,6 +45,7 @@ import {
   getConfiguredTranslationEngines,
   TRANSLATION_LANGUAGE_OPTIONS,
 } from '../translationEngines';
+import { useSuggestedEngine } from '../engineSuggestion';
 
 interface BookSettingsModalProps {
   open: boolean;
@@ -129,7 +130,6 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
 
   const [redoEngines, setRedoEngines] = useState<Record<string, AiProviderId>>({});
   const [addLangs, setAddLangs] = useState<string[]>([]);
-  const [addEngine, setAddEngine] = useState<AiProviderId>(defaultEngine);
   const [audioFormEngine, setAudioFormEngine] = useState<TtsEngineId>(voiceSettings.engine);
   const [audioFormVoiceId, setAudioFormVoiceId] = useState(voiceSettings.voiceId);
   const [audioFormSpeed, setAudioFormSpeed] = useState(voiceSettings.speedScale || 1);
@@ -211,10 +211,20 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
   }, [languages, doc]);
 
   const spokenLanguage = bookLanguage(doc);
+  const {
+    engine: addEngine,
+    chooseEngine: setAddEngine,
+    confirmEngine: confirmAddEngine,
+  } = useSuggestedEngine({
+    open,
+    bookId: doc?.id,
+    aiSettings,
+    source: spokenLanguage,
+    targets: addLangs,
+  });
 
   useEffect(() => {
     if (!open || !doc) return;
-    setAddEngine(defaultEngine);
     setRedoEngines({});
     setDialog(null);
     setBusy(false);
@@ -432,6 +442,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
 
   const handleAddLanguage = () => {
     if (addLangs.length === 0) return;
+    confirmAddEngine();
     void runBusy(async () => {
       await onRunTranslate({ targetLangs: addLangs, engine: addEngine, onlyMissing: true });
     });

@@ -20,10 +20,10 @@ import type {
 } from '@shared/types';
 import { useI18n } from '../i18n';
 import {
-  defaultTranslationEngine,
   getConfiguredTranslationEngines,
   TRANSLATION_LANGUAGE_OPTIONS,
 } from '../translationEngines';
+import { useSuggestedEngine } from '../engineSuggestion';
 
 export const WIZARD_SKIP_KEY = 'entrelignes.wizard.skip';
 
@@ -69,7 +69,6 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   const [languageChoice, setLanguageChoice] = useState('ja');
   const [otherLanguage, setOtherLanguage] = useState('');
   const [targetLangs, setTargetLangs] = useState<string[]>([]);
-  const [engine, setEngine] = useState<AiProviderId>('plamo');
   const [translateNow, setTranslateNow] = useState(true);
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [audioEngine, setAudioEngine] = useState<TtsEngineId>('voicevox');
@@ -104,7 +103,6 @@ export const BookWizard: React.FC<BookWizardProps> = ({
     }
     const defaultTarget = lang === 'ja' ? 'en' : lang === 'en' ? 'ja' : 'en';
     setTargetLangs([defaultTarget]);
-    setEngine(defaultTranslationEngine(aiSettings));
     setTranslateNow(true);
     setAudioEnabled(true);
     setAudioEngine(voiceSettings.engine);
@@ -128,6 +126,13 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   }, [languageChoice, otherLanguage, doc]);
 
   const spokenLanguage = effectiveLanguage;
+  const { engine, isSuggestion, chooseEngine, confirmEngine } = useSuggestedEngine({
+    open,
+    bookId: doc?.id,
+    aiSettings,
+    source: effectiveLanguage,
+    targets: targetLangs,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -297,6 +302,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
 
   const handleStart = () => {
     if (bookJobRunning) return;
+    confirmEngine();
     const langs = targetLangs.filter(Boolean);
     void onStart({
       language: effectiveLanguage,
@@ -478,7 +484,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                 <span className="text-slate-300">{t('wizard.engine')}</span>
                 <select
                   value={engine}
-                  onChange={(e) => setEngine(e.target.value as AiProviderId)}
+                  onChange={(e) => chooseEngine(e.target.value as AiProviderId)}
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 focus:border-indigo-500 focus:outline-none"
                 >
                   {configuredEngines.map((item) => (
@@ -490,6 +496,9 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                 {selectedEngineOption && (
                   <span className="block text-[11px] text-slate-400">
                     {t(selectedEngineOption.hintKey)}
+                    {isSuggestion && targetLangs.length > 0 && (
+                      <span className="block">{t('wizard.engineSuggested')}</span>
+                    )}
                   </span>
                 )}
               </label>

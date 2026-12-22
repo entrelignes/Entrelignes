@@ -653,6 +653,7 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'editor.furtherPosition': 'Vous étiez plus loin : ligne {line} ({machine})',
   'editor.goThere': 'Y aller',
   'editor.wereAtLine': 'Vous étiez à la ligne {line}',
+  'wizard.engineSuggested': 'Proposé pour ces langues ; vous pouvez en changer.',
   'wizard.keepsTranslated':
     'Les lignes déjà traduites sont conservées ; seules les lignes manquantes sont traduites. Pour refaire une traduction, utilisez les réglages du livre.',
   'editor.dismiss': 'Fermer',
