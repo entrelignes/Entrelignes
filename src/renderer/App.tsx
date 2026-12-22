@@ -3556,7 +3556,7 @@ export default function App() {
         languages: availableTranslations(project.document),
       });
       void window.aozoraApi
-        .estimateBookPackageAudio(audio)
+        .estimateBookPackageAudio(audio, project.id)
         .then(setShareAudioEstimate)
         .catch(() => setShareAudioEstimate({ bytes: 0, files: 0 }));
     } catch (err) {
@@ -3620,6 +3620,10 @@ export default function App() {
 
   const applyAddBookResult = async (result: AddBookResult | null) => {
     if (!result) return;
+    if (result.kind === 'existing') {
+      handleOpenLibraryBook(result.id);
+      return;
+    }
     if (result.kind === 'package') {
       const imported = result.result;
       await refreshLibrary();

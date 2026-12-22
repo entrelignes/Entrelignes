@@ -174,6 +174,8 @@ export function isValidPackageManifest(value: unknown): value is PackageManifest
 /** Rough MP3 package audio size (cached WAV is about 6x larger than the 64 kbps MP3). */
 export async function estimatePackageAudioSize(opts: {
   cacheDir: string;
+  /** The book folder's audio/ directory: MP3 files synced from another Mac count too. */
+  bookAudioDir?: string;
   audio: PackageAudioItem[];
 }): Promise<BookAudioEstimate> {
   const seen = new Set<string>();
@@ -188,6 +190,16 @@ export async function estimatePackageAudioSize(opts: {
       if (!stat.isFile()) continue;
       files += 1;
       bytes += Math.round(stat.size / 6);
+      continue;
+    } catch {
+      // Not in the local cache: look in the book folder below.
+    }
+    if (!opts.bookAudioDir) continue;
+    try {
+      const stat = await fs.stat(path.join(opts.bookAudioDir, `${key}.mp3`));
+      if (!stat.isFile()) continue;
+      files += 1;
+      bytes += stat.size;
     } catch {
       // Audio not prepared yet: not counted in the estimate.
     }
@@ -455,4 +467,17 @@ export async function importBookPackage(opts: {
   }
 
   return { id, title: project.document.title, audioFiles, renamed };
+}
+
+/** Id and title of the book inside a package, without importing it. Null when unreadable. */
+export function readPackageIdentity(filePath: string): { id: string; title: string } | null {
+  try {
+    const entry = new AdmZip(filePath).getEntry('book.json');
+    if (!entry) return null;
+    const project = JSON.parse(entry.getData().toString('utf8')) as SavedBookProject;
+    if (typeof project?.id !== 'string' || !project.id) return null;
+    return { id: project.id, title: project.document?.title ?? '' };
+  } catch {
+    return null;
+  }
 }

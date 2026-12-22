@@ -12,8 +12,7 @@ import { createSilenceWavBuffer, parseWavHeader } from './audiobookExporter';
 import {
   exportBookPackage,
   filterProjectForPackage,
-  importBookPackage,
-} from './bookPackageService';
+  importBookPackage, estimatePackageAudioSize, readPackageIdentity } from './bookPackageService';
 import { MAX_NOTE_BYTES, readNotes, writeNote } from './bookNotesService';
 import { speechCacheKey } from './speechCache';
 
@@ -216,6 +215,16 @@ describe('bookPackageService', () => {
 
     const bookJson = JSON.parse(zip.getEntry('book.json')!.getData().toString('utf8'));
     expect(bookJson).toEqual(project);
+
+    expect(readPackageIdentity(outPath)).toEqual({ id: project.id, title: 'Package Test' });
+    expect(readPackageIdentity(path.join(outDir, 'missing.elbook'))).toBeNull();
+
+    // MP3 files synced into the book folder count even when this Mac has no converted copy yet.
+    const bookAudioDir = await makeTempDir('book-package-folder-audio-');
+    await fs.writeFile(path.join(bookAudioDir, `${speechCacheKey(requests[1])}.mp3`), Buffer.alloc(100));
+    const items = requests.map((request, lineIndex) => ({ lineIndex, request }));
+    expect((await estimatePackageAudioSize({ cacheDir, audio: items })).files).toBe(1);
+    expect((await estimatePackageAudioSize({ cacheDir, bookAudioDir, audio: items })).files).toBe(2);
 
     const freshCache = await makeTempDir('book-package-fresh-cache-');
     const libraryDir = await makeTempDir('book-package-library-');

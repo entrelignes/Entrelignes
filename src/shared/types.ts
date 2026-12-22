@@ -766,7 +766,9 @@ export interface BookPackageImportResult {
 
 export type AddBookResult =
   | { kind: 'document'; document: AozoraDocument }
-  | { kind: 'package'; result: BookPackageImportResult };
+  | { kind: 'package'; result: BookPackageImportResult }
+  /** The book was already in the library and the reader chose to open that one. */
+  | { kind: 'existing'; id: string; title: string };
 
 export interface AppUpdateInfo {
   hasUpdate: boolean;
@@ -952,8 +954,8 @@ export interface AozoraApi {
   exportBookPackage: (req: BookPackageExportRequest) => Promise<BookPackageExportResult | null>;
   importBookPackage: () => Promise<BookPackageImportResult | null>;
   addBook: () => Promise<AddBookResult | null>;
-  addBookByPath: (filePath: string) => Promise<AddBookResult>;
-  estimateBookPackageAudio: (audio: BookAudioItem[]) => Promise<BookAudioEstimate>;
+  addBookByPath: (filePath: string) => Promise<AddBookResult | null>;
+  estimateBookPackageAudio: (audio: BookAudioItem[], bookId?: string) => Promise<BookAudioEstimate>;
   getPathForFile: (file: File) => string;
   onOpenBookFile: (listener: (filePath: string) => void) => () => void;
   notifyRendererReady: () => void;

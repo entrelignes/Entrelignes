@@ -479,6 +479,7 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'share.languages': 'Langues à inclure',
   'share.noTranslations': 'Ce livre n’a pas encore de traduction.',
   'share.includeAudio': 'Inclure l’audio (environ {size} Mo)',
+  'share.noAudio': 'Aucun audio préparé pour l’instant',
   'share.includeNotes': 'Inclure les notes de lecture',
   'share.libraryNote': 'Seule la copie partagée est modifiée, jamais le livre de votre bibliothèque.',
   'share.cancel': 'Annuler',

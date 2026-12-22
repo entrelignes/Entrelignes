@@ -128,11 +128,14 @@ export const SharePackageModal: React.FC<SharePackageModalProps> = ({
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
             <input
               type="checkbox"
-              checked={includeAudio}
+              checked={includeAudio && audioEstimate?.files !== 0}
+              disabled={audioEstimate?.files === 0}
               onChange={(e) => setIncludeAudio(e.target.checked)}
               className="h-3.5 w-3.5 accent-indigo-500"
             />
-            {t('share.includeAudio', { size })}
+            {audioEstimate && audioEstimate.files === 0
+              ? t('share.noAudio')
+              : t('share.includeAudio', { size })}
           </label>
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
             <input

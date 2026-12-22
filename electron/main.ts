@@ -81,6 +81,7 @@ import {
 import { exportBookFile } from './services/bookExporter';
 import {
   estimatePackageAudioSize,
+  readPackageIdentity,
   exportBookPackage,
   importBookPackage,
 } from './services/bookPackageService';
@@ -1312,10 +1313,35 @@ function registerIpcHandlers() {
     await shell.openPath(resolved);
   });
 
-  const addBookFromPath = async (filePath: string): Promise<AddBookResult> => {
+  const addBookFromPath = async (filePath: string): Promise<AddBookResult | null> => {
     const kind = await classifyBookFile(filePath);
     if (kind === 'package') {
       const books = await libraryRouter.list();
+      const identity = readPackageIdentity(filePath);
+      if (identity && books.some((book) => book.id === identity.id)) {
+        const text = {
+          ja: ['この本はすでにライブラリにあります。', 'ライブラリの本を開く', '別の本として追加', 'キャンセル'],
+          fr: ['Ce livre est déjà dans votre bibliothèque.', 'Ouvrir le mien', 'Ajouter comme copie séparée', 'Annuler'],
+        }[currentLocale as 'ja' | 'fr'] ?? [
+          'This book is already in your library.',
+          'Open mine',
+          'Add as a separate copy',
+          'Cancel',
+        ];
+        const options = {
+          type: 'question' as const,
+          message: text[0],
+          detail: identity.title,
+          buttons: text.slice(1),
+          defaultId: 0,
+          cancelId: 2,
+        };
+        const answer = mainWindow
+          ? await dialog.showMessageBox(mainWindow, options)
+          : await dialog.showMessageBox(options);
+        if (answer.response === 2) return null;
+        if (answer.response === 0) return { kind: 'existing', id: identity.id, title: identity.title };
+      }
       const result = await importBookPackage({
         filePath,
         libraryDir: getLibraryDir(),
@@ -1332,11 +1358,13 @@ function registerIpcHandlers() {
 
   ipcMain.handle('book:add', async () => {
     const result = await dialog.showOpenDialog({
-      title: '本を追加',
+      title: { ja: '本を追加', fr: 'Ajouter un livre' }[currentLocale as 'ja' | 'fr'] ?? 'Add a book',
       properties: ['openFile'],
       filters: [
         {
-          name: 'テキスト・EPUB・共有パッケージ',
+          name:
+            { ja: 'テキスト・EPUB・共有パッケージ', fr: 'Texte, EPUB, .elbook' }[currentLocale as 'ja' | 'fr'] ??
+            'Text, EPUB, .elbook',
           extensions: [...ADD_BOOK_EXTENSIONS],
         },
         { name: 'すべてのファイル', extensions: ['*'] },
@@ -1353,10 +1381,13 @@ function registerIpcHandlers() {
     return addBookFromPath(filePath);
   });
 
-  ipcMain.handle('package:estimateAudio', async (_event, audio: unknown) => {
+  ipcMain.handle('package:estimateAudio', async (_event, audio: unknown, bookId?: unknown) => {
     if (!Array.isArray(audio)) return { bytes: 0, files: 0 };
+    const notesDir =
+      typeof bookId === 'string' && bookId ? await resolveBookNotesDir(bookId) : undefined;
     return estimatePackageAudioSize({
       cacheDir: path.join(getUserData(), 'audio-cache'),
+      ...(notesDir ? { bookAudioDir: path.join(path.dirname(notesDir), 'audio') } : {}),
       audio: audio as BookAudioItem[],
     });
   });
@@ -1378,6 +1409,13 @@ function registerIpcHandlers() {
     const notesDir = req?.project?.id
       ? await resolveBookNotesDir(req.project.id)
       : undefined;
+    // Audio synced from another Mac may not be converted yet: finish that before packing.
+    const bookFolderRoot = await getLibraryFolder();
+    if (req.includeAudio !== false && bookFolderRoot && req?.project?.id) {
+      await importAudioFromBookFolder(bookFolderRoot, req.project.id, {
+        cacheDir: path.join(getUserData(), 'audio-cache'),
+      });
+    }
     return exportBookPackage({
       project: req.project,
       audio: req.includeAudio === false ? [] : req.audio,

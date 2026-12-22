@@ -161,7 +161,8 @@ const api: AozoraApi = {
   importBookPackage: () => ipcRenderer.invoke('package:import'),
   addBook: () => ipcRenderer.invoke('book:add'),
   addBookByPath: (filePath: string) => ipcRenderer.invoke('book:addByPath', filePath),
-  estimateBookPackageAudio: (audio) => ipcRenderer.invoke('package:estimateAudio', audio),
+  estimateBookPackageAudio: (audio, bookId) =>
+    ipcRenderer.invoke('package:estimateAudio', audio, bookId),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   onOpenBookFile: (listener: (filePath: string) => void) => {
     const handler = (_ipcEvent: Electron.IpcRendererEvent, filePath: unknown) => {
