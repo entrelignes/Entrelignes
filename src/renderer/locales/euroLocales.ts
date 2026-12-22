@@ -429,7 +429,7 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'voice.qwenModelLarge': '1.7B · meilleure qualité (~3 Go)',
   'voice.qwenModelSmall': '0.6B · petit (~1 Go)',
   'localModel.install': 'Installer ({size})',
-  'localModel.installed': '✓ Installé',
+  'localModel.installed': 'Installé',
   'localModel.useThisOne': 'Utiliser celui-ci',
   'plamo.size2b': 'PLaMo 2B · 1,8 Go',
   'plamo.size8b': 'PLaMo 8B · 5,3 Go',

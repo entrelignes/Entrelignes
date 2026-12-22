@@ -266,7 +266,6 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, confirmLeaveOpen, anyInstalling, onClose]);
 
-  if (!open) return null;
 
   const goNext = () => setStepIndex((prev) => Math.min(prev + 1, steps.length - 1));
   const goBack = () => setStepIndex((prev) => Math.max(0, prev - 1));
@@ -282,6 +281,8 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     ];
     return ordered;
   }, []);
+
+  if (!open) return null;
 
   const recommendedVoice = voiceChoiceFromRecommendation(recommendation);
   const recommendedTranslation = translationChoiceFromRecommendation(recommendation);

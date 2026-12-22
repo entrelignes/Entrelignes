@@ -559,7 +559,7 @@ export const JA_MESSAGES = {
   'voice.qwenModelLarge': '1.7B・最高品質（約3 GB）',
   'voice.qwenModelSmall': '0.6B・小さい（約1 GB）',
   'localModel.install': 'インストール（{size}）',
-  'localModel.installed': '✓ インストール済み',
+  'localModel.installed': 'インストール済み',
   'localModel.useThisOne': 'これを使う',
   'plamo.size2b': 'PLaMo 2B・1.8 GB',
   'plamo.size8b': 'PLaMo 8B・5.3 GB',
@@ -1283,7 +1283,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'voice.qwenModelLarge': '1.7B · best quality (~3 GB)',
   'voice.qwenModelSmall': '0.6B · small (~1 GB)',
   'localModel.install': 'Install ({size})',
-  'localModel.installed': '✓ Installed',
+  'localModel.installed': 'Installed',
   'localModel.useThisOne': 'Use this one',
   'plamo.size2b': 'PLaMo 2B · 1.8 GB',
   'plamo.size8b': 'PLaMo 8B · 5.3 GB',
@@ -1502,7 +1502,20 @@ function loadInitialLocale(): UiLocale {
   } catch {
     // 無視
   }
-  return 'ja';
+  // First launch: follow the Mac's language, else English.
+  for (const tag of navigator.languages ?? [navigator.language]) {
+    const lower = String(tag ?? '').toLowerCase();
+    const match = UI_LOCALES.find((item) => item.code.toLowerCase() === lower);
+    if (match) return match.code;
+    if (lower.startsWith('zh')) {
+      const traditional = /hant|tw|hk|mo/.test(lower);
+      const zh = UI_LOCALES.find((item) => /^zh/i.test(item.code) && /tw|hant/i.test(item.code) === traditional);
+      if (zh) return zh.code;
+    }
+    const primary = lower.split('-')[0];
+    if (isUiLocale(primary)) return primary;
+  }
+  return 'en';
 }
 
 export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
