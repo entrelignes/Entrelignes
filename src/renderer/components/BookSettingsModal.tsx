@@ -30,7 +30,6 @@ import type {
   AudioVersion,
   AozoraDocument,
   DictionaryEntry,
-  SpeechLang,
   TtsVoiceOption,
   TtsVoiceSettings,
 } from '@shared/types';
@@ -55,8 +54,6 @@ interface BookSettingsModalProps {
   engineUrls: Record<TtsEngineId, string>;
   voices: TtsVoiceOption[];
   dictionary: DictionaryEntry[];
-  speechLang: SpeechLang;
-  translationLang: string;
   prepareAudio: PrepareAudioState | null;
   bookJobRunning?: boolean;
   onClose: () => void;
@@ -116,8 +113,6 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
   engineUrls,
   voices,
   dictionary,
-  speechLang,
-  translationLang,
   prepareAudio,
   bookJobRunning = false,
   onClose,
@@ -215,8 +210,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     return TRANSLATION_LANGUAGE_OPTIONS.filter((item) => !present.has(item.code));
   }, [languages, doc]);
 
-  const effectiveTranslationLang = speechLang ?? translationLang;
-  const spokenLanguage = speechLang ?? bookLanguage(doc);
+  const spokenLanguage = bookLanguage(doc);
 
   useEffect(() => {
     if (!open || !doc) return;
@@ -275,8 +269,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     const ctx: SpeechRequestContext = {
       settings: voiceSettings,
       baseUrl: engineUrls[voiceSettings.engine],
-      useTranslation: speechLang !== null,
-      translationLang: effectiveTranslationLang,
+      useTranslation: false,
+      translationLang: '',
       bookLanguage: bookLanguage(doc),
       voices,
       dictionary,
@@ -323,8 +317,6 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     open,
     doc,
     voiceSettings,
-    speechLang,
-    effectiveTranslationLang,
     voices,
     dictionary,
     engineUrls,
@@ -417,8 +409,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
             doc,
             oldSettings,
             engineUrls[oldSettings.engine],
-            speechLang !== null,
-            effectiveTranslationLang,
+            false,
+            '',
             voices,
             dictionary,
           );
@@ -517,8 +509,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
         doc,
         oldSettings,
         engineUrls[version.engine],
-        speechLang !== null,
-        effectiveTranslationLang,
+        false,
+        '',
         oldVoices,
         dictionary,
       );

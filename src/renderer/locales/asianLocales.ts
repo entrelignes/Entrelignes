@@ -193,7 +193,7 @@ export const ZH_MESSAGES: Partial<Record<MessageKey, string>> = {
   'editor.translationUnavailableTip': 'Translate the book first to hear the translation.',
   'editor.practiceLabel': 'Repeat after me:',
   'editor.practiceTip':
-    "Each line's small repeat button plays the line this many times, leaving a pause after each so you can say it yourself. Normal playback is not affected.",
+    'After each sentence, the reading waits so that you can say it aloud.',
   'editor.practiceOff': 'Off',
   'editor.repeatLineTip': 'Repeat this line ×{count} with pauses',
   'editor.findPlaceholder': '在书中搜索（正文 / 读音 / 译文）...',
@@ -498,7 +498,7 @@ export const ZH_TW_MESSAGES: Partial<Record<MessageKey, string>> = {
   'editor.translationUnavailableTip': 'Translate the book first to hear the translation.',
   'editor.practiceLabel': 'Repeat after me:',
   'editor.practiceTip':
-    "Each line's small repeat button plays the line this many times, leaving a pause after each so you can say it yourself. Normal playback is not affected.",
+    'After each sentence, the reading waits so that you can say it aloud.',
   'editor.practiceOff': 'Off',
   'editor.repeatLineTip': 'Repeat this line ×{count} with pauses',
   'editor.findPlaceholder': '在書中搜尋（本文 / 讀音 / 譯文）...',
@@ -803,7 +803,7 @@ export const KO_MESSAGES: Partial<Record<MessageKey, string>> = {
   'editor.translationUnavailableTip': 'Translate the book first to hear the translation.',
   'editor.practiceLabel': 'Repeat after me:',
   'editor.practiceTip':
-    "Each line's small repeat button plays the line this many times, leaving a pause after each so you can say it yourself. Normal playback is not affected.",
+    'After each sentence, the reading waits so that you can say it aloud.',
   'editor.practiceOff': 'Off',
   'editor.repeatLineTip': 'Repeat this line ×{count} with pauses',
   'editor.findPlaceholder': '작품 내 검색 (본문 / 읽기 / 번역)...',

@@ -13,7 +13,7 @@ and **no network requests** — no CDNs, no web fonts, no analytics. Your books 
 - Reading screen with original text, up to two translated languages side by side (tinted boxes), chapter
   jumps, adjustable font size, and a light/dark/auto theme.
 - Continuous audio playback with play/pause, previous/next line, playback speed (0.75×–1.5×), and a
-  repeat-this-line toggle.
+  Repeat after me (Off/1×/2×/3×) practice mode with timed “Your turn” pauses.
 - Remembers your reading position per book and your per-book translation/font settings.
 - UI available in English, French, and Japanese.
 - Installable PWA (web app manifest + `icon.svg`), with a service worker that caches the app shell

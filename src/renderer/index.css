@@ -430,6 +430,29 @@ html[data-theme='sepia'] {
   animation: aozora-indeterminate 1.2s ease-in-out infinite;
 }
 
+@keyframes practice-pause-fill {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+.practice-pause-fill {
+  width: 100%;
+  animation-name: practice-pause-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .practice-pause-fill {
+    animation: none;
+    width: 100%;
+  }
+}
+
 /* 本文の語にマウスを乗せると読みを表示する（学習者向け）。
    吹き出しは従来の約2倍で、文字・余白・最大幅は本文フォントサイズに
    emで追従する（本文を大きくすると吹き出しも大きくなる） */

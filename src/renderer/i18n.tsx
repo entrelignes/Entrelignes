@@ -185,9 +185,9 @@ export const JA_MESSAGES = {
     'ナレーターが読むテキストを選びます：作品の原文か翻訳か。画面の表示は変わりません。',
   'editor.translationUnavailableTip': '翻訳を聞くには、先に本を翻訳してください。',
   'editor.practiceLabel': 'リピート練習:',
-  'editor.practiceTip':
-    '各行の小さなリピートボタンが、その行をこの回数だけ再生し、毎回のあとに同じくらいの間をあけて、自分で言えるようにします。通常の再生には影響しません。',
+  'editor.practiceTip': '1文を読み終えるたびに、声に出して言えるよう間をあけます。',
   'editor.practiceOff': 'オフ',
+  'editor.yourTurn': 'あなたの番',
   'editor.repeatLineTip': 'この行を{count}回、間をあけて繰り返す',
   'editor.playFromStart': '先頭から連続再生',
   'editor.playContinue': '続きから再生',
@@ -974,8 +974,9 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'editor.translationUnavailableTip': 'Translate the book first to hear the translation.',
   'editor.practiceLabel': 'Repeat after me:',
   'editor.practiceTip':
-    "Each line's small repeat button plays the line this many times, leaving a pause after each so you can say it yourself. Normal playback is not affected.",
+    'After each sentence, the reading waits so that you can say it aloud.',
   'editor.practiceOff': 'Off',
+  'editor.yourTurn': 'Your turn',
   'editor.repeatLineTip': 'Repeat this line ×{count} with pauses',
   'editor.playFromStart': 'Play All',
   'editor.playContinue': 'Resume Play',

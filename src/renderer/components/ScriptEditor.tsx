@@ -87,7 +87,6 @@ import type {
   ReadingDisplayMode,
   ScriptLine,
   SleepTimerMode,
-  SpeechLang,
   WorkLevelInfo,
 } from '@shared/types';
 import { UI_LOCALES, useI18n, type MessageKey, type UiLocale } from '../i18n';
@@ -118,8 +117,6 @@ interface ScriptEditorProps {
   displaySettings: DisplaySettings;
   onDisplaySettingsChange: (next: DisplaySettings) => void;
   characters: CastCharacter[];
-  speechLang: SpeechLang;
-  onSpeechLangChange: (lang: SpeechLang) => void;
   playingIndex: number | null;
   bookmarkIndex: number | null;
   synthesizingIndex: number | null;
@@ -145,6 +142,13 @@ interface ScriptEditorProps {
   onPracticeModeChange: (mode: PracticeMode) => void;
   /** リピーティング練習で再生中の行の残り回数（現在の回を含む）。再生中でなければ null */
   practiceRemaining: number | null;
+  /** 「あなたの番」の間の表示。待っていなければ null */
+  practicePause: {
+    lineIndex: number;
+    pass: number;
+    total: number;
+    durationMs: number;
+  } | null;
   onUpdateLineReading: (lineId: string, customReading: string | undefined) => void;
   onUpdateLineTranslation: (lineId: string, lang: string, text: string) => void;
   onUpdateLineCharacter: (lineId: string, character: string) => void;
@@ -232,8 +236,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   displaySettings,
   onDisplaySettingsChange,
   characters,
-  speechLang,
-  onSpeechLangChange,
   playingIndex,
   bookmarkIndex,
   synthesizingIndex,
@@ -256,6 +258,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   practiceMode,
   onPracticeModeChange,
   practiceRemaining,
+  practicePause,
   onUpdateLineReading,
   onUpdateLineTranslation,
   onUpdateLineCharacter,
@@ -342,8 +345,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       />
     ));
   };
-  const readAloudOptions: SpeechLang[] = [null, ...availableLangs];
-  const useSpeechSelect = readAloudOptions.length > 3;
   const effectiveReadingMode: ReadingDisplayMode = japaneseBook
     ? displaySettings.readingMode
     : 'plain';
@@ -1626,59 +1627,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         {/* 再生・書き出しコントロール＆JA/EN切替（表示設定バー切替で題名・作者以外を畳む） */}
         {!displaySettings.displayToolbarCollapsed && (
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1"
-            title={t('editor.readAloudTip')}
-          >
-            <span className="text-[11px] font-semibold text-slate-400">
-              {t('editor.readAloudLabel')}
-            </span>
-            {useSpeechSelect ? (
-              <select
-                value={speechLang ?? ''}
-                onChange={(e) => onSpeechLangChange(e.target.value || null)}
-                aria-label={t('editor.readAloudLabel')}
-                className="rounded-md border border-slate-700 bg-slate-950/60 px-1.5 py-1 text-[11px] text-slate-200 focus:outline-none"
-              >
-                <option value="">{t('editor.readAloudOriginal')}</option>
-                {availableLangs.map((lang) => (
-                  <option key={lang} value={lang}>
-                    {displayLanguageName(lang, locale)}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <div className="inline-flex overflow-hidden rounded-md border border-slate-700 bg-slate-950/60 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => onSpeechLangChange(null)}
-                  className={`px-2 py-1 font-medium transition ${
-                    speechLang === null
-                      ? 'bg-indigo-600/40 text-indigo-100'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {t('editor.readAloudOriginal')}
-                </button>
-                {availableLangs.map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    onClick={() => onSpeechLangChange(lang)}
-                    className={`px-2 py-1 font-medium transition ${
-                      speechLang === lang
-                        ? 'bg-sky-600/40 text-sky-100'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {displayLanguageName(lang, locale)}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* リピーティング練習の回数（各行の数字ボタンで使う。オール再生には効かない） */}
+          {/* リピーティング練習の回数（通常の再生でも1文ずつ間をあけてくり返す） */}
           <div
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 ${
               practiceMode !== 'off'
@@ -2478,6 +2427,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 isPlaying={playingIndex === line.index}
                 practiceMode={practiceMode}
                 practiceRemaining={playingIndex === line.index ? practiceRemaining : null}
+                practicePause={
+                  practicePause && practicePause.lineIndex === line.index ? practicePause : null
+                }
                 onPlayLineRepeat={onPlayLineRepeat}
                 isSynthesizing={synthesizingIndex === line.index}
                 isFindActive={activeFindLineIndex === line.index}
@@ -3475,6 +3427,22 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       ) : (
                         line.displayText
                       )}
+                      {practicePause && practicePause.lineIndex === line.index && (
+                        <span className="ml-2 inline-flex items-center gap-1 font-sans text-[11px] font-semibold text-emerald-600">
+                          <span>{t('editor.yourTurn')}</span>
+                          {practicePause.total > 1 && (
+                            <span className="font-mono tabular-nums">
+                              {practicePause.pass}/{practicePause.total}
+                            </span>
+                          )}
+                          <span className="relative inline-block h-1 w-12 overflow-hidden rounded-full bg-emerald-500/20">
+                            <span
+                              className="practice-pause-fill absolute inset-y-0 left-0 rounded-full bg-emerald-500"
+                              style={{ animationDuration: `${practicePause.durationMs}ms` }}
+                            />
+                          </span>
+                        </span>
+                      )}
                     </p>
                   );
                 })}
@@ -3530,6 +3498,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       isPlaying={playingIndex === line.index}
                       practiceMode={practiceMode}
                       practiceRemaining={playingIndex === line.index ? practiceRemaining : null}
+                      practicePause={
+                        practicePause && practicePause.lineIndex === line.index ? practicePause : null
+                      }
                       onPlayLineRepeat={onPlayLineRepeat}
                       isSynthesizing={synthesizingIndex === line.index}
                       isFindActive={activeFindLineIndex === line.index}
@@ -3626,51 +3597,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             >
               <Square className="h-3.5 w-3.5 fill-current" />
             </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="hidden text-[11px] font-semibold text-[var(--text-muted)] md:inline">
-              {t('editor.readAloudLabel')}
-            </span>
-            {useSpeechSelect ? (
-              <select
-                value={speechLang ?? ''}
-                onChange={(e) => onSpeechLangChange(e.target.value || null)}
-                aria-label={t('editor.readAloudLabel')}
-                className="theme-field rounded-lg px-2 py-1.5 text-[11px] font-semibold"
-              >
-                <option value="">{t('editor.readAloudOriginal')}</option>
-                {availableLangs.map((lang) => (
-                  <option key={lang} value={lang}>
-                    {displayLanguageName(lang, locale)}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <div className="theme-seg inline-flex overflow-hidden rounded-lg text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => onSpeechLangChange(null)}
-                  className={`px-2.5 py-1.5 font-medium transition ${
-                    speechLang === null ? 'theme-seg-active' : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {t('editor.readAloudOriginal')}
-                </button>
-                {availableLangs.map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    onClick={() => onSpeechLangChange(lang)}
-                    className={`px-2.5 py-1.5 font-medium transition ${
-                      speechLang === lang ? 'theme-seg-active' : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {displayLanguageName(lang, locale)}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
           <div className="flex items-center gap-1.5" title={t('editor.practiceTip')}>
@@ -3891,6 +3817,8 @@ interface ScriptLineCardProps {
   practiceMode: PracticeMode;
   /** 再生中カードだけに渡るリピーティング残り回数（現在の回を含む） */
   practiceRemaining: number | null;
+  /** 「あなたの番」の間の表示（再生中カードだけに渡る） */
+  practicePause: { lineIndex: number; pass: number; total: number; durationMs: number } | null;
   /** 数字ボタン: その行だけを count 回、間をあけて繰り返し再生する */
   onPlayLineRepeat: (index: number, count: number) => void;
   isSynthesizing: boolean;
@@ -3936,6 +3864,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     isPlaying,
     practiceMode,
     practiceRemaining,
+    practicePause,
     onPlayLineRepeat,
     isSynthesizing,
     isFindActive,
@@ -4039,7 +3968,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
               const settingRepeats =
                 practiceMode === 'gap3' ? 3 : practiceMode === 'gap2' ? 2 : practiceMode === 'gap1' ? 1 : 0;
               const shown = isPlaying && practiceRemaining !== null ? practiceRemaining : settingRepeats;
-              const playCount = shown > 0 ? shown : 1;
+              const playCount = settingRepeats > 0 ? settingRepeats : 1;
               return (
                 <button
                   type="button"
@@ -4121,6 +4050,27 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                   line.displayText
                 )}
               </p>
+            )}
+
+            {practicePause && (
+              <div
+                className="flex items-center gap-2 pt-0.5 font-sans text-[11px] font-semibold text-emerald-600"
+                role="status"
+                aria-live="polite"
+              >
+                <span>{t('editor.yourTurn')}</span>
+                {practicePause.total > 1 && (
+                  <span className="font-mono tabular-nums">
+                    {practicePause.pass}/{practicePause.total}
+                  </span>
+                )}
+                <span className="relative h-1 flex-1 overflow-hidden rounded-full bg-emerald-500/20">
+                  <span
+                    className="practice-pause-fill absolute inset-y-0 left-0 rounded-full bg-emerald-500"
+                    style={{ animationDuration: `${practicePause.durationMs}ms` }}
+                  />
+                </span>
+              </div>
             )}
 
             {/* 読み */}
@@ -4307,6 +4257,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     // 数字ボタンの残り回数（カウントダウン）と回数設定の変更も描き直す
     prev.practiceMode === next.practiceMode &&
     prev.practiceRemaining === next.practiceRemaining &&
+    prev.practicePause === next.practicePause &&
     prev.onPlayLineRepeat === next.onPlayLineRepeat &&
     prev.isSynthesizing === next.isSynthesizing &&
     prev.isFindActive === next.isFindActive &&

@@ -203,8 +203,9 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'editor.translationUnavailableTip': 'Traduisez d’abord le livre pour entendre la traduction.',
   'editor.practiceLabel': 'Répétez après moi :',
   'editor.practiceTip':
-    'Le petit bouton de répétition de chaque ligne joue la ligne autant de fois, avec une pause après chaque écoute pour que vous puissiez la dire vous-même. La lecture normale n’est pas affectée.',
+    'Après chaque phrase, la lecture s’arrête pour que vous puissiez la dire à voix haute.',
   'editor.practiceOff': 'Désactivé',
+  'editor.yourTurn': 'À vous',
   'editor.repeatLineTip': 'Répéter cette ligne ×{count} avec des pauses',
   'editor.findPlaceholder': 'Rechercher dans le livre...',
   'editor.bookmarkResume': 'Aller au marque-page',
@@ -859,7 +860,7 @@ export const ES_MESSAGES: Partial<Record<MessageKey, string>> = {
   'editor.translationUnavailableTip': 'Translate the book first to hear the translation.',
   'editor.practiceLabel': 'Repeat after me:',
   'editor.practiceTip':
-    "Each line's small repeat button plays the line this many times, leaving a pause after each so you can say it yourself. Normal playback is not affected.",
+    'After each sentence, the reading waits so that you can say it aloud.',
   'editor.practiceOff': 'Off',
   'editor.repeatLineTip': 'Repeat this line ×{count} with pauses',
   'editor.findPlaceholder': 'Buscar en el libro...',
@@ -1164,7 +1165,7 @@ export const DE_MESSAGES: Partial<Record<MessageKey, string>> = {
   'editor.translationUnavailableTip': 'Translate the book first to hear the translation.',
   'editor.practiceLabel': 'Repeat after me:',
   'editor.practiceTip':
-    "Each line's small repeat button plays the line this many times, leaving a pause after each so you can say it yourself. Normal playback is not affected.",
+    'After each sentence, the reading waits so that you can say it aloud.',
   'editor.practiceOff': 'Off',
   'editor.repeatLineTip': 'Repeat this line ×{count} with pauses',
   'editor.findPlaceholder': 'Im Buch suchen...',
@@ -1469,7 +1470,7 @@ export const IT_MESSAGES: Partial<Record<MessageKey, string>> = {
   'editor.translationUnavailableTip': 'Translate the book first to hear the translation.',
   'editor.practiceLabel': 'Repeat after me:',
   'editor.practiceTip':
-    "Each line's small repeat button plays the line this many times, leaving a pause after each so you can say it yourself. Normal playback is not affected.",
+    'After each sentence, the reading waits so that you can say it aloud.',
   'editor.practiceOff': 'Off',
   'editor.repeatLineTip': 'Repeat this line ×{count} with pauses',
   'editor.findPlaceholder': 'Cerca nel libro...',
@@ -1774,7 +1775,7 @@ export const PT_MESSAGES: Partial<Record<MessageKey, string>> = {
   'editor.translationUnavailableTip': 'Translate the book first to hear the translation.',
   'editor.practiceLabel': 'Repeat after me:',
   'editor.practiceTip':
-    "Each line's small repeat button plays the line this many times, leaving a pause after each so you can say it yourself. Normal playback is not affected.",
+    'After each sentence, the reading waits so that you can say it aloud.',
   'editor.practiceOff': 'Off',
   'editor.repeatLineTip': 'Repeat this line ×{count} with pauses',
   'editor.findPlaceholder': 'Pesquisar no livro...',

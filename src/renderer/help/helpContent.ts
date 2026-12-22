@@ -79,7 +79,7 @@ const EN_TOPICS: HelpTopic[] = [
         steps: [
           'Find a book: open the Books tab, search Aozora Bunko or Project Gutenberg, or open a file from your Mac.',
           'Prepare it: the book wizard helps you pick the language, a translation, and a voice. You can also change these later in Book settings.',
-          'Read or listen: click any line to play it, press Play for continuous listening, and switch between the original and the translation.',
+          'Read or listen: click any line to play it, press Play for continuous listening, and show or hide the translation.',
         ],
       },
       {
@@ -255,15 +255,15 @@ const EN_TOPICS: HelpTopic[] = [
         ],
       },
       {
-        heading: 'Read aloud: original or any translation',
+        heading: 'Text read aloud',
         paragraphs: [
-          'The Read aloud selector in the editor toolbar lists the original book text and every translation language the book has. When there are more than three choices it becomes a compact select. It decides which text the narrator speaks and does not change what is displayed on screen; the voice follows the chosen language. Translate the book first to hear a translation.',
+          'Playback, the line play button, prepared audio and continuous listening always read the original book text in the book’s language. Translations are shown under each line; to listen to a translation, choose it in the Export window when creating an audiobook.',
         ],
       },
       {
         heading: 'Repeat after me',
         paragraphs: [
-          'Use Repeat after me to play a line several times with pauses for speaking. Each line also has a small repeat button for shadowing practice. Normal continuous playback is not affected.',
+          'Use Repeat after me (Off / 1× / 2× / 3×) to make Play repeat each sentence: after each reading the narration pauses for about as long as the sentence so that you can say it aloud. With 2× or 3× it plays the sentence that many times before moving on. The small repeat button beside each line does the same for that line and then stops. Chapter headings and lines without speakable text play once without a pause. Changing the setting during playback applies from the next sentence.',
         ],
       },
       {
@@ -532,7 +532,7 @@ const FR_TOPICS: HelpTopic[] = [
         steps: [
           'Trouver un livre : ouvrez l’onglet Livres, cherchez dans Aozora Bunko ou Project Gutenberg, ou ouvrez un fichier de votre Mac.',
           'Le préparer : l’assistant choisit la langue, une traduction et une voix. Vous pourrez tout modifier plus tard dans Réglages du livre.',
-          'Lire ou écouter : cliquez sur une ligne pour la jouer, lancez la lecture continue et passez de l’original à la traduction.',
+          'Lire ou écouter : cliquez sur une ligne pour la jouer, lancez la lecture continue et affichez ou masquez la traduction.',
         ],
       },
       {
@@ -703,15 +703,15 @@ const FR_TOPICS: HelpTopic[] = [
         ],
       },
       {
-        heading: 'Lecture à voix haute : original ou n’importe quelle traduction',
+        heading: 'Texte lu à voix haute',
         paragraphs: [
-          'Le sélecteur « Lecture à voix haute » de la barre d’outils propose le texte original et chaque langue de traduction du livre. Au-delà de trois choix, il devient une liste compacte. Il détermine le texte lu par le narrateur sans changer l’affichage à l’écran ; la voix suit la langue choisie. Traduisez d’abord le livre pour entendre une traduction.',
+          'La lecture, le bouton de lecture d’une ligne, l’audio préparé et la lecture continue lisent toujours le texte original du livre, dans la langue du livre. Les traductions s’affichent sous chaque ligne ; pour écouter une traduction, choisissez-la dans la fenêtre d’export lors de la création d’un livre audio.',
         ],
       },
       {
         heading: 'Répéter après moi',
         paragraphs: [
-          'Utilisez « Répéter après moi » pour jouer une ligne plusieurs fois avec des pauses pour parler. Chaque ligne a aussi un petit bouton de répétition pour l’entraînement au shadowing. La lecture continue normale n’est pas modifiée.',
+          'Utilisez « Répétez après moi » (Désactivé / 1× / 2× / 3×) pour que la lecture répète chaque phrase : après chaque lecture, la narration marque une pause environ aussi longue que la phrase pour que vous puissiez la dire à voix haute. Avec 2× ou 3×, elle lit la phrase autant de fois avant de passer à la suivante. Le petit bouton de répétition de chaque ligne fait de même pour cette ligne, puis s’arrête. Les titres de chapitre et les lignes sans texte prononçable sont lus une fois sans pause. Modifier le réglage pendant la lecture s’applique à partir de la phrase suivante.',
         ],
       },
       {
@@ -980,7 +980,7 @@ const JA_TOPICS: HelpTopic[] = [
         steps: [
           '本を探す: 「作品」タブで青空文庫や Project Gutenberg を検索するか、Macのファイルを開きます。',
           '準備する: 本のウィザードで言語、翻訳、声を選びます。あとから「本の設定」で変更できます。',
-          '読む・聞く: 行をクリックして再生したり、連続再生したり、原文と翻訳を切り替えたりできます。',
+          '読む・聞く: 行をクリックして再生したり、連続再生したり、翻訳の表示を切り替えたりできます。',
         ],
       },
       {
@@ -1151,15 +1151,15 @@ const JA_TOPICS: HelpTopic[] = [
         ],
       },
       {
-        heading: '読み上げ: 原文 / 翻訳言語',
+        heading: '読み上げるテキスト',
         paragraphs: [
-          'ツールバーの「読み上げ」には、原文と本が持つすべての翻訳言語が並びます。選択肢が3つより多いときは、コンパクトな選択メニューに変わります。ナレーターが読むテキストを選ぶだけで、画面の表示は変わりません。声は選んだ言語に合わせて切り替わります。翻訳を聞くには、先に本を翻訳してください。',
+          '再生、行の再生ボタン、準備済みの音声、連続再生は、常に本の言語で原文を読み上げます。翻訳は各行の下に表示されます。翻訳を聞くには、音声ブックの書き出しウィンドウで翻訳言語を選んでください。',
         ],
       },
       {
         heading: 'リピート練習',
         paragraphs: [
-          '「リピート練習」では、1行を指定回数くり返し、間をあけて再生します。各行の小さなリピートボタンでシャドーイング練習もできます。通常の連続再生には影響しません。',
+          '「リピート練習」（オフ / 1× / 2× / 3×）をオンにすると、連続再生で1文を読み終えるたびに、自分で声に出して言えるよう文と同じくらいの長さの間をあけます。2×・3×では、その文を指定回数くり返してから次の文へ進みます。各行の小さなリピートボタンは、その1行だけ同じようにくり返してから止まります。章見出しと読み上げるテキストのない行は、間をあけず1回だけ再生します。再生中に設定を変えると、次の文から反映されます。',
         ],
       },
       {

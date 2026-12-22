@@ -249,6 +249,19 @@ describe('buildSpeechRequest', () => {
 });
 
 describe('speechDiskCacheKey', () => {
+  it('keeps the original-line audio cache key unchanged', () => {
+    const line = makeLine({
+      displayText: '吾輩は猫である',
+      readingText: '吾輩は猫である',
+      translations: { en: 'I am a cat' },
+    });
+    const req = buildSpeechRequest(
+      line,
+      makeContext({ useTranslation: false, translationLang: 'en', bookLanguage: 'ja' }),
+    )!;
+    expect(speechDiskCacheKey(req)).toBe('3c8c463e945021f2f183e1f51f39a544');
+  });
+
   it('matches the main-process disk cache key hash', () => {
     const req = buildSpeechRequest(makeLine(), makeContext())!;
     const parts: Array<string | number | undefined> = [

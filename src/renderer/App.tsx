@@ -43,7 +43,6 @@ import type {
   PracticeMode,
   ScriptLine,
   SleepTimerMode,
-  SpeechLang,
   SuggestedReadingEntry,
   SynthesizeRequest,
   TtsEngineStatus,
@@ -83,9 +82,13 @@ import {
   buildSpeechRequest,
   resolveLineVoiceId,
   speechRequestKey,
-  migrateSpeechSource,
   type SpeechRequestContext,
 } from './speechRequest';
+import {
+  nextRepeatStep,
+  practiceRepeats,
+  repeatPauseMs,
+} from '@shared/repeatPractice';
 import { normalizeTheme } from './themes';
 import {
   lookupLearnerReading,
@@ -128,30 +131,8 @@ const BOOK_DICTIONARIES_STORAGE_KEY = 'aozora-voice:book-dictionaries';
 const LAST_OPENED_BOOK_KEY = 'aozora-voice:last-opened-book';
 const PRACTICE_MODE_KEY = 'aozora-voice:practice-mode';
 const VOCAB_STORAGE_KEY = 'aozora-voice:vocab';
-const SPEECH_LANG_KEY = 'aozora-voice:speech-lang';
+const LEGACY_SPEECH_LANG_KEY = 'aozora-voice:speech-lang';
 const LEGACY_SPEECH_SOURCE_KEY = 'aozora-voice:speech-source';
-
-function loadSpeechLang(settings: DisplaySettings): SpeechLang {
-  try {
-    const current = localStorage.getItem(SPEECH_LANG_KEY);
-    if (current !== null) {
-      const parsed: unknown = JSON.parse(current);
-      if (parsed === null) return null;
-      if (typeof parsed === 'string' && parsed.trim()) return parsed;
-    }
-    const legacy = localStorage.getItem(LEGACY_SPEECH_SOURCE_KEY);
-    if (legacy !== null) {
-      return migrateSpeechSource(
-        JSON.parse(legacy),
-        settings.translationLang,
-        settings.translationLang2,
-      );
-    }
-  } catch {
-    // ignore storage failures
-  }
-  return null;
-}
 
 function withShownTranslations(settings: DisplaySettings, shown: string[]): DisplaySettings {
   return {
@@ -218,11 +199,6 @@ function findSelectedLineIndex(): number | null {
   const raw = holder?.getAttribute('data-line-index');
   const index = raw ? Number(raw) : NaN;
   return Number.isInteger(index) ? index : null;
-}
-
-// リピーティング練習で同じ行を読む回数（オフなら 0）
-function practiceRepeats(mode: PracticeMode): number {
-  return mode === 'gap3' ? 3 : mode === 'gap2' ? 2 : mode === 'gap1' ? 1 : 0;
 }
 
 function loadPracticeMode(): PracticeMode {
@@ -650,17 +626,14 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [libraryFolder, setLibraryFolder] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
-  const [speechLang, setSpeechLang] = useState<SpeechLang>(() =>
-    loadSpeechLang(loadDisplaySettings()),
-  );
   useEffect(() => {
     try {
-      localStorage.setItem(SPEECH_LANG_KEY, JSON.stringify(speechLang));
+      localStorage.removeItem(LEGACY_SPEECH_LANG_KEY);
       localStorage.removeItem(LEGACY_SPEECH_SOURCE_KEY);
     } catch {
       // ignore storage failures
     }
-  }, [speechLang]);
+  }, []);
 
   // Phase 3 & 4: AI設定・配役・翻訳
   const [aiSettings, setAiSettings] = useState<AiSettingsPublic>(DEFAULT_AI_SETTINGS);
@@ -730,6 +703,13 @@ export default function App() {
   // リピーティング練習で再生中の行があと何回読まれるか（現在の回を含む）。
   // 練習オフ・再生中でないときは null で、カード側は設定回数を表示する
   const [practiceRemaining, setPracticeRemaining] = useState<number | null>(null);
+  // 「Your turn」の間の表示（行・何回目・合計・バーの長さ）
+  const [practicePause, setPracticePause] = useState<{
+    lineIndex: number;
+    pass: number;
+    total: number;
+    durationMs: number;
+  } | null>(null);
   // 再生中の行が何回目の読み上げか（設定変更時に残り回数を数え直すため）
   const currentPassRef = useRef(1);
   // 数字ボタンでの単発N回再生中なら、その回数（通常再生では 0）
@@ -838,6 +818,9 @@ export default function App() {
   // 数字ボタンでの単発N回再生（0 なら通常再生）。「間」の待ち・一時停止をはさんでも引き継ぐ
   const pendingRepeatCountRef = useRef(0);
   const pausedRepeatCountRef = useRef(0);
+  // 待っているのが「Your turn」の間かどうか（一時停止からの再開で次の手を決める）
+  const pendingPracticeRef = useRef(false);
+  const pausedPracticeRef = useRef(false);
   // スリープタイマー用 Ref（非同期の再生ループから参照する）
   const sleepDeadlineRef = useRef<number | null>(null);
   const sleepChapterIndexRef = useRef<number | null>(null);
@@ -875,7 +858,6 @@ export default function App() {
   const dictionaryRef = useRef<DictionaryEntry[]>(effectiveDictionary);
   const bookDictionaryRef = useRef<DictionaryEntry[]>(bookDictionary);
   const engineUrlsRef = useRef<Record<TtsEngineId, string>>(engineUrls);
-  const speechLangRef = useRef<SpeechLang>(speechLang);
   const translationLangRef = useRef<string>(displaySettings.translationLang);
   const displaySettingsRef = useRef<DisplaySettings>(displaySettings);
   const charactersRef = useRef<CastCharacter[]>(characters);
@@ -889,7 +871,6 @@ export default function App() {
   dictionaryRef.current = effectiveDictionary;
   bookDictionaryRef.current = bookDictionary;
   engineUrlsRef.current = engineUrls;
-  speechLangRef.current = speechLang;
   translationLangRef.current = displaySettings.translationLang;
   displaySettingsRef.current = displaySettings;
   charactersRef.current = characters;
@@ -1096,8 +1077,8 @@ export default function App() {
       const ctx: SpeechRequestContext = {
         settings,
         baseUrl: engineUrlsRef.current[settings.engine],
-        useTranslation: speechLangRef.current !== null,
-        translationLang: speechLangRef.current ?? translationLangRef.current,
+        useTranslation: false,
+        translationLang: '',
         bookLanguage: bookLanguage(project.document),
         voices: voicesRef.current,
         dictionary: dictionaryRef.current,
@@ -1455,18 +1436,15 @@ export default function App() {
     );
   }, [document?.id, document?.sourceUrl, document?.sourceType, document?.title, bookDictionary]);
 
-  // 「翻訳を読む」モード切替・翻訳言語変更時に、Google TTS / Microsoft Edge TTS / Voiceger の話者を自動追従
-  const prevAutoLangKeyRef = useRef<string>(
-    `${speechLang ?? ''}:${displaySettings.translationLang}:${displaySettings.translationLang2 ?? ''}:${document?.language}`,
-  );
+  // 作品の言語が変わったときに、Google TTS / Microsoft Edge TTS / Voiceger の話者を自動追従
+  const prevAutoLangKeyRef = useRef<string>(`${document?.language ?? ''}`);
   useEffect(() => {
-    const nextKey = `${speechLang ?? ''}:${displaySettings.translationLang}:${displaySettings.translationLang2 ?? ''}:${document?.language}`;
-    const targetLang = speechLang ?? bookLanguage(document);
+    const nextKey = `${document?.language ?? ''}`;
+    const targetLang = bookLanguage(document);
     const keyChanged = prevAutoLangKeyRef.current !== nextKey;
     prevAutoLangKeyRef.current = nextKey;
 
-    // 翻訳を読むモード中はエンジン・話者一覧が変わったときも追従し、日本語モードへ戻したときも日本語へ戻す
-    if (!keyChanged && speechLang === null) {
+    if (!keyChanged) {
       return;
     }
 
@@ -1487,13 +1465,7 @@ export default function App() {
         dialogueVoiceId: nextDialogueId,
       };
     });
-  }, [
-    speechLang,
-    displaySettings.translationLang,
-    displaySettings.translationLang2,
-    document?.language,
-    voices,
-  ]);
+  }, [document?.language, voices]);
 
   // 起動時に初期エンジン接続確認・AI設定ロード・ライブラリ一覧・前回開いていた本の自動復元
   useEffect(() => {
@@ -1628,6 +1600,8 @@ export default function App() {
     pausedNextIndexRef.current = null;
     pendingRepeatCountRef.current = 0;
     pausedRepeatCountRef.current = 0;
+    pendingPracticeRef.current = false;
+    pausedPracticeRef.current = false;
     currentRepeatCountRef.current = 0;
     if (audioRef.current) {
       audioRef.current.pause();
@@ -1640,6 +1614,7 @@ export default function App() {
     setSynthesizingIndex(null);
     setPlayingIndex(null);
     setPracticeRemaining(null);
+    setPracticePause(null);
     currentPassRef.current = 1;
     synthesizingForPlaybackRef.current = false;
     pauseDuringSynthesisRef.current = false;
@@ -1741,6 +1716,10 @@ export default function App() {
   // アンマウント時にタイマーを残さない
   useEffect(() => {
     return () => {
+      if (pauseTimerRef.current !== null) {
+        window.clearTimeout(pauseTimerRef.current);
+        pauseTimerRef.current = null;
+      }
       if (sleepTickIntervalRef.current !== null) {
         window.clearInterval(sleepTickIntervalRef.current);
       }
@@ -1818,8 +1797,8 @@ export default function App() {
       const request = buildSpeechRequest(line, {
         settings,
         baseUrl: engineUrlsRef.current[settings.engine],
-        useTranslation: speechLangRef.current !== null,
-        translationLang: speechLangRef.current ?? translationLangRef.current,
+        useTranslation: false,
+        translationLang: '',
         bookLanguage: bookLanguage(documentRef.current),
         voices: voicesRef.current,
         dictionary: dictionaryRef.current,
@@ -1874,14 +1853,12 @@ export default function App() {
 
       const settings = voiceSettingsRef.current;
       const baseUrl = engineUrlsRef.current[settings.engine];
-      const speechLangAtStart = speechLangRef.current;
-      const translationLangAtStart = speechLangAtStart ?? translationLangRef.current;
       const docIdAtStart = documentRef.current?.id ?? null;
       const makeCtx = (doc: AozoraDocument): SpeechRequestContext => ({
         settings,
         baseUrl,
-        useTranslation: speechLangAtStart !== null,
-        translationLang: translationLangAtStart,
+        useTranslation: false,
+        translationLang: '',
         bookLanguage: bookLanguage(doc),
         voices: voicesRef.current,
         dictionary: dictionaryRef.current,
@@ -1929,8 +1906,8 @@ export default function App() {
           const step = nextAudioScheduleStep({
             pending,
             lines: currentDoc.lines,
-            speechSource: speechLangAtStart === null ? 'original' : 'translation',
-            translationLang: translationLangAtStart,
+            speechSource: 'original',
+            translationLang: '',
             translationRunning: translationActiveRef.current,
           });
           if (step.action === 'wait') {
@@ -2103,6 +2080,16 @@ export default function App() {
       }
 
       const line = doc.lines[index];
+      // この行を何回読むか。設定は行の先頭で決めるので、再生中に変えても次の文から効く。
+      // 章見出しと読み上げるテキストのない行はくり返さず、1回だけ再生する。
+      const practiceable = line.type !== 'chapter';
+      const effectiveRepeatCount = practiceable
+        ? repeatCount > 0
+          ? repeatCount
+          : continuous
+            ? practiceRepeats(practiceModeRef.current)
+            : 0
+        : 0;
 
       // スリープタイマー（章の終わり）: 連続再生が次の章の行へ進むなら、鳴らさずに停止する
       if (
@@ -2128,12 +2115,13 @@ export default function App() {
         pauseDuringSynthesisRef.current = false;
         setSynthesizingIndex(null);
         setPlayingIndex(index);
+        setPracticePause(null);
         currentPassRef.current = pass;
-        currentRepeatCountRef.current = repeatCount;
-        // カードの数字ボタン用に、残り回数（現在の回を含む）を出す。
-        // 数えるのは数字ボタンでの単発N回再生のときだけ。オール再生は
-        // 1行1回ずつ読み進めるので、残り回数は出さない
-        setPracticeRemaining(repeatCount > 0 ? Math.max(0, repeatCount - pass + 1) : null);
+        currentRepeatCountRef.current = effectiveRepeatCount;
+        // カードの数字ボタン用に、残り回数（現在の回を含む）を出す
+        setPracticeRemaining(
+          effectiveRepeatCount > 0 ? Math.max(0, effectiveRepeatCount - pass + 1) : null,
+        );
         // 数字ボタンでの単発N回再生は練習用の寄り道なので、しおりは動かさない
         if (repeatCount === 0) {
           setBookmarkIndex(index);
@@ -2160,6 +2148,7 @@ export default function App() {
             pausedContinuousRef.current = true;
             pausedPassRef.current = 1;
             pausedRepeatCountRef.current = 0;
+            pausedPracticeRef.current = false;
             setIsPaused(true);
             return;
           }
@@ -2167,6 +2156,7 @@ export default function App() {
           pendingContinuousRef.current = true;
           pendingPassRef.current = 1;
           pendingRepeatCountRef.current = 0;
+          pendingPracticeRef.current = false;
           pauseTimerRef.current = window.setTimeout(() => {
             pauseTimerRef.current = null;
             pendingNextIndexRef.current = null;
@@ -2193,23 +2183,58 @@ export default function App() {
 
         audio.onended = () => {
           if (sessionId !== playSessionRef.current) return;
-          // 数字ボタンでの単発N回再生: 読み上げと同じ長さの間をあけて
-          // 同じ行を繰り返し、最後の回のあとの間まで終えたら止まる
-          if (repeatCount > 0) {
-            setPracticeRemaining(Math.max(0, repeatCount - pass));
-            const spokenMs = Number.isFinite(audio.duration) ? audio.duration * 1000 : 0;
-            const practiceGapMs = Math.max(1000, Math.round(spokenMs * 1.1) + 300);
-            pendingNextIndexRef.current = index;
-            pendingContinuousRef.current = false;
-            pendingPassRef.current = pass + 1;
-            pendingRepeatCountRef.current = repeatCount;
-            pauseTimerRef.current = window.setTimeout(() => {
-              pauseTimerRef.current = null;
-              pendingNextIndexRef.current = null;
-              if (sessionId !== playSessionRef.current) return;
-              void playLineCore(index, false, sessionId, pass + 1, repeatCount);
-            }, practiceGapMs);
-            return;
+          const hasNext = index + 1 < doc.lines.length;
+          // 「リピートアフター」: 読み終えるたびに「あなたの番」の間をあけ、
+          // N回くり返してから次の文へ進む（1行ボタンなら最後の間のあとで止まる）
+          if (effectiveRepeatCount > 0) {
+            const afterLine = nextRepeatStep({
+              repeatCount: effectiveRepeatCount,
+              pass,
+              continuous,
+              hasNext,
+              practiceable,
+              phase: 'after-line',
+            });
+            if (afterLine === 'pause') {
+              const pauseMs = repeatPauseMs(
+                audio.duration,
+                voiceSettingsRef.current.speedScale,
+              );
+              setPracticePause({
+                lineIndex: index,
+                pass,
+                total: effectiveRepeatCount,
+                durationMs: pauseMs,
+              });
+              pendingNextIndexRef.current = index;
+              pendingContinuousRef.current = continuous;
+              pendingPassRef.current = pass;
+              pendingRepeatCountRef.current = effectiveRepeatCount;
+              pendingPracticeRef.current = true;
+              pauseTimerRef.current = window.setTimeout(() => {
+                pauseTimerRef.current = null;
+                pendingNextIndexRef.current = null;
+                pendingPracticeRef.current = false;
+                setPracticePause(null);
+                if (sessionId !== playSessionRef.current) return;
+                const afterPause = nextRepeatStep({
+                  repeatCount: effectiveRepeatCount,
+                  pass,
+                  continuous,
+                  hasNext,
+                  practiceable,
+                  phase: 'after-pause',
+                });
+                if (afterPause === 'playAgain') {
+                  void playLineCore(index, continuous, sessionId, pass + 1, effectiveRepeatCount);
+                } else if (afterPause === 'nextLine') {
+                  void playLineCore(index + 1, true, sessionId);
+                } else {
+                  stopPlayback();
+                }
+              }, pauseMs);
+              return;
+            }
           }
           // 1行リピートモード（シャドーイング練習）
           if (repeatSingleLineRef.current) {
@@ -2218,6 +2243,7 @@ export default function App() {
             pendingContinuousRef.current = continuous;
             pendingPassRef.current = 1;
             pendingRepeatCountRef.current = 0;
+            pendingPracticeRef.current = false;
             pauseTimerRef.current = window.setTimeout(() => {
               pauseTimerRef.current = null;
               pendingNextIndexRef.current = null;
@@ -2240,11 +2266,11 @@ export default function App() {
                 ? settings.pauseParagraphMs
                 : settings.pauseSentenceMs;
 
-          // オール再生は1行1回ずつ読み進める（同じ行を何回も読むのは数字ボタンの役目）
           pendingNextIndexRef.current = index + 1;
           pendingContinuousRef.current = true;
           pendingPassRef.current = 1;
           pendingRepeatCountRef.current = 0;
+          pendingPracticeRef.current = false;
           pauseTimerRef.current = window.setTimeout(() => {
             pauseTimerRef.current = null;
             pendingNextIndexRef.current = null;
@@ -2329,7 +2355,10 @@ export default function App() {
       pausedContinuousRef.current = pendingContinuousRef.current;
       pausedPassRef.current = pendingPassRef.current;
       pausedRepeatCountRef.current = pendingRepeatCountRef.current;
+      pausedPracticeRef.current = pendingPracticeRef.current;
       pendingNextIndexRef.current = null;
+      pendingPracticeRef.current = false;
+      setPracticePause(null);
       setIsPaused(true);
       return;
     }
@@ -2338,14 +2367,45 @@ export default function App() {
     if (pausedNextIndexRef.current !== null) {
       const nextIndex = pausedNextIndexRef.current;
       const pausedRepeatCount = pausedRepeatCountRef.current;
+      const pausedContinuous = pausedContinuousRef.current;
+      const pausedPass = pausedPassRef.current;
+      const wasPracticePause = pausedPracticeRef.current;
       pausedNextIndexRef.current = null;
       pausedRepeatCountRef.current = 0;
+      pausedPracticeRef.current = false;
       setIsPaused(false);
+      if (wasPracticePause) {
+        const hasNext =
+          Boolean(documentRef.current) &&
+          nextIndex + 1 < (documentRef.current?.lines.length ?? 0);
+        const step = nextRepeatStep({
+          repeatCount: pausedRepeatCount,
+          pass: pausedPass,
+          continuous: pausedContinuous,
+          hasNext,
+          practiceable: true,
+          phase: 'after-pause',
+        });
+        if (step === 'playAgain') {
+          void playLineCore(
+            nextIndex,
+            pausedContinuous,
+            playSessionRef.current,
+            pausedPass + 1,
+            pausedRepeatCount,
+          );
+        } else if (step === 'nextLine') {
+          void playLineCore(nextIndex + 1, true, playSessionRef.current);
+        } else {
+          stopPlayback();
+        }
+        return;
+      }
       void playLineCore(
         nextIndex,
-        pausedContinuousRef.current,
+        pausedContinuous,
         playSessionRef.current,
-        pausedPassRef.current,
+        pausedPass,
         pausedRepeatCount,
       );
       return;
@@ -2367,7 +2427,7 @@ export default function App() {
       audio.pause();
       setIsPaused(true);
     }
-  }, [playLineCore]);
+  }, [playLineCore, stopPlayback]);
 
   // 再生・シャドーイング用キーボードショートカット（Space / ↑ / ↓ / R）
   useEffect(() => {
@@ -2746,7 +2806,7 @@ export default function App() {
   };
 
   const handleAutoAssignVoices = () => {
-    const activeLang = speechLang ?? bookLanguage(document);
+    const activeLang = bookLanguage(document);
     const castVoices = filterVoicesForCast(voiceSettings.engine, voices, activeLang);
     if (castVoices.length === 0 || characters.length === 0) return;
     // ナレーターの声を除外しつつ、なるべく異なる話者名を割り当てる
@@ -4081,8 +4141,6 @@ export default function App() {
           displaySettings={displaySettings}
           onDisplaySettingsChange={handleDisplaySettingsChange}
           characters={characters}
-          speechLang={speechLang}
-          onSpeechLangChange={setSpeechLang}
           playingIndex={playingIndex}
           bookmarkIndex={bookmarkIndex}
           synthesizingIndex={synthesizingIndex}
@@ -4100,6 +4158,7 @@ export default function App() {
           practiceMode={practiceMode}
           onPracticeModeChange={handlePracticeModeChange}
           practiceRemaining={practiceRemaining}
+          practicePause={practicePause}
           sleepTimerMode={sleepTimerMode}
           sleepRemainingSec={sleepRemainingSec}
           onSleepTimerChange={handleSleepTimerChange}
@@ -4238,7 +4297,7 @@ export default function App() {
         onCancelAiTask={handleCancelAiTask}
         hasDocument={document !== null}
         currentDocumentTitle={document?.title}
-        speechLang={speechLang}
+        bookLanguage={bookLanguage(document)}
         onMorphemeEngineChanged={() => setMorphemeRevision((v) => v + 1)}
       />
 
@@ -4313,7 +4372,6 @@ export default function App() {
         aiSettings={aiSettings}
         voiceSettings={voiceSettings}
         engineUrls={engineUrls}
-        speechLang={speechLang}
         bookJobRunning={bookJobRunning}
         onLanguageChange={handleWizardLanguageChange}
         onClose={() => setWizardOpen(false)}
@@ -4328,8 +4386,6 @@ export default function App() {
         engineUrls={engineUrls}
         voices={voices}
         dictionary={effectiveDictionary}
-        speechLang={speechLang}
-        translationLang={displaySettings.translationLang}
         prepareAudio={prepareAudio}
         bookJobRunning={bookJobRunning}
         onClose={() => setBookSettingsOpen(false)}

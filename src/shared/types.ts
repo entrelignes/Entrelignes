@@ -48,8 +48,6 @@ export type ReadingDisplayMode = 'plain' | 'furigana' | 'romaji-ruby' | 'romaji-
 export type WritingMode = 'horizontal' | 'vertical';
 export type ThemeId = 'night' | 'paper' | 'sepia';
 export type SpeechSource = 'original' | 'translation' | 'translation2';
-/** Language read aloud; null means the original book text. */
-export type SpeechLang = string | null;
 
 export interface MorphemeToken {
   surface: string;
@@ -85,8 +83,6 @@ export interface DisplaySettings {
   translationLang2?: string;
   /** Ordered translation languages shown in the reader. Absent = derive from translationLang/2. */
   shownTranslations?: string[];
-  /** Language read aloud; null/absent = original book text. */
-  speechLang?: SpeechLang;
   showSamples?: boolean;
   theme?: ThemeId;
   sidebarCollapsed?: boolean;

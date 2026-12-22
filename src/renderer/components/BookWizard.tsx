@@ -14,7 +14,6 @@ import type {
   AiProviderId,
   AiSettingsPublic,
   AozoraDocument,
-  SpeechLang,
   TtsVoiceOption,
   TtsVoiceSettings,
 } from '@shared/types';
@@ -45,7 +44,6 @@ interface BookWizardProps {
   aiSettings: AiSettingsPublic;
   voiceSettings: TtsVoiceSettings;
   engineUrls: Record<TtsEngineId, string>;
-  speechLang?: SpeechLang;
   bookJobRunning?: boolean;
   onLanguageChange: (lang: string) => void;
   onClose: () => void;
@@ -60,7 +58,6 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   aiSettings,
   voiceSettings,
   engineUrls,
-  speechLang,
   bookJobRunning = false,
   onLanguageChange,
   onClose,
@@ -129,7 +126,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
     return languageChoice;
   }, [languageChoice, otherLanguage, doc]);
 
-  const spokenLanguage = speechLang ?? effectiveLanguage;
+  const spokenLanguage = effectiveLanguage;
 
   useEffect(() => {
     if (!open) return;

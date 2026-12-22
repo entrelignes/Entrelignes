@@ -39,7 +39,10 @@ const STRINGS = {
     pictures: 'Pictures',
     fontSize: 'Font size',
     speed: 'Speed',
-    repeatLine: 'Repeat line',
+    repeatAfterMe: 'Repeat after me',
+    repeatOff: 'Off',
+    repeatTip: 'After each sentence, the reading waits so that you can say it aloud.',
+    yourTurn: 'Your turn',
     previousLine: 'Previous line',
     nextLine: 'Next line',
     play: 'Play',
@@ -88,7 +91,10 @@ const STRINGS = {
     pictures: 'Images',
     fontSize: 'Taille du texte',
     speed: 'Vitesse',
-    repeatLine: 'Répéter cette ligne',
+    repeatAfterMe: 'Répétez après moi',
+    repeatOff: 'Désactivé',
+    repeatTip: 'Après chaque phrase, la lecture s’arrête pour que vous puissiez la dire à voix haute.',
+    yourTurn: 'À vous',
     previousLine: 'Ligne précédente',
     nextLine: 'Ligne suivante',
     play: 'Lire',
@@ -137,7 +143,10 @@ const STRINGS = {
     pictures: '画像',
     fontSize: '文字サイズ',
     speed: '再生速度',
-    repeatLine: 'この行を繰り返す',
+    repeatAfterMe: 'リピート練習',
+    repeatOff: 'オフ',
+    repeatTip: '1文を読み終えるたびに、声に出して言えるよう間をあけます。',
+    yourTurn: 'あなたの番',
     previousLine: '前の行',
     nextLine: '次の行',
     play: '再生',
@@ -179,6 +188,7 @@ let session = null;
 let libraryRefs = null;
 let audioUrl = null;
 let playToken = 0;
+let practiceTimer = null;
 
 const audio = new Audio();
 audio.preload = 'auto';
@@ -421,8 +431,128 @@ function themeButton() {
   });
 }
 
+function clearPractice(s) {
+  if (practiceTimer !== null) {
+    clearTimeout(practiceTimer);
+    practiceTimer = null;
+  }
+  if (s) {
+    s.practicePause = null;
+    removePracticePauseUI(s);
+  }
+}
+
+function removePracticePauseUI(s) {
+  if (!s || !s.screen) return;
+  for (const el of s.screen.querySelectorAll('.practice-turn')) el.remove();
+}
+
+function renderPracticePauseUI(s) {
+  removePracticePauseUI(s);
+  const info = s.practicePause;
+  if (!info || !s.screen) return;
+  const card = s.cards[info.pos];
+  const body = card ? card.querySelector('.line-body') : null;
+  if (!body) return;
+  const row = h('div', { class: 'practice-turn', role: 'status', 'aria-live': 'polite' });
+  row.appendChild(h('span', { class: 'practice-turn-label', text: t('yourTurn') }));
+  if (info.total > 1) {
+    row.appendChild(h('span', { class: 'practice-turn-count', text: `${info.pass}/${info.total}` }));
+  }
+  const track = h('span', { class: 'practice-turn-track' });
+  const fill = h('span', { class: 'practice-turn-fill' });
+  fill.style.animationDuration = `${info.durationMs}ms`;
+  if (info.paused) {
+    fill.classList.add('paused');
+    fill.style.animationPlayState = 'paused';
+  }
+  track.appendChild(fill);
+  row.appendChild(track);
+  body.appendChild(row);
+}
+
+function schedulePracticePause(s) {
+  const info = s.practicePause;
+  if (!info) return;
+  info.startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  practiceTimer = setTimeout(() => {
+    if (session !== s || s.practicePause !== info) return;
+    practiceTimer = null;
+    finishPracticePause(s);
+  }, info.remainingMs);
+}
+
+function beginPracticePause(s, pos, pass, total, durationMs) {
+  clearPractice(s);
+  const info = {
+    pos,
+    pass,
+    total,
+    durationMs,
+    remainingMs: durationMs,
+    startedAt: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+    paused: false,
+  };
+  s.practicePause = info;
+  s.isPlaying = true;
+  renderPracticePauseUI(s);
+  updatePlayerUI();
+  schedulePracticePause(s);
+}
+
+function finishPracticePause(s) {
+  const info = s.practicePause;
+  if (!info) return;
+  if (practiceTimer !== null) {
+    clearTimeout(practiceTimer);
+    practiceTimer = null;
+  }
+  const next = nextAudioPos(s, info.pos + 1);
+  clearPractice(s);
+  s.audioPos = null;
+  if (next !== null) {
+    startLine(next);
+  } else {
+    s.isPlaying = false;
+    updatePlayerUI();
+  }
+}
+
+function pausePractice(s) {
+  const info = s.practicePause;
+  if (!info || info.paused) return;
+  if (practiceTimer !== null) {
+    clearTimeout(practiceTimer);
+    practiceTimer = null;
+  }
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  info.remainingMs = Math.max(0, info.remainingMs - (now - info.startedAt));
+  info.paused = true;
+  s.isPlaying = false;
+  renderPracticePauseUI(s);
+  updatePlayerUI();
+}
+
+function resumePractice(s) {
+  const info = s.practicePause;
+  if (!info || !info.paused) return;
+  info.paused = false;
+  s.isPlaying = true;
+  renderPracticePauseUI(s);
+  updatePlayerUI();
+  schedulePracticePause(s);
+}
+
+function repeatPauseMs(durationSeconds, playbackRate) {
+  const rate = Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1;
+  const duration =
+    Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 0;
+  return Math.max(1000, Math.round(((duration * 1000) / rate) * 1.1) + 300);
+}
+
 function endSession() {
   playToken += 1;
+  clearPractice(session);
   try {
     audio.pause();
     audio.removeAttribute('src');
@@ -457,14 +587,26 @@ function endSession() {
 audio.addEventListener('ended', () => {
   const s = session;
   if (!s) return;
-  if (s.repeatLine) {
-    try {
-      audio.currentTime = 0;
-    } catch {
-      // ignore
+  if (s.repeatTotal > 0 && s.repeatPass > 0) {
+    if (s.repeatPass < s.repeatTotal) {
+      s.repeatPass += 1;
+      try {
+        audio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      audio.playbackRate = s.rate;
+      const promise = audio.play();
+      if (promise && typeof promise.catch === 'function') promise.catch(() => {});
+      return;
     }
-    const promise = audio.play();
-    if (promise && typeof promise.catch === 'function') promise.catch(() => {});
+    beginPracticePause(
+      s,
+      s.currentPos,
+      s.repeatPass,
+      s.repeatTotal,
+      repeatPauseMs(audio.duration, s.rate),
+    );
     return;
   }
   const next = nextAudioPos(s, s.currentPos + 1);
@@ -480,6 +622,7 @@ audio.addEventListener('ended', () => {
 audio.addEventListener('error', () => {
   const s = session;
   if (!s) return;
+  clearPractice(s);
   s.isPlaying = false;
   updatePlayerUI();
   if (s.audioPos !== null) setPlayerMessage(t('playbackFailed'));
@@ -534,9 +677,8 @@ function updatePlayerUI() {
     s.playBtn.textContent = s.isPlaying ? '⏸' : '▶';
     s.playBtn.setAttribute('aria-label', s.isPlaying ? t('pause') : t('play'));
   }
-  if (s.repeatBtn) {
-    s.repeatBtn.classList.toggle('active', !!s.repeatLine);
-    s.repeatBtn.setAttribute('aria-pressed', String(!!s.repeatLine));
+  if (s.repeatSelect) {
+    s.repeatSelect.value = String(s.repeatMode || 0);
   }
 }
 
@@ -584,10 +726,22 @@ async function startLine(pos, options) {
   if (!s) return false;
   const opts = options || {};
   if (!Number.isInteger(pos) || pos < 0 || pos >= s.lines.length) return false;
+  clearPractice(s);
+  try {
+    audio.pause();
+  } catch {
+    // ignore
+  }
   const token = ++playToken;
+  const line = s.lines[pos];
+  const practiceable = !!line && line.type !== 'chapter';
+  s.repeatTotal = practiceable ? s.repeatMode || 0 : 0;
+  s.repeatPass = s.repeatTotal > 0 ? 1 : 0;
   selectPos(pos, { scroll: true, smooth: opts.smooth !== false, record: true });
   const key = lineKeyForPos(s, pos);
   if (!key) {
+    s.repeatTotal = 0;
+    s.repeatPass = 0;
     setPlayerMessage(t('noAudio'));
     if (s.isPlaying) {
       s.isPlaying = false;
@@ -600,6 +754,8 @@ async function startLine(pos, options) {
     const blob = await getBlobCached(s, key);
     if (token !== playToken || session !== s) return false;
     if (!blob) {
+      s.repeatTotal = 0;
+      s.repeatPass = 0;
       setPlayerMessage(t('noAudio'));
       if (s.isPlaying) {
         s.isPlaying = false;
@@ -612,7 +768,15 @@ async function startLine(pos, options) {
     audio.playbackRate = s.rate;
     s.isPlaying = true;
     updatePlayerUI();
-    await audio.play();
+    const promise = audio.play();
+    if (promise && typeof promise.catch === 'function') {
+      promise.catch(() => {
+        if (token !== playToken || session !== s) return;
+        s.isPlaying = false;
+        updatePlayerUI();
+        setPlayerMessage(t('playbackFailed'));
+      });
+    }
     if (token !== playToken || session !== s) return false;
     return true;
   } catch (err) {
@@ -628,9 +792,17 @@ function togglePlay() {
   const s = session;
   if (!s) return;
   if (s.isPlaying) {
+    if (s.practicePause) {
+      pausePractice(s);
+      return;
+    }
     audio.pause();
     s.isPlaying = false;
     updatePlayerUI();
+    return;
+  }
+  if (s.practicePause && s.practicePause.paused) {
+    resumePractice(s);
     return;
   }
   if (s.audioPos === s.currentPos && audioUrl && audio.src) {
@@ -908,6 +1080,7 @@ function renderLines(s) {
   if (s.currentPos !== null && s.currentPos !== undefined && s.cards[s.currentPos]) {
     s.cards[s.currentPos].classList.add('current');
   }
+  if (s.practicePause) renderPracticePauseUI(s);
 }
 
 function rerenderLinesPreservingPosition(s) {
@@ -1216,24 +1389,6 @@ function renderReading() {
     text: '⏭',
     on: { click: goNext },
   });
-  const repeatBtn = h(
-    'button',
-    {
-      class: 'player-btn repeat-btn',
-      type: 'button',
-      'aria-label': t('repeatLine'),
-      title: t('repeatLine'),
-      'aria-pressed': String(!!s.repeatLine),
-      on: {
-        click: () => {
-          s.repeatLine = !s.repeatLine;
-          updatePlayerUI();
-        },
-      },
-    },
-    h('span', { text: '↻' }),
-    h('span', { class: 'repeat-label', text: t('repeatLine') }),
-  );
   const speedSelect = h(
     'select',
     {
@@ -1252,16 +1407,46 @@ function renderReading() {
     RATES.map((rate) => h('option', { value: String(rate), text: `${rate}×` })),
   );
   speedSelect.value = String(s.rate);
+  const repeatSelect = h(
+    'select',
+    {
+      class: 'speed-select repeat-select',
+      'aria-label': t('repeatAfterMe'),
+      title: t('repeatTip'),
+      on: {
+        change: (event) => {
+          const mode = Number(event.target.value);
+          if (![0, 1, 2, 3].includes(mode)) return;
+          s.repeatMode = mode;
+          safeSetItem('avreader:repeat', String(mode));
+          updatePlayerUI();
+        },
+      },
+    },
+    [
+      h('option', { value: '0', text: t('repeatOff') }),
+      h('option', { value: '1', text: '1×' }),
+      h('option', { value: '2', text: '2×' }),
+      h('option', { value: '3', text: '3×' }),
+    ],
+  );
+  repeatSelect.value = String(s.repeatMode || 0);
+  const repeatOption = h(
+    'label',
+    { class: 'repeat-option', title: t('repeatTip') },
+    h('span', { class: 'repeat-label', text: t('repeatAfterMe') }),
+    repeatSelect,
+  );
   const messageEl = h('div', { class: 'player-message', role: 'status' });
   s.playBtn = playBtn;
-  s.repeatBtn = repeatBtn;
+  s.repeatSelect = repeatSelect;
   s.messageEl = messageEl;
 
   const playerBar = h(
     'footer',
     { class: 'player-bar' },
     h('div', { class: 'player-controls' }, prevBtn, playBtn, nextBtn),
-    h('div', { class: 'player-options' }, speedSelect, repeatBtn),
+    h('div', { class: 'player-options' }, speedSelect, repeatOption),
     messageEl,
   );
 
@@ -1353,7 +1538,10 @@ async function openBook(bookId) {
       currentPos: 0,
       audioPos: null,
       isPlaying: false,
-      repeatLine: false,
+      repeatMode: loadRepeatMode(),
+      repeatPass: 0,
+      repeatTotal: 0,
+      practicePause: null,
       rate: loadRate(),
       settingsOpen: false,
     };
@@ -1404,6 +1592,12 @@ function loadRate() {
   const raw = safeGetItem('avreader:rate');
   const n = Number(raw);
   return RATES.includes(n) ? n : 1;
+}
+
+function loadRepeatMode() {
+  const raw = safeGetItem('avreader:repeat');
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 3 ? n : 0;
 }
 
 function setLibraryStatus(message, isError) {
