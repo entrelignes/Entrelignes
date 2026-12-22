@@ -27,6 +27,7 @@ import {
   type PackageManifest,
 } from './bookPackageService';
 import { speechCacheKey } from './speechCache';
+import { getInternalNotesDir, readNotes, writeNote } from './bookNotesService';
 
 const TRASH_DIR_NAME = '.trash';
 const POSITIONS_DIR_NAME = 'positions';
@@ -146,7 +147,7 @@ function removeCachedBookFolder(root: string, id: string): void {
   bookFolderCache.get(path.resolve(root))?.delete(sanitizeId(id));
 }
 
-async function findBookFolder(root: string, id: string): Promise<string | null> {
+export async function findBookFolder(root: string, id: string): Promise<string | null> {
   const safeId = sanitizeId(id);
   const cache = bookFolderCache.get(path.resolve(root));
   const cached = cache?.get(safeId);
@@ -669,6 +670,29 @@ async function copyFolderAudioAndPositions(
   return sourceManifest ? { ...sourceManifest, audio: copiedEntries } : null;
 }
 
+async function copyNotesBetweenDirs(sourceDir: string, targetDir: string): Promise<void> {
+  let notes: Record<string, string>;
+  try {
+    notes = await readNotes(sourceDir);
+  } catch {
+    return;
+  }
+  for (const [lang, text] of Object.entries(notes)) {
+    try {
+      await writeNote(targetDir, lang, text);
+    } catch {
+      // Skip notes that cannot be copied.
+    }
+  }
+}
+
+function internalNotesDirForLibraryDir(libraryDir: string, id: string): string {
+  if (path.basename(libraryDir) === 'library') {
+    return getInternalNotesDir(path.dirname(libraryDir), id);
+  }
+  return path.join(libraryDir, 'library-notes', sanitizeId(id));
+}
+
 export async function copyBooksToFolder(
   targetRoot: string,
   opts: CopyBooksToFolderOptions,
@@ -729,6 +753,10 @@ export async function copyBooksToFolder(
             path.join(targetFolder, 'manifest.json'),
             JSON.stringify(copiedManifest ?? manifest, null, 2),
           );
+          await copyNotesBetweenDirs(
+            path.join(sourceFolder, 'notes'),
+            path.join(targetFolder, 'notes'),
+          );
           if (audioInfo?.audio.length) {
             await exportAudioUnlocked(targetRoot, id, {
               audio: audioInfo.audio,
@@ -745,6 +773,13 @@ export async function copyBooksToFolder(
         voice: audioInfo?.voice,
         appVersion: opts.appVersion,
       });
+      const savedTargetFolder = await findBookFolder(targetRoot, id);
+      if (savedTargetFolder) {
+        await copyNotesBetweenDirs(
+          internalNotesDirForLibraryDir(opts.sourceLibraryDir, id),
+          path.join(savedTargetFolder, 'notes'),
+        );
+      }
       if (audioInfo?.audio.length) {
         await exportAudioUnlocked(targetRoot, id, {
           audio: audioInfo.audio,

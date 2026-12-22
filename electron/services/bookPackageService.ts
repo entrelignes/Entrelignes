@@ -11,6 +11,15 @@ import type {
   SynthesizeRequest,
 } from '../../src/shared/types';
 import { runFfmpeg } from './audiobookExporter';
+import {
+  getInternalNotesDir,
+  isValidNoteLang,
+  MAX_NOTE_BYTES,
+  MAX_NOTE_FILES,
+  readNotes,
+  writeNote,
+} from './bookNotesService';
+import { sanitizeId } from './libraryService';
 import { speechCacheKey } from './speechCache';
 
 export const PACKAGE_FORMAT = 'entrelignes-book-package';
@@ -132,6 +141,8 @@ export async function exportBookPackage(opts: {
   cacheDir: string;
   outPath: string;
   appVersion: string;
+  notes?: Record<string, string>;
+  notesDir?: string;
 }): Promise<BookPackageExportResult> {
   const { project, audio, voice, cacheDir, outPath, appVersion } = opts;
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'aozora-package-'));
@@ -172,6 +183,18 @@ export async function exportBookPackage(opts: {
       audioFiles += 1;
     }
 
+    const notes = opts.notes ?? (opts.notesDir ? await readNotes(opts.notesDir) : {});
+    let noteFiles = 0;
+    for (const lang of Object.keys(notes).sort()) {
+      if (!isValidNoteLang(lang)) continue;
+      const text = notes[lang];
+      if (typeof text !== 'string' || text === '') continue;
+      if (Buffer.byteLength(text, 'utf8') > MAX_NOTE_BYTES) continue;
+      if (noteFiles >= MAX_NOTE_FILES) break;
+      zip.addFile(`notes/${lang}.md`, Buffer.from(text, 'utf8'));
+      noteFiles += 1;
+    }
+
     const manifest = buildPackageManifest({
       project,
       voice,
@@ -205,6 +228,8 @@ export async function importBookPackage(opts: {
   cacheDir: string;
   existingIds: string[];
   save: (project: SavedBookProject) => Promise<unknown>;
+  notesDir?: string;
+  notesDirFor?: (id: string) => string | Promise<string>;
 }): Promise<BookPackageImportResult> {
   const { filePath, cacheDir, existingIds, save } = opts;
 
@@ -263,6 +288,40 @@ export async function importBookPackage(opts: {
     ? { ...project, id, document: { ...project.document, id } }
     : project;
   await save(nextProject);
+
+  const noteEntries: Array<{ lang: string; text: string }> = [];
+  for (const entry of zip.getEntries()) {
+    if (entry.isDirectory) continue;
+    const match = /^notes\/([a-z]{2,3})\.md$/.exec(entry.entryName);
+    if (!match) continue;
+    const lang = match[1];
+    if (!isValidNoteLang(lang)) continue;
+    const data = entry.getData();
+    if (data.byteLength > MAX_NOTE_BYTES) continue;
+    const text = data.toString('utf8');
+    if (!text) continue;
+    noteEntries.push({ lang, text });
+  }
+  noteEntries.sort((a, b) => a.lang.localeCompare(b.lang));
+  if (noteEntries.length > 0) {
+    let notesDir: string;
+    if (opts.notesDirFor) {
+      notesDir = await opts.notesDirFor(id);
+    } else if (opts.notesDir) {
+      notesDir = opts.notesDir;
+    } else if (path.basename(opts.libraryDir) === 'library') {
+      notesDir = getInternalNotesDir(path.dirname(opts.libraryDir), id);
+    } else {
+      notesDir = path.join(opts.libraryDir, 'library-notes', sanitizeId(id));
+    }
+    for (const { lang, text } of noteEntries.slice(0, MAX_NOTE_FILES)) {
+      try {
+        await writeNote(notesDir, lang, text);
+      } catch {
+        // Ignore notes that cannot be stored.
+      }
+    }
+  }
 
   const audio = Array.isArray(manifest.audio) ? manifest.audio : [];
   const seenKeys = new Set<string>();

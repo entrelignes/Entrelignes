@@ -20,6 +20,7 @@ export const HELP_TOPIC_IDS = [
   'translations',
   'listening',
   'hover-dictionary',
+  'reading-notes',
   'library',
   'sharing',
   'local-tools',
@@ -253,6 +254,36 @@ const EN_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: 'reading-notes',
+    title: 'Reading notes',
+    sections: [
+      {
+        paragraphs: [
+          'Reading notes (Fiche de lecture) are optional Markdown notes you keep for a book, one file per language. They sit beside your reading and are never mixed into the book text.',
+        ],
+      },
+      {
+        heading: 'Opening and writing notes',
+        paragraphs: [
+          'Click the notebook icon in the reading toolbar (between Aa and the book menu) or press Cmd/Ctrl+I. The panel opens on the right; in a narrow window it slides over the page. Click Write notes to start from a short template, or click the pencil to edit. Save with the Save button; saving an empty note deletes it. The notebook icon shows a small dot when the book has notes.',
+          'The panel uses a small, safe subset of Markdown: headings, paragraphs, lists, blockquotes, bold, italic and http/https links. Images and HTML are shown as plain text.',
+        ],
+      },
+      {
+        heading: 'Languages',
+        paragraphs: [
+          'Each note has a language tab. Use + to add one of the languages of the book or of its translations. Notes are stored as notes/<lang>.md next to the book, and are included when you share an .elbook package.',
+        ],
+      },
+      {
+        heading: 'Asking an AI for help',
+        paragraphs: [
+          'Copy a request for your AI copies a prompt with the title, author, language and section list. Paste it into any AI assistant, then paste the answer back with Paste notes. The prompt asks the AI not to spoil the plot, but AI text can contain mistakes: check names, dates and facts before relying on them.',
+        ],
+      },
+    ],
+  },
+  {
     id: 'library',
     title: 'Your library and several Macs',
     sections: [
@@ -351,6 +382,7 @@ const EN_TOPICS: HelpTopic[] = [
         steps: [
           'Cmd/Ctrl+S: save the current book to My Library.',
           'Cmd/Ctrl+F: open Find in the book; Enter moves to the next match, Shift+Enter to the previous match, Escape closes the find bar.',
+          'Cmd/Ctrl+I: open or close the reading notes panel.',
           'Space: start reading from the bookmark, or pause and resume while playing.',
           'Arrow Up / Arrow Down: play the previous or next line.',
           'R: repeat the current line from the bookmarked or playing position.',
@@ -619,6 +651,36 @@ const FR_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: 'reading-notes',
+    title: 'Fiche de lecture',
+    sections: [
+      {
+        paragraphs: [
+          'La fiche de lecture est un ensemble de notes Markdown facultatives pour un livre, un fichier par langue. Elle reste à côté de votre lecture et n’est jamais mélangée au texte du livre.',
+        ],
+      },
+      {
+        heading: 'Ouvrir et écrire une fiche',
+        paragraphs: [
+          'Cliquez sur l’icône de carnet dans la barre de lecture (entre Aa et le menu du livre) ou appuyez sur Cmd/Ctrl+I. Le panneau s’ouvre à droite ; dans une fenêtre étroite, il glisse par-dessus la page. Cliquez sur Écrire une fiche pour partir d’un court modèle, ou sur le crayon pour modifier. Enregistrez avec le bouton Enregistrer ; enregistrer une fiche vide la supprime. L’icône de carnet affiche un petit point quand le livre a des notes.',
+          'Le panneau utilise un petit sous-ensemble sûr de Markdown : titres, paragraphes, listes, citations, gras, italique et liens http/https. Les images et le HTML sont affichés comme du texte brut.',
+        ],
+      },
+      {
+        heading: 'Langues',
+        paragraphs: [
+          'Chaque fiche a un onglet de langue. Utilisez + pour ajouter une langue du livre ou de ses traductions. Les notes sont enregistrées dans notes/<lang>.md à côté du livre et sont incluses dans le paquet .elbook partagé.',
+        ],
+      },
+      {
+        heading: 'Demander de l’aide à une IA',
+        paragraphs: [
+          'Copier une demande pour votre IA copie un prompt avec le titre, l’auteur, la langue et la liste des sections. Collez-le dans n’importe quel assistant IA, puis collez la réponse avec Coller une fiche. Le prompt demande à l’IA de ne pas dévoiler l’intrigue, mais un texte d’IA peut contenir des erreurs : vérifiez les noms, les dates et les faits avant de vous y fier.',
+        ],
+      },
+    ],
+  },
+  {
     id: 'library',
     title: 'Votre bibliothèque et plusieurs Mac',
     sections: [
@@ -717,6 +779,7 @@ const FR_TOPICS: HelpTopic[] = [
         steps: [
           'Cmd/Ctrl+S : enregistrer le livre en cours dans Ma bibliothèque.',
           'Cmd/Ctrl+F : ouvrir la recherche dans le livre ; Entrée va au résultat suivant, Maj+Entrée au précédent, Échap ferme la barre.',
+          'Cmd/Ctrl+I : ouvrir ou fermer le panneau de fiche de lecture.',
           'Espace : lancer la lecture depuis le marque-page, ou mettre en pause et reprendre.',
           'Flèche haut / bas : jouer la ligne précédente ou suivante.',
           'R : répéter la ligne courante depuis la position du marque-page ou de lecture.',
@@ -985,6 +1048,36 @@ const JA_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: 'reading-notes',
+    title: '読書ノート',
+    sections: [
+      {
+        paragraphs: [
+          '読書ノートは、本ごとに言語別のファイルで残せる Markdown のメモです（任意）。本文とは分けて保存され、本文に混ざることはありません。',
+        ],
+      },
+      {
+        heading: '開く・書く',
+        paragraphs: [
+          '読書画面のツールバーにあるノートのアイコン（Aa と本のメニューの間）をクリックするか、Cmd/Ctrl+I を押します。パネルは右側に開き、狭いウィンドウではページの上に重なって表示されます。「ノートを書く」で短いテンプレートから書き始め、鉛筆ボタンで編集できます。保存ボタンで保存し、空のノートを保存すると削除されます。ノートがある本では、アイコンに小さな点が表示されます。',
+          'パネルでは安全な Markdown の一部だけを使えます：見出し、段落、リスト、引用、太字、斜体、http/https のリンク。画像や HTML はそのまま文字として表示されます。',
+        ],
+      },
+      {
+        heading: '言語',
+        paragraphs: [
+          'ノートは言語ごとにタブで切り替えます。＋ボタンで、本の言語や翻訳の言語から追加できます。ノートは本の隣の notes/<lang>.md に保存され、.elbook パッケージを共有するときにも含まれます。',
+        ],
+      },
+      {
+        heading: 'AI に手伝ってもらう',
+        paragraphs: [
+          '「AI に書いてもらう」を押すと、書名・著者・言語・見出しの一覧を含む依頼文がクリップボードにコピーされます。AI アシスタントに貼り付けて、返ってきた答えを「貼り付け」で取り込めます。依頼文にはネタバレを避けるよう書いてありますが、AI の文章には誤りが含まれることがあります。人名・年号・事実は確認してから使ってください。',
+        ],
+      },
+    ],
+  },
+  {
     id: 'library',
     title: 'ライブラリと複数のMac',
     sections: [
@@ -1081,6 +1174,7 @@ const JA_TOPICS: HelpTopic[] = [
         steps: [
           'Cmd/Ctrl+S: 開いている本をマイライブラリに保存。',
           'Cmd/Ctrl+F: 本の中を検索。Enter で次の一致、Shift+Enter で前の一致、Escape で検索バーを閉じる。',
+          'Cmd/Ctrl+I: 読書ノートのパネルを開く・閉じる。',
           'Space: しおり位置から再生、または再生中は一時停止・再開。',
           '↑ / ↓: 前の行・次の行を再生。',
           'R: しおり位置または再生中の行をくり返す。',

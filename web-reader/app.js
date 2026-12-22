@@ -1,4 +1,5 @@
 import { readZip } from './zip.js';
+import { parseMiniMarkdown } from './markdown.js';
 import { saveBook, listBooks, getBook, getAudioBlob, deleteBook } from './db.js';
 
 const STRINGS = {
@@ -46,6 +47,9 @@ const STRINGS = {
     noAudio: 'This line has no audio.',
     size: '{mb} MB',
     added: 'Added {date}',
+    notes: 'Notes',
+    notesTitle: 'Reading notes',
+    notesClose: 'Close',
   },
   fr: {
     appName: 'Entrelignes Reader',
@@ -91,6 +95,9 @@ const STRINGS = {
     noAudio: 'Aucun audio pour cette ligne.',
     size: '{mb} Mo',
     added: 'Ajouté le {date}',
+    notes: 'Notes',
+    notesTitle: 'Fiche de lecture',
+    notesClose: 'Fermer',
   },
   ja: {
     appName: 'Entrelignes Reader',
@@ -136,6 +143,9 @@ const STRINGS = {
     noAudio: 'この行には音声がありません。',
     size: '{mb} MB',
     added: '追加日 {date}',
+    notes: 'ノート',
+    notesTitle: '読書ノート',
+    notesClose: '閉じる',
   },
 };
 
@@ -295,6 +305,52 @@ function h(tag, props, ...children) {
   };
   children.forEach(appendChild);
   return el;
+}
+
+function renderInlineNodes(nodes) {
+  return nodes.map((node) => {
+    if (node.type === 'text') return document.createTextNode(node.text);
+    if (node.type === 'strong') {
+      return h('strong', null, renderInlineNodes(node.children));
+    }
+    if (node.type === 'emphasis') {
+      return h('em', null, renderInlineNodes(node.children));
+    }
+    if (node.type === 'link') {
+      return h(
+        'a',
+        { href: node.href, target: '_blank', rel: 'noopener noreferrer' },
+        renderInlineNodes(node.children),
+      );
+    }
+    return document.createTextNode('');
+  });
+}
+
+function buildNotesMarkdown(source) {
+  const rootEl = h('div', { class: 'notes-markdown' });
+  for (const block of parseMiniMarkdown(source)) {
+    if (block.type === 'heading') {
+      const tag = block.level === 1 ? 'h1' : block.level === 2 ? 'h2' : 'h3';
+      rootEl.appendChild(h(tag, null, renderInlineNodes(block.children)));
+    } else if (block.type === 'paragraph') {
+      rootEl.appendChild(h('p', null, renderInlineNodes(block.children)));
+    } else if (block.type === 'bulletList' || block.type === 'numberedList') {
+      const tag = block.type === 'bulletList' ? 'ul' : 'ol';
+      rootEl.appendChild(
+        h(
+          tag,
+          null,
+          block.items.map((item) => h('li', null, renderInlineNodes(item))),
+        ),
+      );
+    } else if (block.type === 'blockquote') {
+      rootEl.appendChild(h('blockquote', null, renderInlineNodes(block.children)));
+    } else if (block.type === 'hr') {
+      rootEl.appendChild(h('hr'));
+    }
+  }
+  return rootEl;
 }
 
 function setUiLang(lang) {
@@ -756,6 +812,31 @@ function renderReading() {
     },
   });
 
+  const noteLangs = Object.keys(s.notes || {}).sort((a, b) => {
+    const bookLang = String(s.language || '').toLowerCase().split(/[-_]/)[0];
+    if (a === bookLang && b !== bookLang) return -1;
+    if (b === bookLang && a !== bookLang) return 1;
+    return a.localeCompare(b);
+  });
+  const hasNotes = noteLangs.length > 0;
+  let notesSheet = null;
+  const notesBtn = hasNotes
+    ? h('button', {
+        class: 'btn ghost notes-btn',
+        type: 'button',
+        'aria-label': t('notesTitle'),
+        'aria-expanded': String(!!s.notesOpen),
+        text: `📝 ${t('notes')}`,
+        on: {
+          click: () => {
+            s.notesOpen = !s.notesOpen;
+            if (notesSheet) notesSheet.hidden = !s.notesOpen;
+            notesBtn.setAttribute('aria-expanded', String(!!s.notesOpen));
+          },
+        },
+      })
+    : null;
+
   const top = h(
     'header',
     { class: 'top-bar' },
@@ -766,7 +847,7 @@ function renderReading() {
       on: { click: () => renderLibrary() },
     }),
     h('div', { class: 'top-title', text: s.book.title || '' }),
-    h('div', { class: 'top-actions' }, chapterSelect, settingsBtn),
+    h('div', { class: 'top-actions' }, chapterSelect, notesBtn, settingsBtn),
   );
 
   const trans1Select = h(
@@ -857,6 +938,62 @@ function renderReading() {
   );
   panel.hidden = !s.settingsOpen;
 
+  if (hasNotes) {
+    const tabsEl = h('div', { class: 'notes-tabs' });
+    const contentEl = h('div', { class: 'notes-content' });
+    const closeBtn = h('button', {
+      class: 'btn ghost notes-close',
+      type: 'button',
+      'aria-label': t('notesClose'),
+      title: t('notesClose'),
+      text: '✕',
+      on: {
+        click: () => {
+          s.notesOpen = false;
+          notesSheet.hidden = true;
+          notesBtn.setAttribute('aria-expanded', 'false');
+        },
+      },
+    });
+    const active = noteLangs.includes(s.notesLang) ? s.notesLang : noteLangs[0];
+    s.notesLang = active;
+    const renderNote = () => {
+      tabsEl.textContent = '';
+      contentEl.textContent = '';
+      for (const lang of noteLangs) {
+        tabsEl.appendChild(
+          h('button', {
+            class: `notes-tab${lang === s.notesLang ? ' active' : ''}`,
+            type: 'button',
+            'aria-pressed': String(lang === s.notesLang),
+            text: langName(lang),
+            on: {
+              click: () => {
+                s.notesLang = lang;
+                renderNote();
+              },
+            },
+          }),
+        );
+      }
+      contentEl.appendChild(buildNotesMarkdown(s.notes[s.notesLang] || ''));
+    };
+    notesSheet = h(
+      'aside',
+      { class: 'notes-sheet', 'aria-label': t('notesTitle') },
+      h(
+        'div',
+        { class: 'notes-header' },
+        h('h2', { class: 'notes-title', text: t('notesTitle') }),
+        closeBtn,
+      ),
+      tabsEl,
+      contentEl,
+    );
+    notesSheet.hidden = !s.notesOpen;
+    renderNote();
+  }
+
   const prevBtn = h('button', {
     class: 'player-btn',
     type: 'button',
@@ -933,6 +1070,7 @@ function renderReading() {
   // The panel lives inside the sticky top bar so it is visible wherever the reader has scrolled.
   top.append(panel);
   screen.append(top, listEl, playerBar);
+  if (notesSheet) screen.appendChild(notesSheet);
   root.appendChild(screen);
 
   updatePlayerUI();
@@ -960,6 +1098,15 @@ async function openBook(bookId) {
 
     endSession();
 
+    const rawNotes =
+      book.notes && typeof book.notes === 'object' && !Array.isArray(book.notes) ? book.notes : {};
+    const notes = {};
+    for (const [lang, text] of Object.entries(rawNotes)) {
+      if (/^[a-z]{2,3}$/.test(lang) && typeof text === 'string' && text.trim()) {
+        notes[lang] = text;
+      }
+    }
+
     const s = {
       book,
       manifest,
@@ -968,6 +1115,10 @@ async function openBook(bookId) {
       lines,
       chapters,
       translatedLangs,
+      notes,
+      notesOpen: false,
+      notesLang: '',
+      language: book.language || doc.language || '',
       lineAudioKeys: new Map(),
       audioPositions: [],
       blobCache: new Map(),
@@ -1194,8 +1345,21 @@ async function handlePackageFile(file) {
       if (done % 20 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     }
 
+    const notes = {};
+    const noteEntries = [...entries.entries()]
+      .filter(([name]) => /^notes\/[a-z]{2,3}\.md$/.test(name))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(0, 6);
+    for (const [name, data] of noteEntries) {
+      if (!data || data.byteLength > 200 * 1024) continue;
+      const lang = name.slice('notes/'.length, -'.md'.length);
+      const text = new TextDecoder('utf-8').decode(data);
+      if (!text) continue;
+      notes[lang] = text;
+    }
+
     setLibraryStatus(t('savingBook'));
-    await saveBook(manifest, project, audioMap);
+    await saveBook(manifest, project, audioMap, notes);
 
     if (!safeGetItem('avreader:persisted')) {
       safeSetItem('avreader:persisted', '1');

@@ -52,7 +52,7 @@ function utf8Length(text) {
   return new TextEncoder().encode(text).length;
 }
 
-export async function saveBook(manifest, project, audioMap) {
+export async function saveBook(manifest, project, audioMap, notes) {
   const db = await openDb();
   const id = project && project.id ? project.id : String(Date.now());
   const audioRecords = [];
@@ -67,10 +67,17 @@ export async function saveBook(manifest, project, audioMap) {
     }
   }
   const document = project && project.document ? project.document : {};
+  const safeNotes = {};
+  if (notes && typeof notes === 'object') {
+    for (const [lang, text] of Object.entries(notes)) {
+      if (typeof text === 'string' && text) safeNotes[lang] = text;
+    }
+  }
   const sizeBytes =
     audioBytes +
     utf8Length(JSON.stringify(manifest || {})) +
-    utf8Length(JSON.stringify(project || {}));
+    utf8Length(JSON.stringify(project || {})) +
+    utf8Length(JSON.stringify(safeNotes));
 
   const book = {
     id,
@@ -81,6 +88,7 @@ export async function saveBook(manifest, project, audioMap) {
       manifest && Array.isArray(manifest.translatedLangs) ? manifest.translatedLangs : [],
     manifest,
     project,
+    notes: safeNotes,
     addedAt: new Date().toISOString(),
     sizeBytes,
   };

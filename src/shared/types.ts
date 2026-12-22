@@ -932,6 +932,8 @@ export interface AozoraApi {
   ) => Promise<LibraryCopyResult>;
   exportBookPackage: (req: BookPackageExportRequest) => Promise<BookPackageExportResult | null>;
   importBookPackage: () => Promise<BookPackageImportResult | null>;
+  readBookNotes: (bookId: string) => Promise<Record<string, string>>;
+  writeBookNote: (bookId: string, lang: string, text: string) => Promise<void>;
   analyzeMorphemesBatch: (texts: string[]) => Promise<Record<string, MorphemeToken[]>>;
   getCachedMorphemes: (
     texts: string[],

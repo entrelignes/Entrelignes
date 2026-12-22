@@ -92,6 +92,7 @@ import {
   copyBooksToFolder,
   deleteBookFromFolder,
   exportAudioForBookInFolder,
+  findBookFolder,
   importAudioFromBookFolder,
   listBooksInFolder,
   loadBookFromFolder,
@@ -99,6 +100,13 @@ import {
   updatePositionInFolder,
   type CopyBooksAudioByBook,
 } from './services/bookFolderStore';
+import {
+  deleteInternalNotes,
+  getFolderBookNotesDir,
+  getInternalNotesDir,
+  readNotes,
+  writeNote,
+} from './services/bookNotesService';
 import {
   cancelExtraMorphemeInstall,
   getExtraMorphemeEngineStatuses,
@@ -1014,6 +1022,30 @@ function registerIpcHandlers() {
   const getAudioCacheDir = () => path.join(getUserData(), 'audio-cache');
   const getLibraryFolder = async () => (await loadAppSettings(getUserData())).libraryFolder;
 
+  const resolveBookNotesDir = async (bookId: string): Promise<string> => {
+    const folder = await getLibraryFolder();
+    if (folder) {
+      const bookFolder = await findBookFolder(folder, bookId);
+      if (bookFolder) return getFolderBookNotesDir(bookFolder);
+    }
+    return getInternalNotesDir(getUserData(), bookId);
+  };
+
+  ipcMain.handle('bookNotes:read', async (_event, bookId: string) => {
+    if (typeof bookId !== 'string' || !bookId) return {};
+    try {
+      return await readNotes(await resolveBookNotesDir(bookId));
+    } catch {
+      return {};
+    }
+  });
+
+  ipcMain.handle('bookNotes:write', async (_event, bookId: string, lang: string, text: string) => {
+    if (typeof bookId !== 'string' || !bookId) return;
+    if (typeof lang !== 'string' || typeof text !== 'string') return;
+    await writeNote(await resolveBookNotesDir(bookId), lang, text);
+  });
+
   const libraryRouter = {
     list: async () => {
       const folder = await getLibraryFolder();
@@ -1037,6 +1069,17 @@ function registerIpcHandlers() {
           voice: manifestVoice,
           appVersion: app.getVersion(),
         });
+        try {
+          const bookFolder = await findBookFolder(folder, project.id);
+          if (bookFolder) {
+            const internalNotes = await readNotes(getInternalNotesDir(getUserData(), project.id));
+            for (const [lang, text] of Object.entries(internalNotes)) {
+              await writeNote(getFolderBookNotesDir(bookFolder), lang, text);
+            }
+          }
+        } catch {
+          // Notes stay where they are if they cannot be moved.
+        }
         if (audioItems && audioItems.length > 0) {
           void exportAudioForBookInFolder(folder, project.id, {
             audio: audioItems,
@@ -1075,6 +1118,11 @@ function registerIpcHandlers() {
         await deleteBookFromFolder(folder, id);
       } else {
         await deleteLibraryBook(getLibraryDir(), id);
+        try {
+          await deleteInternalNotes(getUserData(), id);
+        } catch (err) {
+          diagLog(`internal notes trash failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
     },
     updatePosition: async (id: string, lastLineIndex: number) => {
@@ -1242,6 +1290,9 @@ function registerIpcHandlers() {
       filters: [{ name: 'Entrelignes book', extensions: ['elbook'] }],
     });
     if (result.canceled || !result.filePath) return null;
+    const notesDir = req?.project?.id
+      ? await resolveBookNotesDir(req.project.id)
+      : undefined;
     return exportBookPackage({
       project: req.project,
       audio: req.audio,
@@ -1249,6 +1300,7 @@ function registerIpcHandlers() {
       cacheDir: path.join(getUserData(), 'audio-cache'),
       outPath: result.filePath,
       appVersion: app.getVersion(),
+      ...(notesDir ? { notesDir } : {}),
     });
   });
 
@@ -1266,6 +1318,7 @@ function registerIpcHandlers() {
       cacheDir: path.join(getUserData(), 'audio-cache'),
       existingIds: books.map((book) => book.id),
       save: (project) => libraryRouter.save(project),
+      notesDirFor: (id) => resolveBookNotesDir(id),
     });
   });
 

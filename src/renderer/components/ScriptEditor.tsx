@@ -20,6 +20,7 @@ import {
   Mic,
   Minimize2,
   Moon,
+  NotebookText,
   Package,
   Pause,
   Play,
@@ -88,6 +89,7 @@ import { SpeakWordContext } from '../speakWordContext';
 import { useHoverTip } from '../useHoverTip';
 import { normalizeTheme } from '../themes';
 import { ThemeSwatches } from './ThemeSwatches';
+import { BookNotesPanel } from './BookNotesPanel';
 
 export interface PrepareAudioState {
   running: boolean;
@@ -334,6 +336,31 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const displayWrapRef = useRef<HTMLDivElement | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notesOpenByBookRef = useRef<Map<string, boolean>>(new Map());
+  const [bookNotes, setBookNotes] = useState<Record<string, string>>({});
+  const [notesLoading, setNotesLoading] = useState(false);
+  const hasBookNotes = Object.values(bookNotes).some((value) => value.trim().length > 0);
+
+  const setNotesPanelOpen = (open: boolean) => {
+    if (document?.id) notesOpenByBookRef.current.set(document.id, open);
+    setNotesOpen(open);
+  };
+
+  const translationLanguages = React.useMemo(() => {
+    const langs: string[] = [];
+    for (const value of [displaySettings.translationLang, displaySettings.translationLang2]) {
+      if (value && value !== 'none' && !langs.includes(value)) langs.push(value);
+    }
+    for (const line of document?.lines ?? []) {
+      for (const key of Object.keys(line.translations ?? {})) {
+        if (langs.length >= 2) break;
+        if (!langs.includes(key)) langs.push(key);
+      }
+      if (langs.length >= 2) break;
+    }
+    return langs;
+  }, [document?.lines, displaySettings.translationLang, displaySettings.translationLang2]);
 
   useEffect(() => {
     if (!displayOpen && !menuOpen) return;
@@ -652,6 +679,72 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     window.addEventListener('keydown', onFindShortcut);
     return () => window.removeEventListener('keydown', onFindShortcut);
   }, [document, findOpen]);
+
+  useEffect(() => {
+    const id = document?.id;
+    if (!id) {
+      setBookNotes({});
+      setNotesOpen(false);
+      return;
+    }
+    setBookNotes({});
+    setNotesOpen(notesOpenByBookRef.current.get(id) ?? false);
+  }, [document?.id]);
+
+  useEffect(() => {
+    const id = document?.id;
+    if (!id || !notesOpen) return;
+    let cancelled = false;
+    const load = async () => {
+      setNotesLoading(true);
+      try {
+        const notes = await window.aozoraApi.readBookNotes(id);
+        if (!cancelled) setBookNotes(notes ?? {});
+      } catch {
+        // Keep whatever notes are already shown.
+      } finally {
+        if (!cancelled) setNotesLoading(false);
+      }
+    };
+    void load();
+    const onFocus = () => {
+      void load();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [document?.id, notesOpen]);
+
+  useEffect(() => {
+    const onNotesShortcut = (e: KeyboardEvent) => {
+      if (window.document.querySelector('[data-modal="true"]')) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'i') {
+        if (!document) return;
+        e.preventDefault();
+        setNotesOpen((prev) => {
+          const next = !prev;
+          notesOpenByBookRef.current.set(document.id, next);
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', onNotesShortcut);
+    return () => window.removeEventListener('keydown', onNotesShortcut);
+  }, [document]);
+
+  const saveBookNote = async (lang: string, text: string) => {
+    const id = document?.id;
+    if (!id) throw new Error('No document');
+    await window.aozoraApi.writeBookNote(id, lang, text);
+    setBookNotes((prev) => {
+      const next = { ...prev };
+      if (text === '') delete next[lang];
+      else next[lang] = text;
+      return next;
+    });
+  };
 
   // 作品が切り替わったら作品内検索クエリとレンダラー側形態素マップをクリア
   // （メインプロセス側の10,000文キャッシュは保持されるため再読み込みも高速）
@@ -2894,6 +2987,29 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               )}
             </div>
 
+            <button
+              type="button"
+              onClick={() => {
+                setDisplayOpen(false);
+                setMenuOpen(false);
+                setNotesPanelOpen(!notesOpen);
+              }}
+              aria-pressed={notesOpen}
+              aria-label={t('notes.title')}
+              title={t('notes.title')}
+              className={`theme-icon-button relative h-10 w-10 justify-center !px-0 ${
+                notesOpen ? 'theme-accent-bg' : ''
+              }`}
+            >
+              <NotebookText className="h-4 w-4" />
+              {hasBookNotes && (
+                <span
+                  className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--accent-strong)]"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+
             <div ref={menuWrapRef} className="relative">
               <button
                 type="button"
@@ -2964,6 +3080,21 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5" />
                     {t('editor.bookSettings')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setDisplayOpen(false);
+                      setNotesPanelOpen(true);
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                  >
+                    <NotebookText className="h-3.5 w-3.5" />
+                    {t('notes.title')}
+                    <span className="ml-auto font-mono text-[10px] text-[var(--text-muted)]">
+                      ⌘I
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -3082,6 +3213,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           </div>
         </header>
 
+        <div className="reading-shell">
+          <div className="reading-main">
         {(loadingDoc || (analyzingMorphemes && morphemeProgress) || bookJobRunning) && (
           <div className="shrink-0 space-y-1.5 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2">
             {loadingDoc && (
@@ -3578,6 +3711,23 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             {savingLibrary || hasUnsavedChanges ? t('editor.saving') : t('editor.saved')}
           </span>
         </footer>
+          </div>
+          {notesOpen && (
+            <BookNotesPanel
+              key={document.id}
+              bookId={document.id}
+              title={document.title}
+              author={document.author}
+              language={bookLang}
+              translationLanguages={translationLanguages}
+              notes={bookNotes}
+              loading={notesLoading}
+              onSave={saveBookNote}
+              onClose={() => setNotesPanelOpen(false)}
+              onOpenExternalUrl={onOpenExternalUrl}
+            />
+          )}
+        </div>
       </main>
     </SpeakWordContext.Provider>
   );

@@ -159,6 +159,9 @@ const api: AozoraApi = {
   exportBookPackage: (req: BookPackageExportRequest) =>
     ipcRenderer.invoke('package:export', req),
   importBookPackage: () => ipcRenderer.invoke('package:import'),
+  readBookNotes: (bookId: string) => ipcRenderer.invoke('bookNotes:read', bookId),
+  writeBookNote: (bookId: string, lang: string, text: string) =>
+    ipcRenderer.invoke('bookNotes:write', bookId, lang, text),
   analyzeMorphemesBatch: (texts: string[]) => ipcRenderer.invoke('morpheme:analyzeBatch', texts),
   getCachedMorphemes: (texts: string[]) => ipcRenderer.invoke('morpheme:getCached', texts),
   setUnsavedState: (hasUnsaved: boolean, title?: string) =>

@@ -10,6 +10,7 @@ import type {
 } from '../../src/shared/types';
 import { createSilenceWavBuffer, parseWavHeader } from './audiobookExporter';
 import { exportBookPackage, importBookPackage } from './bookPackageService';
+import { MAX_NOTE_BYTES, readNotes, writeNote } from './bookNotesService';
 import { speechCacheKey } from './speechCache';
 
 const tempDirs: string[] = [];
@@ -299,5 +300,144 @@ describe('bookPackageService', () => {
         save: async () => undefined,
       }),
     ).rejects.toThrow();
+  });
+
+  function writeMinimalPackage(
+    filePath: string,
+    project: SavedBookProject,
+    notes: Array<{ name: string; text: string }>,
+  ): void {
+    const zip = new AdmZip();
+    zip.addFile(
+      'manifest.json',
+      Buffer.from(
+        JSON.stringify({
+          format: 'entrelignes-book-package',
+          version: 1,
+          createdAt: new Date().toISOString(),
+          appVersion: '1.2.3',
+          title: project.document.title,
+          author: project.document.author,
+          language: 'ja',
+          translatedLangs: [],
+          voice,
+          audio: [],
+        }),
+        'utf8',
+      ),
+    );
+    zip.addFile('book.json', Buffer.from(JSON.stringify(project), 'utf8'));
+    for (const note of notes) {
+      zip.addFile(note.name, Buffer.from(note.text, 'utf8'));
+    }
+    zip.writeZip(filePath);
+  }
+
+  it('exports notes and imports them back for the new id', async () => {
+    const cacheDir = await makeTempDir();
+    const outDir = await makeTempDir();
+    const project = makeProject();
+    const notesDir = await makeTempDir('book-notes-src-');
+    await writeNote(notesDir, 'fr', 'Notes en français');
+    await writeNote(notesDir, 'es', 'Notas en español');
+    const outPath = path.join(outDir, 'with-notes.elbook');
+
+    await exportBookPackage({
+      project,
+      audio: [],
+      voice,
+      cacheDir,
+      outPath,
+      appVersion: '1.2.3',
+      notesDir,
+    });
+
+    const zip = new AdmZip(outPath);
+    expect(zip.getEntry('notes/fr.md')!.getData().toString('utf8')).toBe(
+      'Notes en français',
+    );
+    expect(zip.getEntry('notes/es.md')!.getData().toString('utf8')).toBe(
+      'Notas en español',
+    );
+
+    const targetNotesDir = await makeTempDir('book-notes-dst-');
+    const libraryDir = await makeTempDir('book-package-library-');
+    const imported = await importBookPackage({
+      filePath: outPath,
+      libraryDir,
+      cacheDir: await makeTempDir('book-package-cache-'),
+      existingIds: [project.id],
+      save: async () => undefined,
+      notesDirFor: () => targetNotesDir,
+    });
+
+    expect(imported.renamed).toBe(true);
+    expect(await readNotes(targetNotesDir)).toEqual({
+      es: 'Notas en español',
+      fr: 'Notes en français',
+    });
+  });
+
+  it('rejects a package with a notes path traversal entry', async () => {
+    const dir = await makeTempDir();
+    const filePath = path.join(dir, 'notes-traversal.elbook');
+    const zip = new AdmZip();
+    const project = makeProject();
+    zip.addFile(
+      'manifest.json',
+      Buffer.from(
+        JSON.stringify({
+          format: 'entrelignes-book-package',
+          version: 1,
+          createdAt: new Date().toISOString(),
+          appVersion: '1.2.3',
+          title: project.document.title,
+          author: project.document.author,
+          language: 'ja',
+          translatedLangs: [],
+          voice,
+          audio: [],
+        }),
+        'utf8',
+      ),
+    );
+    zip.addFile('book.json', Buffer.from(JSON.stringify(project), 'utf8'));
+    zip.addFile('notes/placeholder.md', Buffer.from('evil', 'utf8'));
+    zip.getEntry('notes/placeholder.md')!.entryName = 'notes/../../x.md';
+    zip.writeZip(filePath);
+
+    await expect(
+      importBookPackage({
+        filePath,
+        libraryDir: await makeTempDir(),
+        cacheDir: await makeTempDir(),
+        existingIds: [],
+        save: async () => undefined,
+        notesDirFor: () => path.join(dir, 'notes'),
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('ignores oversized and invalid notes in a package', async () => {
+    const dir = await makeTempDir();
+    const filePath = path.join(dir, 'bad-notes.elbook');
+    const project = makeProject();
+    writeMinimalPackage(filePath, project, [
+      { name: 'notes/en.md', text: 'Keep me' },
+      { name: 'notes/fr.md', text: 'x'.repeat(MAX_NOTE_BYTES + 1024 * 1024) },
+      { name: 'notes/english.md', text: 'Bad language' },
+    ]);
+
+    const targetNotesDir = await makeTempDir('book-notes-dst-');
+    await importBookPackage({
+      filePath,
+      libraryDir: await makeTempDir(),
+      cacheDir: await makeTempDir(),
+      existingIds: [],
+      save: async () => undefined,
+      notesDirFor: () => targetNotesDir,
+    });
+
+    expect(await readNotes(targetNotesDir)).toEqual({ en: 'Keep me' });
   });
 });
