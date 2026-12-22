@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_ENGINE_URLS, type TtsEngineId } from '../../src/shared/ttsEngines';
+import { paidHttpStatusMessage, providerDisplayName } from '../../src/shared/aiProviders';
 import type {
   AivisModelInstallResult,
   SynthesizeRequest,
@@ -10,7 +12,12 @@ import type {
   TtsVoiceOption,
 } from '../../src/shared/types';
 
-import { checkEdgeTts, getEdgeTtsVoices, synthesizeEdgeTts } from './edgeTtsService';
+import {
+  checkEdgeTts,
+  getEdgeTtsVoices,
+  synthesizeEdgeTts,
+  transcodeMp3BufferToWav,
+} from './edgeTtsService';
 import { checkGoogleTts, getGoogleTtsVoices, synthesizeGoogleTts } from './googleTtsService';
 import {
   ensureQwenServer,
@@ -249,6 +256,358 @@ export function parseSbv2ModelsInfo(raw: Record<string, Sbv2ModelInfoRaw>): TtsV
 
 export interface TtsServiceAuth {
   openaiApiKey?: string;
+  geminiApiKey?: string;
+  openrouterApiKey?: string;
+}
+
+export const GEMINI_TTS_VOICES = [
+  'Zephyr',
+  'Puck',
+  'Charon',
+  'Kore',
+  'Fenrir',
+  'Leda',
+  'Orus',
+  'Aoede',
+  'Callirrhoe',
+  'Autonoe',
+  'Enceladus',
+  'Iapetus',
+  'Umbriel',
+  'Algieba',
+  'Despina',
+  'Erinome',
+  'Algenib',
+  'Rasalgethi',
+  'Laomedeia',
+  'Achernar',
+  'Alnilam',
+  'Schedar',
+  'Gacrux',
+  'Pulcherrima',
+  'Achird',
+  'Zubenelgenubi',
+  'Vindemiatrix',
+  'Sadachbia',
+  'Sadaltager',
+  'Sulafat',
+] as const;
+
+export interface OpenRouterSpeechModelInfo {
+  id: string;
+  voices: string[];
+  formats: string[];
+  supportsSpeed: boolean;
+}
+
+export function buildPcmWavBuffer(
+  pcm: Buffer,
+  sampleRate = 24000,
+  channels = 1,
+  bitsPerSample = 16,
+): Buffer {
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 4, 'ascii');
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8, 4, 'ascii');
+  header.write('fmt ', 12, 4, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * channels * (bitsPerSample / 8), 28);
+  header.writeUInt16LE(channels * (bitsPerSample / 8), 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 4, 'ascii');
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+function sampleRateFromMimeType(mimeType: string | undefined, fallback = 24000): number {
+  const match = /rate\s*=\s*(\d+)/i.exec(mimeType ?? '');
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed) && parsed >= 8000 && parsed <= 96000) return parsed;
+  }
+  return fallback;
+}
+
+function cacheKeyFor(key: string): string {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+const geminiTtsModelCache = new Map<string, string[]>();
+const openRouterSpeechModelCache = new Map<string, OpenRouterSpeechModelInfo[]>();
+const cloudTtsQueue: Array<() => void> = [];
+let cloudTtsActive = 0;
+
+async function withCloudTtsLimit<T>(task: () => Promise<T>): Promise<T> {
+  if (cloudTtsActive >= 2) {
+    await new Promise<void>((resolve) => cloudTtsQueue.push(resolve));
+  }
+  cloudTtsActive += 1;
+  try {
+    return await task();
+  } finally {
+    cloudTtsActive -= 1;
+    const next = cloudTtsQueue.shift();
+    if (next) next();
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function cloudTtsFetch(
+  url: string,
+  init: RequestInit,
+  provider: 'gemini-tts' | 'openrouter-tts' | 'openai-tts',
+  timeoutMs = 90000,
+): Promise<Response> {
+  const retryDelays = [500, 1200];
+  let lastStatus = 0;
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    try {
+      const res = await fetchWithTimeout(url, init, timeoutMs);
+      lastStatus = res.status;
+      if (res.ok) return res;
+      if (res.status === 401 || res.status === 403 || res.status === 402) {
+        const mapped = paidHttpStatusMessage(provider, res.status);
+        throw new Error(mapped ?? `${providerDisplayName(provider)} request failed (HTTP ${res.status})`);
+      }
+      if (res.status === 429 || res.status >= 500) {
+        if (attempt < retryDelays.length) {
+          await delay(retryDelays[attempt]);
+          continue;
+        }
+        const mapped = paidHttpStatusMessage(provider, res.status);
+        if (mapped) throw new Error(mapped);
+      }
+      throw new Error(
+        `${providerDisplayName(provider)} TTS request failed (HTTP ${res.status})`,
+      );
+    } catch (err) {
+      if (err instanceof Error && /key was refused|No credit left|limits the speed/.test(err.message)) {
+        throw err;
+      }
+      lastError = err;
+      if (attempt < retryDelays.length) {
+        await delay(retryDelays[attempt]);
+        continue;
+      }
+      throw err;
+    }
+  }
+  const mapped = paidHttpStatusMessage(provider, lastStatus || 429);
+  throw new Error(mapped ?? (lastError instanceof Error ? lastError.message : String(lastError)));
+}
+
+function sortedGeminiTtsModels(models: string[]): string[] {
+  const unique = Array.from(new Set(models.map((m) => m.trim()).filter(Boolean)));
+  const preferred =
+    unique.find((m) => m.toLowerCase().includes('flash-lite')) ??
+    unique.find((m) => m.toLowerCase().includes('flash')) ??
+    unique[0];
+  if (!preferred) return [];
+  return [preferred, ...unique.filter((m) => m !== preferred)];
+}
+
+async function listGeminiTtsModels(apiKey: string): Promise<string[]> {
+  const key = apiKey.trim();
+  const cached = geminiTtsModelCache.get(cacheKeyFor(key));
+  if (cached) return cached;
+  const res = await cloudTtsFetch(
+    'https://generativelanguage.googleapis.com/v1beta/models',
+    {
+      method: 'GET',
+      headers: { 'x-goog-api-key': key },
+    },
+    'gemini-tts',
+    30000,
+  );
+  const data = (await res.json()) as {
+    models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+  };
+  const all = (data.models ?? [])
+    .map((item) => String(item.name ?? '').replace(/^models\//, '').trim())
+    .filter(Boolean);
+  const models = sortedGeminiTtsModels(all.filter((name) => name.toLowerCase().includes('tts')));
+  if (models.length === 0) {
+    throw new Error('No Gemini TTS model was found for this key.');
+  }
+  geminiTtsModelCache.set(cacheKeyFor(key), models);
+  return models;
+}
+
+function stringValues(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          return String(obj.id ?? obj.name ?? obj.value ?? '').trim();
+        }
+        return '';
+      })
+      .filter(Boolean);
+  }
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    return stringValues(obj.values ?? obj.enum ?? obj.options ?? obj.supported);
+  }
+  if (typeof value === 'string') return value.trim() ? [value.trim()] : [];
+  return [];
+}
+
+function hasParameter(params: unknown, name: string): boolean {
+  if (!params || typeof params !== 'object') return false;
+  if (Array.isArray(params)) {
+    return params.some((item) => {
+      if (typeof item === 'string') return item === name;
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        return obj.name === name || obj.id === name;
+      }
+      return false;
+    });
+  }
+  return Object.prototype.hasOwnProperty.call(params, name);
+}
+
+function parameterValue(params: unknown, name: string): unknown {
+  if (!params || typeof params !== 'object') return undefined;
+  if (Array.isArray(params)) {
+    const found = params.find((item) => {
+      if (typeof item === 'string') return item === name;
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        return obj.name === name || obj.id === name;
+      }
+      return false;
+    });
+    if (found === undefined) return undefined;
+    if (typeof found === 'string') return found;
+    const obj = found as Record<string, unknown>;
+    return obj.values ?? obj.enum ?? obj.options ?? obj.supported ?? obj.default ?? obj.value;
+  }
+  return (params as Record<string, unknown>)[name];
+}
+
+function findSpeechInfo(entry: Record<string, unknown>): Record<string, unknown> | undefined {
+  const om = entry.output_modalities;
+  if (Array.isArray(om)) {
+    const found = om.find((item) => {
+      if (!item || typeof item !== 'object') return false;
+      const obj = item as Record<string, unknown>;
+      return obj.type === 'speech' || obj.modality === 'speech' || obj.name === 'speech';
+    });
+    if (found && typeof found === 'object') return found as Record<string, unknown>;
+  } else if (om && typeof om === 'object') {
+    const obj = om as Record<string, unknown>;
+    const candidate = obj.speech ?? obj['type=speech'];
+    if (candidate && typeof candidate === 'object') return candidate as Record<string, unknown>;
+  }
+  if (entry.speech && typeof entry.speech === 'object') {
+    return entry.speech as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+export function parseOpenRouterSpeechModels(data: unknown): OpenRouterSpeechModelInfo[] {
+  const root = data as Record<string, unknown> | unknown[] | null;
+  const entries: unknown[] = Array.isArray(root)
+    ? root
+    : root && typeof root === 'object'
+      ? (() => {
+          const obj = root as Record<string, unknown>;
+          if (Array.isArray(obj.data)) return obj.data;
+          if (Array.isArray(obj.models)) return obj.models;
+          return [];
+        })()
+      : [];
+
+  const parsed: OpenRouterSpeechModelInfo[] = [];
+  for (const rawEntry of entries) {
+    if (!rawEntry || typeof rawEntry !== 'object') continue;
+    const entry = rawEntry as Record<string, unknown>;
+    const id = String(entry.id ?? entry.model ?? entry.slug ?? '').trim();
+    if (!id) continue;
+    const speechInfo = findSpeechInfo(entry);
+    const params =
+      speechInfo?.supported_parameters ??
+      entry.supported_parameters ??
+      entry.parameters ??
+      speechInfo?.parameters;
+    const voiceSource =
+      parameterValue(params, 'voice') ??
+      parameterValue(params, 'voices') ??
+      speechInfo?.voice ??
+      entry.voice;
+    const voices = Array.from(new Set(stringValues(voiceSource)));
+    if (voices.length === 0) continue;
+
+    const formatSource =
+      parameterValue(params, 'response_format') ??
+      parameterValue(params, 'response_formats') ??
+      speechInfo?.response_format ??
+      speechInfo?.formats ??
+      entry.formats;
+    const formats = Array.from(new Set(stringValues(formatSource)));
+    const supportsSpeed =
+      hasParameter(params, 'speed') ||
+      hasParameter(speechInfo?.supported_parameters, 'speed') ||
+      Boolean(speechInfo && 'speed' in speechInfo);
+
+    parsed.push({ id, voices, formats, supportsSpeed });
+  }
+
+  const recommended = [
+    'qwen/qwen3-tts-1.7b',
+    'google/gemini-3.8-flash-lite-tts',
+    'mistralai/voxtral-mini-tts-3-1',
+  ];
+  const rank = (id: string) => {
+    const idx = recommended.indexOf(id);
+    return idx === -1 ? recommended.length : idx;
+  };
+  const ordered = parsed
+    .map((model, index) => ({ model, index }))
+    .sort((a, b) => rank(a.model.id) - rank(b.model.id) || a.index - b.index)
+    .map((item) => item.model);
+
+  return ordered.map((model) => {
+    if (model.id === 'qwen/qwen3-tts-1.7b') {
+      const first = ['ryan', 'ono_anna'].filter((v) => model.voices.includes(v));
+      const rest = model.voices.filter((v) => !first.includes(v));
+      return { ...model, voices: [...first, ...rest] };
+    }
+    return model;
+  });
+}
+
+async function listOpenRouterSpeechModels(apiKey: string): Promise<OpenRouterSpeechModelInfo[]> {
+  const key = apiKey.trim();
+  const cached = openRouterSpeechModelCache.get(cacheKeyFor(key));
+  if (cached) return cached;
+  const res = await cloudTtsFetch(
+    'https://openrouter.ai/api/v1/audio/speech/models',
+    {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${key}` },
+    },
+    'openrouter-tts',
+    30000,
+  );
+  const data = await res.json();
+  const models = parseOpenRouterSpeechModels(data);
+  if (models.length === 0) {
+    throw new Error('No OpenRouter speech model was found for this key.');
+  }
+  openRouterSpeechModelCache.set(cacheKeyFor(key), models);
+  return models;
 }
 
 const OPENAI_TTS_VOICES: Array<{ id: string; speakerName: string; styleName: string }> = [
@@ -329,6 +688,164 @@ export function formatKokoroVoiceOption(voiceId: string): TtsVoiceOption {
     styleName: 'Kokoro',
     label: voiceId,
   };
+}
+
+async function synthesizeGeminiTts(
+  req: SynthesizeRequest,
+  apiKey: string,
+): Promise<SynthesizeResponse> {
+  const voiceId = req.voiceId?.trim() ?? '';
+  let model = '';
+  let voice = '';
+  const sep = voiceId.indexOf('::');
+  if (sep >= 0) {
+    model = voiceId.slice(0, sep).trim();
+    voice = voiceId.slice(sep + 2).trim();
+  } else {
+    voice = voiceId;
+  }
+  if (!model) {
+    const models = await listGeminiTtsModels(apiKey);
+    model = models[0];
+  }
+  if (!voice) voice = 'Zephyr';
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const res = await cloudTtsFetch(
+    endpoint,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: req.text }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+          },
+        },
+      }),
+    },
+    'gemini-tts',
+  );
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{
+          inlineData?: { mimeType?: string; data?: string };
+          inline_data?: { mime_type?: string; mimeType?: string; data?: string };
+        }>;
+      };
+    }>;
+  };
+  let inlineData: { mimeType?: string; data?: string } | undefined;
+  for (const part of data.candidates?.[0]?.content?.parts ?? []) {
+    const candidate = part.inlineData ?? part.inline_data;
+    if (candidate?.data) {
+      inlineData = {
+        mimeType: candidate.mimeType ?? part.inline_data?.mime_type,
+        data: candidate.data,
+      };
+      break;
+    }
+  }
+  if (!inlineData?.data) {
+    throw new Error('Gemini TTS returned no audio.');
+  }
+  const raw = Buffer.from(inlineData.data, 'base64');
+  if (raw.length === 0) throw new Error('Gemini TTS returned empty audio.');
+  if (raw.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return { audioBase64: raw.toString('base64'), mimeType: 'audio/wav' };
+  }
+  const rate = sampleRateFromMimeType(inlineData.mimeType, 24000);
+  const wav = buildPcmWavBuffer(raw, rate);
+  return { audioBase64: wav.toString('base64'), mimeType: 'audio/wav' };
+}
+
+async function synthesizeOpenRouterTts(
+  req: SynthesizeRequest,
+  apiKey: string,
+): Promise<SynthesizeResponse> {
+  const voiceId = req.voiceId?.trim() || 'qwen/qwen3-tts-1.7b::ryan';
+  const sep = voiceId.indexOf('::');
+  const model = (sep >= 0 ? voiceId.slice(0, sep) : voiceId).trim();
+  let voice = (sep >= 0 ? voiceId.slice(sep + 2) : '').trim();
+
+  let models: OpenRouterSpeechModelInfo[] | null = null;
+  try {
+    models = await listOpenRouterSpeechModels(apiKey);
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (/key was refused|No credit left|limits the speed/.test(err.message) ||
+        /No OpenRouter speech model/.test(err.message))
+    ) {
+      if (!/No OpenRouter speech model/.test(err.message)) throw err;
+    }
+  }
+  const info = models?.find((item) => item.id === model);
+  if (!voice) {
+    voice = info?.voices[0] ?? (model === 'qwen/qwen3-tts-1.7b' ? 'ryan' : '');
+  }
+  if (!voice) throw new Error('OpenRouter TTS voice is not specified.');
+
+  const formats = info?.formats ?? [];
+  const chosenFormat =
+    formats.find((f) => f.toLowerCase() === 'wav') ??
+    formats.find((f) => f.toLowerCase() === 'mp3') ??
+    formats.find((f) => f.toLowerCase() === 'pcm') ??
+    'wav';
+
+  const body: Record<string, unknown> = {
+    model,
+    input: req.text,
+    voice,
+    response_format: chosenFormat,
+  };
+  if (info?.supportsSpeed) {
+    body.speed = Math.max(0.25, Math.min(4.0, req.speedScale));
+  }
+
+  const res = await cloudTtsFetch(
+    'https://openrouter.ai/api/v1/audio/speech',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+    },
+    'openrouter-tts',
+  );
+  const raw = Buffer.from(await res.arrayBuffer());
+  if (raw.length === 0) throw new Error('OpenRouter TTS returned empty audio.');
+  const contentType = res.headers.get('content-type') ?? '';
+  const formatLower = chosenFormat.toLowerCase();
+  if (raw.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return { audioBase64: raw.toString('base64'), mimeType: 'audio/wav' };
+  }
+  if (formatLower === 'mp3' || contentType.includes('mpeg') || contentType.includes('mp3')) {
+    const wav = await transcodeMp3BufferToWav(raw);
+    return { audioBase64: wav.toString('base64'), mimeType: 'audio/wav' };
+  }
+  if (
+    formatLower === 'pcm' ||
+    contentType.includes('pcm') ||
+    contentType.includes('l16')
+  ) {
+    const rate = sampleRateFromMimeType(contentType, 24000);
+    const wav = buildPcmWavBuffer(raw, rate);
+    return { audioBase64: wav.toString('base64'), mimeType: 'audio/wav' };
+  }
+  if (contentType.includes('wav')) {
+    return { audioBase64: raw.toString('base64'), mimeType: 'audio/wav' };
+  }
+  const wav = await transcodeMp3BufferToWav(raw);
+  return { audioBase64: wav.toString('base64'), mimeType: 'audio/wav' };
 }
 
 export async function checkTtsEngine(
@@ -467,6 +984,30 @@ export async function checkTtsEngine(
     };
   }
 
+  if (engine === 'gemini-tts') {
+    if (!auth?.geminiApiKey) {
+      return {
+        engine,
+        connected: false,
+        baseUrl: target,
+        error: 'Gemini APIキーが未設定です。「AI・配役」タブで設定してください。',
+      };
+    }
+    return { engine, connected: true, version: '多言語対応', baseUrl: target };
+  }
+
+  if (engine === 'openrouter-tts') {
+    if (!auth?.openrouterApiKey) {
+      return {
+        engine,
+        connected: false,
+        baseUrl: target,
+        error: 'OpenRouter APIキーが未設定です。「AI・配役」タブで設定してください。',
+      };
+    }
+    return { engine, connected: true, version: '多言語対応', baseUrl: target };
+  }
+
   try {
     if (isVoicevoxCompatible(engine)) {
       const res = await fetchWithTimeout(`${target}/version`, {}, 3000);
@@ -593,6 +1134,40 @@ export async function getTtsVoices(
       styleName: v.styleName,
       label: `${v.speakerName}（${v.styleName}）`,
     }));
+  }
+
+  if (engine === 'gemini-tts') {
+    if (!auth?.geminiApiKey) return [];
+    const models = await listGeminiTtsModels(auth.geminiApiKey);
+    const options: TtsVoiceOption[] = [];
+    for (const model of models) {
+      for (const voice of GEMINI_TTS_VOICES) {
+        options.push({
+          id: `${model}::${voice}`,
+          speakerName: voice,
+          styleName: model,
+          label: `${voice}（${model}）`,
+        });
+      }
+    }
+    return options;
+  }
+
+  if (engine === 'openrouter-tts') {
+    if (!auth?.openrouterApiKey) return [];
+    const models = await listOpenRouterSpeechModels(auth.openrouterApiKey);
+    const options: TtsVoiceOption[] = [];
+    for (const model of models) {
+      for (const voice of model.voices) {
+        options.push({
+          id: `${model.id}::${voice}`,
+          speakerName: voice,
+          styleName: model.id,
+          label: `${voice}（${model.id}）`,
+        });
+      }
+    }
+    return options;
   }
 
   if (isVoicevoxCompatible(engine)) {
@@ -751,7 +1326,7 @@ export async function synthesizeSpeech(
     const voice = voicePart || 'nova';
     const speed = Math.max(0.25, Math.min(4.0, req.speedScale));
 
-    const synthRes = await fetchWithTimeout(
+    const synthRes = await cloudTtsFetch(
       `${target}/audio/speech`,
       {
         method: 'POST',
@@ -767,19 +1342,29 @@ export async function synthesizeSpeech(
           response_format: 'wav',
         }),
       },
+      'openai-tts',
       60000,
     );
-
-    if (!synthRes.ok) {
-      const errText = await synthRes.text().catch(() => '');
-      throw new Error(`OpenAI TTS 合成失敗 (HTTP ${synthRes.status}): ${errText.slice(0, 300)}`);
-    }
 
     const arrayBuffer = await synthRes.arrayBuffer();
     return {
       audioBase64: Buffer.from(arrayBuffer).toString('base64'),
       mimeType: 'audio/wav',
     };
+  }
+
+  if (req.engine === 'gemini-tts') {
+    if (!auth?.geminiApiKey) {
+      throw new Error('Gemini APIキーが設定されていません。「AI・配役」タブで登録してください。');
+    }
+    return withCloudTtsLimit(() => synthesizeGeminiTts(req, auth.geminiApiKey!));
+  }
+
+  if (req.engine === 'openrouter-tts') {
+    if (!auth?.openrouterApiKey) {
+      throw new Error('OpenRouter APIキーが設定されていません。「AI・配役」タブで登録してください。');
+    }
+    return withCloudTtsLimit(() => synthesizeOpenRouterTts(req, auth.openrouterApiKey!));
   }
 
   if (isVoicevoxCompatible(req.engine)) {

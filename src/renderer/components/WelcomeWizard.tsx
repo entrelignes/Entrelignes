@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ExternalLink, Loader2, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import type {
+  AiProviderId,
   AiSettingsPublic,
   LibraryBookSummary,
   MachineInfo,
@@ -10,9 +11,11 @@ import type {
   SetupRecommendation,
   TtsEngineId,
 } from '@shared/types';
+import { providerDisplayName } from '@shared/aiProviders';
 import { QWEN_MODEL_DEFAULT, QWEN_MODEL_SMALL } from '@shared/qwenModels';
 import { UI_LOCALES, useI18n, type MessageKey } from '../i18n';
 import { useLibraryStorage } from '../useLibraryStorage';
+import { ApiKeyRows } from './ApiKeyRows';
 import { StarterBooksRow } from './StarterBooksRow';
 import {
   PlamoModelList,
@@ -33,13 +36,23 @@ interface WelcomeWizardProps {
   aiSettings: AiSettingsPublic;
   onSaveAiSettings: (req: SaveAiSettingsRequest) => Promise<boolean>;
   onApplyVoice: (engine: TtsEngineId, qwenModel?: QwenModelId) => void;
+  onImportBookPackage: () => Promise<void> | void;
   currentVoiceEngine?: TtsEngineId;
   currentQwenModel?: QwenModelId;
 }
 
 type VoiceChoice = 'online' | 'qwen' | 'qwen-small';
-type TranslationChoice = 'gemini' | 'plamo' | 'not-now';
-type WizardStepId = 'welcome' | 'purpose' | 'books' | 'mac' | 'voices' | 'translation' | 'done';
+type StartChoice = 'received' | 'online' | 'local';
+type TranslationChoice = AiProviderId | 'not-now';
+type WizardStepId =
+  | 'welcome'
+  | 'start'
+  | 'keys'
+  | 'books'
+  | 'mac'
+  | 'voices'
+  | 'translation'
+  | 'done';
 
 const QWEN_VOICE_COMMANDS = [
   'curl -LsSf https://astral.sh/uv/install.sh | sh',
@@ -68,8 +81,10 @@ function voiceChoiceFromCurrent(
 
 function translationChoiceFromCurrent(settings: AiSettingsPublic): TranslationChoice | null {
   if (settings.translationProvider === 'plamo') return 'plamo';
-  if (settings.translationProvider === 'gemini') return 'gemini';
-  return null;
+  if (settings.translationProvider === 'deepl' || settings.translationProvider === 'local') {
+    return null;
+  }
+  return settings.translationProvider;
 }
 
 export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
@@ -84,20 +99,20 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
   aiSettings,
   onSaveAiSettings,
   onApplyVoice,
+  onImportBookPackage,
   currentVoiceEngine,
   currentQwenModel,
 }) => {
   const { locale, setLocale, t } = useI18n();
-  const [stepIndex, setStepIndex] = useState(0);
+  const [stepId, setStepId] = useState<WizardStepId>('welcome');
+  const [startChoice, setStartChoice] = useState<StartChoice>('received');
+  const [showStarters, setShowStarters] = useState(false);
   const [machineInfo, setMachineInfo] = useState<MachineInfo | null>(null);
   const [machineLoading, setMachineLoading] = useState(false);
   const [machineError, setMachineError] = useState(false);
   const [voiceChoice, setVoiceChoice] = useState<VoiceChoice | null>(null);
   const [translationChoice, setTranslationChoice] = useState<TranslationChoice | null>(null);
   const [plamoSize, setPlaMoSize] = useState<PlamoSize>('8b');
-  const [geminiKeyInput, setGeminiKeyInput] = useState('');
-  const [savingKey, setSavingKey] = useState(false);
-  const [keySaved, setKeySaved] = useState(false);
   const [qwenInstalling, setQwenInstalling] = useState(false);
   const [plamoInstalling, setPlaMoInstalling] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
@@ -123,14 +138,19 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     active: open && canChooseLibrary,
   });
 
-  const steps = useMemo<WizardStepId[]>(
-    () =>
-      canChooseLibrary
-        ? ['welcome', 'purpose', 'books', 'mac', 'voices', 'translation', 'done']
-        : ['welcome', 'purpose', 'mac', 'voices', 'translation', 'done'],
-    [canChooseLibrary],
-  );
-  const currentStep = steps[Math.min(stepIndex, steps.length - 1)];
+  const steps = useMemo<WizardStepId[]>(() => {
+    if (startChoice === 'online') {
+      return canChooseLibrary
+        ? ['welcome', 'start', 'keys', 'books', 'done']
+        : ['welcome', 'start', 'keys', 'done'];
+    }
+    if (startChoice === 'local') {
+      return ['welcome', 'start', 'mac', 'voices', 'translation', 'done'];
+    }
+    return ['welcome', 'start'];
+  }, [startChoice, canChooseLibrary]);
+  const currentStep = steps.includes(stepId) ? stepId : steps[0];
+  const stepIndex = Math.max(0, steps.indexOf(currentStep));
 
   const recommendation = useMemo(
     () => (machineInfo ? recommendSetupLocal(machineInfo) : null),
@@ -139,12 +159,11 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setStepIndex(0);
+    setStepId('welcome');
+    setStartChoice('received');
+    setShowStarters(false);
     setMachineInfo(null);
     setMachineError(false);
-    setGeminiKeyInput('');
-    setSavingKey(false);
-    setKeySaved(false);
     setQwenInstalling(false);
     setPlaMoInstalling(false);
     setConfirmLeaveOpen(false);
@@ -212,20 +231,10 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     [onSaveAiSettings, plamoSize],
   );
 
-  const handleSaveGeminiKey = useCallback(async () => {
-    const key = geminiKeyInput.trim();
-    if (!key || savingKey) return;
-    setSavingKey(true);
-    try {
-      const ok = await onSaveAiSettings({ geminiApiKey: key, translationProvider: 'gemini' });
-      if (ok) {
-        setGeminiKeyInput('');
-        setKeySaved(true);
-      }
-    } finally {
-      setSavingKey(false);
-    }
-  }, [geminiKeyInput, onSaveAiSettings, savingKey]);
+  const handleOpenElbook = useCallback(async () => {
+    await onImportBookPackage();
+    onClose();
+  }, [onImportBookPackage, onClose]);
 
   const anyInstalling = qwenInstalling || plamoInstalling;
 
@@ -267,9 +276,21 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
   }, [open, confirmLeaveOpen, anyInstalling, onClose]);
 
 
-  const goNext = () => setStepIndex((prev) => Math.min(prev + 1, steps.length - 1));
-  const goBack = () => setStepIndex((prev) => Math.max(0, prev - 1));
-  const skipStep = goNext;
+  const goNext = () => {
+    const next = steps[Math.min(stepIndex + 1, steps.length - 1)];
+    setStepId(next);
+  };
+  const goBack = () => {
+    const prev = steps[Math.max(0, stepIndex - 1)];
+    setStepId(prev);
+  };
+  const skipStep = () => {
+    if (currentStep === 'start' && startChoice === 'received') {
+      requestClose();
+      return;
+    }
+    goNext();
+  };
 
   const languageOptions = useMemo(() => {
     const first = ['en', 'fr', 'ja'];
@@ -291,8 +312,10 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     switch (step) {
       case 'welcome':
         return 'Entrelignes';
-      case 'purpose':
-        return t('welcome.purposeTitle');
+      case 'start':
+        return t('welcome.startTitle');
+      case 'keys':
+        return t('welcome.keysTitle');
       case 'books':
         return t('welcome.booksTitle');
       case 'mac':
@@ -336,11 +359,10 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     if (translationChoice === 'gemini') return t('welcome.translationGemini');
     if (translationChoice === 'plamo') return `${t('welcome.translationPlamo')} · PLaMo ${plamoSize.toUpperCase()}`;
     if (translationChoice === 'not-now') return t('welcome.translationNotNow');
+    if (translationChoice) return providerDisplayName(translationChoice);
     return t('welcome.notSet');
   };
 
-  const geminiLink = 'https://aistudio.google.com/apikey';
-  const hasSavedGeminiKey = aiSettings.hasGeminiKey || keySaved;
   const activeQwenModel =
     voiceChoice === 'qwen-small'
       ? QWEN_MODEL_SMALL
@@ -408,19 +430,92 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
             </div>
           )}
 
-          {currentStep === 'purpose' && (
+          {currentStep === 'start' && (
             <div className="space-y-4">
-              <p className="text-[13px] leading-relaxed text-slate-300">
-                {t('welcome.purposeP1')}
+              <div>
+                <h2 className="text-lg font-bold text-slate-100">{t('welcome.startTitle')}</h2>
+                <p className="mt-1 text-[13px] leading-relaxed text-slate-300">
+                  {t('welcome.startPurpose')}
+                </p>
+              </div>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartChoice('received');
+                    onClose();
+                  }}
+                  className={radioCardClass(startChoice === 'received')}
+                >
+                  <div className="font-semibold text-slate-100">
+                    {t('welcome.startReceivedTitle')}
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
+                    {t('welcome.startReceivedDesc')}
+                  </div>
+                </button>
+                {startChoice === 'received' && (
+                  <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenElbook()}
+                        className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500"
+                      >
+                        {t('welcome.startOpenElbook')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowStarters(true)}
+                        className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-100 hover:bg-slate-700"
+                      >
+                        {t('welcome.startTryClassic')}
+                      </button>
+                    </div>
+                    {showStarters && <StarterBooksRow onLoadUrl={onLoadUrl} />}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setStartChoice('online')}
+                  className={radioCardClass(startChoice === 'online')}
+                >
+                  <div className="font-semibold text-slate-100">
+                    {t('welcome.startOnlineTitle')}
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
+                    {t('welcome.startOnlineDesc')}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStartChoice('local')}
+                  className={radioCardClass(startChoice === 'local')}
+                >
+                  <div className="font-semibold text-slate-100">
+                    {t('welcome.startLocalTitle')}
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
+                    {t('welcome.startLocalDesc')}
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {currentStep === 'keys' && (
+            <div className="space-y-4">
+              <h2 className="text-lg font-bold text-slate-100">{t('welcome.keysTitle')}</h2>
+              <ApiKeyRows
+                aiSettings={aiSettings}
+                onSaveAiSettings={onSaveAiSettings}
+                onOpenExternalUrl={(url) => void window.aozoraApi.openExternalUrl(url)}
+                onSelectVoice={(engine) => onApplyVoice(engine)}
+                onKeySaved={(provider) => setTranslationChoice(provider)}
+              />
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                {t('welcome.keysWhatIsKey')}
               </p>
-              <p className="text-[13px] leading-relaxed text-slate-300">
-                {t('welcome.purposeP2')}
-              </p>
-              <ul className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-[13px] text-slate-200">
-                <li>{t('welcome.purposeBullet1')}</li>
-                <li>{t('welcome.purposeBullet2')}</li>
-                <li>{t('welcome.purposeBullet3')}</li>
-              </ul>
             </div>
           )}
 
@@ -593,66 +688,6 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
               <div>
                 <button
                   type="button"
-                  onClick={() => applyTranslationChoice('gemini')}
-                  className={radioCardClass(translationChoice === 'gemini')}
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-100">
-                      {t('welcome.translationGemini')}
-                    </span>
-                    {recommendedTranslation === 'gemini' && (
-                      <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                        {t('welcome.recommended')}
-                      </span>
-                    )}
-                  </div>
-                </button>
-                {translationChoice === 'gemini' && (
-                  <div className="mt-2 space-y-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
-                    <p className="leading-relaxed text-slate-300">
-                      {t('welcome.translationGeminiHow')}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void window.aozoraApi.openExternalUrl(geminiLink)}
-                      className="inline-flex items-center gap-1.5 text-[11px] text-indigo-300 hover:underline"
-                    >
-                      {t('welcome.translationGeminiLink')}
-                      <ExternalLink className="h-3 w-3" />
-                    </button>
-                    <div className="flex flex-wrap gap-2">
-                      <input
-                        type="password"
-                        value={geminiKeyInput}
-                        onChange={(e) => {
-                          setGeminiKeyInput(e.target.value);
-                          setKeySaved(false);
-                        }}
-                        placeholder={t('welcome.translationKeyPlaceholder')}
-                        className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={!geminiKeyInput.trim() || savingKey}
-                        onClick={() => void handleSaveGeminiKey()}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-                      >
-                        {savingKey ? '…' : t('welcome.translationSaveKey')}
-                      </button>
-                    </div>
-                    {hasSavedGeminiKey && (
-                      <p className="flex items-center gap-1.5 text-[11px] text-emerald-300">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {t('welcome.translationKeySaved')}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <button
-                  type="button"
                   onClick={() => {
                     plamoTouchedRef.current = true;
                     applyTranslationChoice('plamo');
@@ -768,38 +803,36 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
               type="button"
               onClick={goBack}
               disabled={stepIndex === 0}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:invisible"
+              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
             >
               {t('welcome.back')}
             </button>
-            {currentStep !== 'done' && (
-              <button
-                type="button"
-                onClick={requestClose}
-                className="text-xs text-slate-400 underline-offset-2 hover:text-slate-200 hover:underline"
-              >
-                {t('welcome.finishNow')}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={requestClose}
+              className="text-xs text-slate-400 underline-offset-2 hover:text-slate-200 hover:underline"
+            >
+              {t('welcome.finishNow')}
+            </button>
           </div>
           <div className="flex items-center gap-2">
-            {currentStep !== 'done' && (
-              <button
-                type="button"
-                onClick={skipStep}
-                className="rounded-lg px-3 py-2 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-              >
-                {t('welcome.skip')}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={currentStep === 'done' ? requestClose : skipStep}
+              className="rounded-lg px-3 py-2 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+            >
+              {t('welcome.skip')}
+            </button>
             {currentStep !== 'done' ? (
-              <button
-                type="button"
-                onClick={goNext}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
-              >
-                {t('welcome.next')}
-              </button>
+              !(currentStep === 'start' && startChoice === 'received') && (
+                <button
+                  type="button"
+                  onClick={goNext}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                >
+                  {t('welcome.next')}
+                </button>
+              )
             ) : (
               <button
                 type="button"

@@ -248,20 +248,40 @@ export interface LocalToolInstallResult {
   logPath?: string;
 }
 
-export type AiProviderId = 'gemini' | 'openai' | 'deepl' | 'local' | 'plamo';
-export type LlmProviderId = 'gemini' | 'openai' | 'local';
+export type AiProviderId =
+  | 'gemini'
+  | 'openai'
+  | 'openrouter'
+  | 'ollama-cloud'
+  | 'anthropic'
+  | 'deepl'
+  | 'local'
+  | 'plamo';
+export type LlmProviderId =
+  | 'gemini'
+  | 'openai'
+  | 'openrouter'
+  | 'ollama-cloud'
+  | 'anthropic'
+  | 'local';
 
 export interface AiSettingsPublic {
   llmProvider: LlmProviderId;
   translationProvider: AiProviderId;
   geminiModel: string;
   openaiModel: string;
+  openrouterModel: string;
+  ollamaCloudModel: string;
+  anthropicModel: string;
   localBaseUrl: string;
   localModel: string;
   plamoBaseUrl: string;
   plamoModel: string;
   hasGeminiKey: boolean;
   hasOpenAiKey: boolean;
+  hasOpenRouterKey: boolean;
+  hasOllamaCloudKey: boolean;
+  hasAnthropicKey: boolean;
   hasDeepLKey: boolean;
   hasLocalApiKey: boolean;
 }
@@ -271,6 +291,9 @@ export interface SaveAiSettingsRequest {
   translationProvider?: AiProviderId;
   geminiModel?: string;
   openaiModel?: string;
+  openrouterModel?: string;
+  ollamaCloudModel?: string;
+  anthropicModel?: string;
   localBaseUrl?: string;
   localModel?: string;
   plamoBaseUrl?: string;
@@ -278,8 +301,22 @@ export interface SaveAiSettingsRequest {
   /** 空文字なら削除、undefinedなら変更なし */
   geminiApiKey?: string;
   openaiApiKey?: string;
+  openrouterApiKey?: string;
+  ollamaCloudApiKey?: string;
+  anthropicApiKey?: string;
   deeplApiKey?: string;
   localApiKey?: string;
+}
+
+export interface AiKeyTestResult {
+  ok: boolean;
+  reason?: string;
+}
+
+export interface AiModelListResult {
+  ok: boolean;
+  models: string[];
+  reason?: string;
 }
 
 export interface LocalAiCheckResult {
@@ -916,6 +953,8 @@ export interface AozoraApi {
   installAivisLocalModel: (baseUrl?: string) => Promise<AivisModelInstallResult | null>;
   getAiSettings: () => Promise<AiSettingsPublic>;
   saveAiSettings: (req: SaveAiSettingsRequest) => Promise<AiSettingsPublic>;
+  testAiKey: (provider: AiProviderId, key?: string) => Promise<AiKeyTestResult>;
+  listAiModels: (provider: AiProviderId) => Promise<AiModelListResult>;
   checkLocalAi: (baseUrl?: string, apiKeyOverride?: string) => Promise<LocalAiCheckResult>;
   listPlamoModels: (baseUrl?: string) => Promise<PlamoModelsResult>;
   runAutoCast: (doc: AozoraDocument, targetLang?: string) => Promise<AutoCastResult>;

@@ -1,9 +1,11 @@
 import os from 'node:os';
 import type {
+  AiProviderId,
   AiTaskProgressEvent,
   AozoraDocument,
   AutoCastResult,
   CastCharacter,
+  LlmProviderId,
   LocalAiCheckResult,
   SuggestedReadingEntry,
   SuggestReadingsResult,
@@ -12,7 +14,12 @@ import type {
   TranslateDocumentRequest,
   TranslateDocumentResult,
 } from '../../src/shared/types';
+import { paidHttpStatusMessage } from '../../src/shared/aiProviders';
 import { orderFromStart } from '../../src/shared/preparation';
+import {
+  OLLAMA_CLOUD_FALLBACK_MODEL,
+  resolveModelForProvider,
+} from './aiKeysService';
 
 export { orderFromStart } from '../../src/shared/preparation';
 import type { ResolvedAiSecrets } from './settingsStore';
@@ -259,12 +266,15 @@ async function callGeminiJson(
   onRetry?: RetryOptions['onRetry'],
   taskState?: AiTaskState,
 ): Promise<string> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const res = await fetchWithRetry(
     endpoint,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemInstruction }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
@@ -279,6 +289,8 @@ async function callGeminiJson(
   );
 
   if (!res.ok) {
+    const mapped = paidHttpStatusMessage('gemini', res.status);
+    if (mapped) throw new Error(mapped);
     const errText = await res.text().catch(() => '');
     throw new Error(`Gemini API エラー (HTTP ${res.status}): ${errText.slice(0, 300)}`);
   }
@@ -323,6 +335,8 @@ async function callOpenAiJson(
   );
 
   if (!res.ok) {
+    const mapped = paidHttpStatusMessage('openai', res.status);
+    if (mapped) throw new Error(mapped);
     const errText = await res.text().catch(() => '');
     throw new Error(`OpenAI API エラー (HTTP ${res.status}): ${errText.slice(0, 300)}`);
   }
@@ -333,6 +347,168 @@ async function callOpenAiJson(
   const text = data.choices?.[0]?.message?.content;
   if (!text) {
     throw new Error('OpenAI API から空の応答が返されました。');
+  }
+  return text;
+}
+
+async function callOpenRouterJson(
+  apiKey: string,
+  model: string,
+  systemInstruction: string,
+  userPrompt: string,
+  onRetry?: RetryOptions['onRetry'],
+  taskState?: AiTaskState,
+): Promise<string> {
+  const targetModel = await resolveModelForProvider('openrouter', model, apiKey);
+  const res = await fetchWithRetry(
+    'https://openrouter.ai/api/v1/chat/completions',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: targetModel,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    },
+    { onRetry, taskState },
+  );
+
+  if (!res.ok) {
+    const mapped = paidHttpStatusMessage('openrouter', res.status);
+    if (mapped) throw new Error(mapped);
+    const errText = await res.text().catch(() => '');
+    throw new Error(`OpenRouter API エラー (HTTP ${res.status}): ${errText.slice(0, 300)}`);
+  }
+
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const text = data.choices?.[0]?.message?.content;
+  if (!text) {
+    throw new Error('OpenRouter API から空の応答が返されました。');
+  }
+  return text;
+}
+
+async function callOllamaCloudJson(
+  apiKey: string,
+  model: string,
+  systemInstruction: string,
+  userPrompt: string,
+  onRetry?: RetryOptions['onRetry'],
+  taskState?: AiTaskState,
+): Promise<string> {
+  const endpoint = 'https://ollama.com/api/chat';
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+  };
+  const send = async (targetModel: string) =>
+    fetchWithRetry(
+      endpoint,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: targetModel,
+          stream: false,
+          think: false,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: userPrompt },
+          ],
+          options: { temperature: 0.2 },
+        }),
+      },
+      { onRetry, taskState },
+    );
+
+  let targetModel = await resolveModelForProvider('ollama-cloud', model, apiKey);
+  let res = await send(targetModel);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    const missingModel =
+      res.status === 404 ||
+      (/model/i.test(errText) &&
+        /not found|not exist|does not exist|unknown|no such|pull/i.test(errText));
+    if (missingModel && targetModel !== OLLAMA_CLOUD_FALLBACK_MODEL) {
+      targetModel = OLLAMA_CLOUD_FALLBACK_MODEL;
+      res = await send(targetModel);
+      if (!res.ok) {
+        const mapped = paidHttpStatusMessage('ollama-cloud', res.status);
+        if (mapped) throw new Error(mapped);
+        const retryText = await res.text().catch(() => '');
+        throw new Error(
+          `Ollama Cloud API エラー (HTTP ${res.status}): ${retryText.slice(0, 300)}`,
+        );
+      }
+    } else {
+      const mapped = paidHttpStatusMessage('ollama-cloud', res.status);
+      if (mapped) throw new Error(mapped);
+      throw new Error(`Ollama Cloud API エラー (HTTP ${res.status}): ${errText.slice(0, 300)}`);
+    }
+  }
+
+  const data = (await res.json()) as { message?: { content?: string } };
+  const text = data.message?.content;
+  if (!text) {
+    throw new Error('Ollama Cloud API から空の応答が返されました。');
+  }
+  return text;
+}
+
+async function callAnthropicJson(
+  apiKey: string,
+  model: string,
+  systemInstruction: string,
+  userPrompt: string,
+  onRetry?: RetryOptions['onRetry'],
+  taskState?: AiTaskState,
+): Promise<string> {
+  const targetModel = await resolveModelForProvider('anthropic', model, apiKey);
+  const res = await fetchWithRetry(
+    'https://api.anthropic.com/v1/messages',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: targetModel,
+        max_tokens: 8192,
+        temperature: 0.2,
+        system: systemInstruction,
+        messages: [{ role: 'user', content: userPrompt }],
+      }),
+    },
+    { onRetry, taskState },
+  );
+
+  if (!res.ok) {
+    const mapped = paidHttpStatusMessage('anthropic', res.status);
+    if (mapped) throw new Error(mapped);
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Claude API エラー (HTTP ${res.status}): ${errText.slice(0, 300)}`);
+  }
+
+  const data = (await res.json()) as {
+    content?: Array<{ type?: string; text?: string }>;
+  };
+  const text = (data.content ?? [])
+    .filter((block) => block.type === 'text' || typeof block.text === 'string')
+    .map((block) => block.text ?? '')
+    .join('');
+  if (!text.trim()) {
+    throw new Error('Claude API から空の応答が返されました。');
   }
   return text;
 }
@@ -576,43 +752,92 @@ async function callLlmJson(
   onRetry?: RetryOptions['onRetry'],
   taskState?: AiTaskState,
 ): Promise<string> {
-  if (secrets.llmProvider === 'local') {
-    return callLocalOpenAiJson(
-      secrets.localBaseUrl,
-      secrets.localModel,
-      secrets.localApiKey,
-      systemInstruction,
-      userPrompt,
-      onRetry,
-      taskState,
-    );
-  }
-
-  if (secrets.llmProvider === 'openai') {
-    if (!secrets.openaiApiKey) {
-      throw new Error('OpenAI APIキーが設定されていません。「AI配役」タブで登録してください。');
+  const provider: LlmProviderId = secrets.llmProvider;
+  switch (provider) {
+    case 'local':
+      return callLocalOpenAiJson(
+        secrets.localBaseUrl,
+        secrets.localModel,
+        secrets.localApiKey,
+        systemInstruction,
+        userPrompt,
+        onRetry,
+        taskState,
+      );
+    case 'openai': {
+      if (!secrets.openaiApiKey) {
+        throw new Error('OpenAI APIキーが設定されていません。「AI配役」タブで登録してください。');
+      }
+      return callOpenAiJson(
+        secrets.openaiApiKey,
+        secrets.openaiModel,
+        systemInstruction,
+        userPrompt,
+        onRetry,
+        taskState,
+      );
     }
-    return callOpenAiJson(
-      secrets.openaiApiKey,
-      secrets.openaiModel,
-      systemInstruction,
-      userPrompt,
-      onRetry,
-      taskState,
-    );
+    case 'gemini': {
+      if (!secrets.geminiApiKey) {
+        throw new Error('Gemini APIキーが設定されていません。「AI配役」タブで登録してください。');
+      }
+      return callGeminiJson(
+        secrets.geminiApiKey,
+        secrets.geminiModel,
+        systemInstruction,
+        userPrompt,
+        onRetry,
+        taskState,
+      );
+    }
+    case 'openrouter': {
+      if (!secrets.openrouterApiKey) {
+        throw new Error(
+          'OpenRouter APIキーが設定されていません。「AI配役」タブで登録してください。',
+        );
+      }
+      return callOpenRouterJson(
+        secrets.openrouterApiKey,
+        secrets.openrouterModel,
+        systemInstruction,
+        userPrompt,
+        onRetry,
+        taskState,
+      );
+    }
+    case 'ollama-cloud': {
+      if (!secrets.ollamaCloudApiKey) {
+        throw new Error(
+          'Ollama Cloud APIキーが設定されていません。「AI配役」タブで登録してください。',
+        );
+      }
+      return callOllamaCloudJson(
+        secrets.ollamaCloudApiKey,
+        secrets.ollamaCloudModel,
+        systemInstruction,
+        userPrompt,
+        onRetry,
+        taskState,
+      );
+    }
+    case 'anthropic': {
+      if (!secrets.anthropicApiKey) {
+        throw new Error('Claude APIキーが設定されていません。「AI配役」タブで登録してください。');
+      }
+      return callAnthropicJson(
+        secrets.anthropicApiKey,
+        secrets.anthropicModel,
+        systemInstruction,
+        userPrompt,
+        onRetry,
+        taskState,
+      );
+    }
+    default: {
+      const exhaustive: never = provider;
+      throw new Error(`未対応の翻訳プロバイダーです: ${String(exhaustive)}`);
+    }
   }
-
-  if (!secrets.geminiApiKey) {
-    throw new Error('Gemini APIキーが設定されていません。「AI配役」タブで登録してください。');
-  }
-  return callGeminiJson(
-    secrets.geminiApiKey,
-    secrets.geminiModel,
-    systemInstruction,
-    userPrompt,
-    onRetry,
-    taskState,
-  );
 }
 
 // ============================================================
@@ -855,6 +1080,8 @@ async function translateBatchWithDeepL(
   );
 
   if (!res.ok) {
+    const mapped = paidHttpStatusMessage('deepl', res.status);
+    if (mapped) throw new Error(mapped);
     const errText = await res.text().catch(() => '');
     throw new Error(`DeepL API エラー (HTTP ${res.status}): ${errText.slice(0, 300)}`);
   }
@@ -890,6 +1117,30 @@ function lineNeedsTranslation(
   onlyMissing: boolean,
 ): boolean {
   return !onlyMissing || !line.translations?.[lang]?.trim();
+}
+
+function translationProviderToLlmProvider(provider: AiProviderId): LlmProviderId | null {
+  switch (provider) {
+    case 'gemini':
+      return 'gemini';
+    case 'openai':
+      return 'openai';
+    case 'openrouter':
+      return 'openrouter';
+    case 'ollama-cloud':
+      return 'ollama-cloud';
+    case 'anthropic':
+      return 'anthropic';
+    case 'local':
+      return 'local';
+    case 'deepl':
+    case 'plamo':
+      return null;
+    default: {
+      const exhaustive: never = provider;
+      throw new Error(`未対応の翻訳プロバイダーです: ${String(exhaustive)}`);
+    }
+  }
 }
 
 async function runTranslateDocumentLangs(
@@ -1021,16 +1272,25 @@ async function runTranslateDocumentLangs(
   const isLocal = secrets.translationProvider === 'local';
   // JSON途切れ・レート制限を避けるためLLMは15行ずつ安全に処理（ローカルAIはクールダウン不要）
   const CHUNK_SIZE = isDeepL ? 35 : isLocal ? 12 : 15;
-  const CHUNK_COOLDOWN_MS = isLocal ? 0 : isDeepL ? 300 : 1200;
+  const isNewCloudProvider =
+    secrets.translationProvider === 'openrouter' ||
+    secrets.translationProvider === 'ollama-cloud' ||
+    secrets.translationProvider === 'anthropic';
+  const CHUNK_COOLDOWN_MS = isLocal
+    ? 0
+    : isDeepL
+      ? 300
+      : isNewCloudProvider
+        ? 200
+        : 1200;
 
+  const llmProvider = translationProviderToLlmProvider(secrets.translationProvider);
+  if (!isDeepL && !llmProvider) {
+    throw new Error(`未対応の翻訳プロバイダーです: ${String(secrets.translationProvider)}`);
+  }
   const llmSecrets: ResolvedAiSecrets = {
     ...secrets,
-    llmProvider:
-      secrets.translationProvider === 'local'
-        ? 'local'
-        : secrets.translationProvider === 'openai'
-          ? 'openai'
-          : 'gemini',
+    llmProvider: llmProvider ?? 'gemini',
   };
 
   const langConfigs: Record<string, { systemPrompt: string; langDisplay: string }> = {};

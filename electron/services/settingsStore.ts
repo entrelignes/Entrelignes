@@ -13,6 +13,9 @@ interface StoredSettingsFile {
   translationProvider: AiProviderId;
   geminiModel: string;
   openaiModel: string;
+  openrouterModel: string;
+  ollamaCloudModel: string;
+  anthropicModel: string;
   localBaseUrl: string;
   localModel: string;
   plamoBaseUrl: string;
@@ -20,6 +23,9 @@ interface StoredSettingsFile {
   encryptedKeys: {
     gemini?: string;
     openai?: string;
+    openrouter?: string;
+    ollamaCloud?: string;
+    anthropic?: string;
     deepl?: string;
     local?: string;
   };
@@ -27,6 +33,9 @@ interface StoredSettingsFile {
   plainKeys?: {
     gemini?: string;
     openai?: string;
+    openrouter?: string;
+    ollamaCloud?: string;
+    anthropic?: string;
     deepl?: string;
     local?: string;
   };
@@ -37,12 +46,18 @@ export interface ResolvedAiSecrets {
   translationProvider: AiProviderId;
   geminiModel: string;
   openaiModel: string;
+  openrouterModel: string;
+  ollamaCloudModel: string;
+  anthropicModel: string;
   localBaseUrl: string;
   localModel: string;
   plamoBaseUrl: string;
   plamoModel: string;
   geminiApiKey?: string;
   openaiApiKey?: string;
+  openrouterApiKey?: string;
+  ollamaCloudApiKey?: string;
+  anthropicApiKey?: string;
   deeplApiKey?: string;
   localApiKey?: string;
 }
@@ -62,6 +77,9 @@ const DEFAULT_STORED: StoredSettingsFile = {
   translationProvider: 'gemini',
   geminiModel: DEFAULT_GEMINI_MODEL,
   openaiModel: 'gpt-4o-mini',
+  openrouterModel: '',
+  ollamaCloudModel: 'deepseek-v4.1-flash:1214',
+  anthropicModel: '',
   localBaseUrl: DEFAULT_LOCAL_BASE_URL,
   localModel: '',
   plamoBaseUrl: DEFAULT_PLAMO_BASE_URL,
@@ -116,6 +134,10 @@ async function readStore(filePath: string): Promise<StoredSettingsFile> {
       ...DEFAULT_STORED,
       ...parsed,
       geminiModel,
+      openrouterModel: parsed.openrouterModel?.trim() ?? '',
+      ollamaCloudModel:
+        parsed.ollamaCloudModel?.trim() || DEFAULT_STORED.ollamaCloudModel,
+      anthropicModel: parsed.anthropicModel?.trim() ?? '',
       localBaseUrl: parsed.localBaseUrl?.trim() || DEFAULT_LOCAL_BASE_URL,
       localModel: parsed.localModel?.trim() ?? '',
       plamoBaseUrl: parsed.plamoBaseUrl?.trim() || DEFAULT_PLAMO_BASE_URL,
@@ -158,12 +180,24 @@ export async function getResolvedAiSecrets(userDataDir: string): Promise<Resolve
     translationProvider: stored.translationProvider,
     geminiModel: stored.geminiModel,
     openaiModel: stored.openaiModel,
+    openrouterModel: stored.openrouterModel,
+    ollamaCloudModel: stored.ollamaCloudModel,
+    anthropicModel: stored.anthropicModel,
     localBaseUrl: stored.localBaseUrl,
     localModel: stored.localModel,
     plamoBaseUrl: stored.plamoBaseUrl,
     plamoModel: stored.plamoModel,
     geminiApiKey: decryptSecret(stored.encryptedKeys.gemini, stored.plainKeys?.gemini),
     openaiApiKey: decryptSecret(stored.encryptedKeys.openai, stored.plainKeys?.openai),
+    openrouterApiKey: decryptSecret(
+      stored.encryptedKeys.openrouter,
+      stored.plainKeys?.openrouter,
+    ),
+    ollamaCloudApiKey: decryptSecret(
+      stored.encryptedKeys.ollamaCloud,
+      stored.plainKeys?.ollamaCloud,
+    ),
+    anthropicApiKey: decryptSecret(stored.encryptedKeys.anthropic, stored.plainKeys?.anthropic),
     deeplApiKey: decryptSecret(stored.encryptedKeys.deepl, stored.plainKeys?.deepl),
     localApiKey: decryptSecret(stored.encryptedKeys.local, stored.plainKeys?.local),
   };
@@ -176,12 +210,18 @@ export async function getPublicAiSettings(userDataDir: string): Promise<AiSettin
     translationProvider: resolved.translationProvider,
     geminiModel: resolved.geminiModel,
     openaiModel: resolved.openaiModel,
+    openrouterModel: resolved.openrouterModel,
+    ollamaCloudModel: resolved.ollamaCloudModel,
+    anthropicModel: resolved.anthropicModel,
     localBaseUrl: resolved.localBaseUrl,
     localModel: resolved.localModel,
     plamoBaseUrl: resolved.plamoBaseUrl,
     plamoModel: resolved.plamoModel,
     hasGeminiKey: Boolean(resolved.geminiApiKey),
     hasOpenAiKey: Boolean(resolved.openaiApiKey),
+    hasOpenRouterKey: Boolean(resolved.openrouterApiKey),
+    hasOllamaCloudKey: Boolean(resolved.ollamaCloudApiKey),
+    hasAnthropicKey: Boolean(resolved.anthropicApiKey),
     hasDeepLKey: Boolean(resolved.deeplApiKey),
     hasLocalApiKey: Boolean(resolved.localApiKey),
   };
@@ -225,6 +265,12 @@ async function doSaveAiSettings(
   if (req.translationProvider) stored.translationProvider = req.translationProvider;
   if (req.geminiModel?.trim()) stored.geminiModel = req.geminiModel.trim();
   if (req.openaiModel?.trim()) stored.openaiModel = req.openaiModel.trim();
+  if (req.openrouterModel !== undefined) stored.openrouterModel = req.openrouterModel.trim();
+  if (req.ollamaCloudModel !== undefined) {
+    stored.ollamaCloudModel =
+      req.ollamaCloudModel.trim() || DEFAULT_STORED.ollamaCloudModel;
+  }
+  if (req.anthropicModel !== undefined) stored.anthropicModel = req.anthropicModel.trim();
   if (req.localBaseUrl !== undefined) {
     stored.localBaseUrl = req.localBaseUrl.trim() || DEFAULT_LOCAL_BASE_URL;
   }
@@ -239,7 +285,14 @@ async function doSaveAiSettings(
   }
 
   const updateKey = (
-    slot: 'gemini' | 'openai' | 'deepl' | 'local',
+    slot:
+      | 'gemini'
+      | 'openai'
+      | 'openrouter'
+      | 'ollamaCloud'
+      | 'anthropic'
+      | 'deepl'
+      | 'local',
     incoming: string | undefined,
   ) => {
     if (incoming === undefined) return;
@@ -268,6 +321,9 @@ async function doSaveAiSettings(
 
   updateKey('gemini', req.geminiApiKey);
   updateKey('openai', req.openaiApiKey);
+  updateKey('openrouter', req.openrouterApiKey);
+  updateKey('ollamaCloud', req.ollamaCloudApiKey);
+  updateKey('anthropic', req.anthropicApiKey);
   updateKey('deepl', req.deeplApiKey);
   updateKey('local', req.localApiKey);
 

@@ -6,9 +6,37 @@ export interface TranslationEngineOption {
   hintKey:
     | 'wizard.engine.gemini.hint'
     | 'wizard.engine.openai.hint'
+    | 'wizard.engine.openrouter.hint'
+    | 'wizard.engine.ollamaCloud.hint'
+    | 'wizard.engine.anthropic.hint'
     | 'wizard.engine.deepl.hint'
     | 'wizard.engine.local.hint'
     | 'wizard.engine.plamo.hint';
+}
+
+export function isTranslationProviderConfigured(
+  provider: AiProviderId,
+  aiSettings: AiSettingsPublic,
+): boolean {
+  switch (provider) {
+    case 'gemini':
+      return aiSettings.hasGeminiKey;
+    case 'openai':
+      return aiSettings.hasOpenAiKey;
+    case 'openrouter':
+      return aiSettings.hasOpenRouterKey;
+    case 'ollama-cloud':
+      return aiSettings.hasOllamaCloudKey;
+    case 'anthropic':
+      return aiSettings.hasAnthropicKey;
+    case 'deepl':
+      return aiSettings.hasDeepLKey;
+    case 'local':
+    case 'plamo':
+      return true;
+    default:
+      return false;
+  }
 }
 
 export function getConfiguredTranslationEngines(
@@ -20,6 +48,27 @@ export function getConfiguredTranslationEngines(
   }
   if (aiSettings.hasOpenAiKey) {
     options.push({ id: 'openai', label: 'OpenAI', hintKey: 'wizard.engine.openai.hint' });
+  }
+  if (aiSettings.hasOpenRouterKey) {
+    options.push({
+      id: 'openrouter',
+      label: 'OpenRouter',
+      hintKey: 'wizard.engine.openrouter.hint',
+    });
+  }
+  if (aiSettings.hasOllamaCloudKey) {
+    options.push({
+      id: 'ollama-cloud',
+      label: 'Ollama Cloud',
+      hintKey: 'wizard.engine.ollamaCloud.hint',
+    });
+  }
+  if (aiSettings.hasAnthropicKey) {
+    options.push({
+      id: 'anthropic',
+      label: 'Claude',
+      hintKey: 'wizard.engine.anthropic.hint',
+    });
   }
   if (aiSettings.hasDeepLKey) {
     options.push({ id: 'deepl', label: 'DeepL', hintKey: 'wizard.engine.deepl.hint' });
@@ -45,6 +94,12 @@ export function translationModelForEngine(
       return aiSettings.geminiModel || undefined;
     case 'openai':
       return aiSettings.openaiModel || undefined;
+    case 'openrouter':
+      return aiSettings.openrouterModel || undefined;
+    case 'ollama-cloud':
+      return aiSettings.ollamaCloudModel || undefined;
+    case 'anthropic':
+      return aiSettings.anthropicModel || undefined;
     case 'local':
       return aiSettings.localModel || undefined;
     case 'plamo':
@@ -60,6 +115,12 @@ export function translationEngineLabel(engine: string): string {
       return 'Gemini';
     case 'openai':
       return 'OpenAI';
+    case 'openrouter':
+      return 'OpenRouter';
+    case 'ollama-cloud':
+      return 'Ollama Cloud';
+    case 'anthropic':
+      return 'Claude';
     case 'deepl':
       return 'DeepL';
     case 'plamo':

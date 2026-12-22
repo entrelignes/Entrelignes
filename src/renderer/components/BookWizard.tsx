@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Headphones, Languages, X } from 'lucide-react';
 import { bookLanguage } from '@shared/bookLanguage';
-import { TTS_ENGINE_PRESETS, type TtsEngineId } from '@shared/ttsEngines';
+import { TTS_ENGINE_PRESETS, isTtsEngineAvailable, type TtsEngineId } from '@shared/ttsEngines';
+import {
+  countLinesAndCharacters,
+  isPaidTranslationProvider,
+  isPaidTtsEngine,
+  providerDisplayName,
+} from '@shared/aiProviders';
 import { getLocalizedEngineName, getLocalizedVoiceLabel } from '@shared/ttsEngineLocales';
 import { resolveVoiceForLanguage } from '@shared/ttsVoiceMatcher';
 import type {
@@ -191,16 +197,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   );
   const selectedEngineOption =
     configuredEngines.find((item) => item.id === engine) ?? configuredEngines[0];
-  const engineLabel =
-    engine === 'local'
-      ? t('bookSettings.engineLocal')
-      : engine === 'plamo'
-        ? 'PLaMo'
-        : engine === 'gemini'
-          ? 'Gemini'
-          : engine === 'openai'
-            ? 'OpenAI'
-            : 'DeepL';
+  const engineLabel = engine === 'local' ? t('bookSettings.engineLocal') : providerDisplayName(engine);
   const voiceLabel =
     voices.find((v) => v.id === audioVoiceId)?.label || audioVoiceId || '—';
   const selectedVoice = voices.find((v) => v.id === audioVoiceId);
@@ -211,6 +208,18 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   const willPrepareAudio = audioEnabled && prepareAudioNow;
   const lineCount = doc.lines.length;
   const formattedCount = new Intl.NumberFormat(locale).format(lineCount);
+  const billingCounts = countLinesAndCharacters(
+    doc.lines.map((line) => line.displayText.trim()).filter(Boolean),
+  );
+  const billingNotice = (provider: AiProviderId | TtsEngineId): string =>
+    t('billing.notice', {
+      lines: String(billingCounts.lines),
+      characters: String(billingCounts.characters),
+      provider: providerDisplayName(provider),
+    });
+  const availableAudioPresets = TTS_ENGINE_PRESETS.filter((preset) =>
+    isTtsEngineAvailable(preset.id, aiSettings, audioEngine),
+  );
   const formatList = (items: string[]): string => {
     if (items.length === 0) return '';
     if (items.length === 1) return items[0];
@@ -497,6 +506,11 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                 />
                 {t('wizard.translateNow')}
               </label>
+              {willTranslate && isPaidTranslationProvider(engine) && (
+                <p className="text-[11px] leading-relaxed text-amber-300">
+                  {billingNotice(engine)}
+                </p>
+              )}
             </div>
           )}
 
@@ -526,12 +540,17 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                       onChange={(e) => handleAudioEngineChange(e.target.value as TtsEngineId)}
                       className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 focus:border-indigo-500 focus:outline-none"
                     >
-                      {TTS_ENGINE_PRESETS.map((preset) => (
+                      {availableAudioPresets.map((preset) => (
                         <option key={preset.id} value={preset.id}>
                           {getLocalizedEngineName(preset, locale)}
                         </option>
                       ))}
                     </select>
+                    {audioEngine === 'openai-tts' && (
+                      <span className="block text-[11px] leading-relaxed text-amber-300">
+                        {t('openai.endsWarning')}
+                      </span>
+                    )}
                   </label>
                   <label className="block space-y-1.5">
                     <span className="text-slate-300">{t('wizard.audioVoice')}</span>
@@ -580,6 +599,11 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                     />
                     <span>{t('wizard.prepareAudioNow')}</span>
                   </label>
+                  {prepareAudioNow && isPaidTtsEngine(audioEngine) && (
+                    <p className="text-[11px] leading-relaxed text-amber-300">
+                      {billingNotice(audioEngine)}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -593,6 +617,16 @@ export const BookWizard: React.FC<BookWizardProps> = ({
               <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-sm leading-relaxed text-slate-200">
                 {summary}
               </p>
+              {willTranslate && isPaidTranslationProvider(engine) && (
+                <p className="text-[11px] leading-relaxed text-amber-300">
+                  {billingNotice(engine)}
+                </p>
+              )}
+              {willPrepareAudio && isPaidTtsEngine(audioEngine) && (
+                <p className="text-[11px] leading-relaxed text-amber-300">
+                  {billingNotice(audioEngine)}
+                </p>
+              )}
               {estimatedTime && (
                 <p className="text-[11px] text-slate-400">
                   {t('wizard.estimatedTime', { time: estimatedTime })}

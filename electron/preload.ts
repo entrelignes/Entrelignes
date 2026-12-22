@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
+  AiProviderId,
   AiTaskProgressEvent,
   AozoraApi,
   AozoraBrowseAuthorsQuery,
@@ -78,6 +79,9 @@ const api: AozoraApi = {
     ipcRenderer.invoke('aivis:installLocalModel', baseUrl),
   getAiSettings: () => ipcRenderer.invoke('ai:getSettings'),
   saveAiSettings: (req: SaveAiSettingsRequest) => ipcRenderer.invoke('ai:saveSettings', req),
+  testAiKey: (provider: AiProviderId, key?: string) =>
+    ipcRenderer.invoke('aiKeys:test', provider, key),
+  listAiModels: (provider: AiProviderId) => ipcRenderer.invoke('aiKeys:listModels', provider),
   checkLocalAi: (baseUrl?: string, apiKeyOverride?: string) =>
     ipcRenderer.invoke('ai:checkLocal', baseUrl, apiKeyOverride),
   listPlamoModels: (baseUrl?: string) =>

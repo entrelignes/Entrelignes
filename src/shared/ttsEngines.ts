@@ -10,7 +10,9 @@ export type TtsEngineId =
   | 'qwen-local'
   | 'edge-tts'
   | 'google-tts'
-  | 'openai-tts';
+  | 'openai-tts'
+  | 'gemini-tts'
+  | 'openrouter-tts';
 
 export interface TtsEnginePreset {
   id: TtsEngineId;
@@ -22,6 +24,8 @@ export interface TtsEnginePreset {
   supportsAivisHub?: boolean;
   supportsStyleWeight?: boolean;
   requiresOpenAiKey?: boolean;
+  requiresGeminiKey?: boolean;
+  requiresOpenRouterKey?: boolean;
   isMultilingual?: boolean;
 }
 
@@ -134,6 +138,26 @@ export const TTS_ENGINE_PRESETS: TtsEnginePreset[] = [
     requiresOpenAiKey: true,
     isMultilingual: true,
   },
+  {
+    id: 'gemini-tts',
+    name: 'Gemini TTS（有料・多言語対応）',
+    shortName: 'Gemini TTS',
+    defaultUrl: 'https://generativelanguage.googleapis.com',
+    description: 'Google Gemini の多言語クラウド音声（APIキーが必要）',
+    guideHint: '「AI・配役」タブで Gemini APIキーを登録すると利用できます。',
+    requiresGeminiKey: true,
+    isMultilingual: true,
+  },
+  {
+    id: 'openrouter-tts',
+    name: 'OpenRouter TTS（有料・多言語対応）',
+    shortName: 'OpenRouter TTS',
+    defaultUrl: 'https://openrouter.ai/api/v1',
+    description: 'OpenRouter 経由の多言語クラウド音声（Qwen TTS など）',
+    guideHint: '「AI・配役」タブで OpenRouter APIキーを登録すると利用できます。',
+    requiresOpenRouterKey: true,
+    isMultilingual: true,
+  },
 ];
 
 export const DEFAULT_ENGINE_URLS: Record<TtsEngineId, string> = TTS_ENGINE_PRESETS.reduce(
@@ -146,4 +170,20 @@ export const DEFAULT_ENGINE_URLS: Record<TtsEngineId, string> = TTS_ENGINE_PRESE
 
 export function getEnginePreset(engineId: TtsEngineId): TtsEnginePreset {
   return TTS_ENGINE_PRESETS.find((e) => e.id === engineId) ?? TTS_ENGINE_PRESETS[0];
+}
+
+export interface TtsKeyAvailability {
+  hasGeminiKey?: boolean;
+  hasOpenRouterKey?: boolean;
+}
+
+export function isTtsEngineAvailable(
+  engineId: TtsEngineId,
+  availability: TtsKeyAvailability,
+  currentEngine?: TtsEngineId,
+): boolean {
+  if (engineId === currentEngine) return true;
+  if (engineId === 'gemini-tts') return Boolean(availability.hasGeminiKey);
+  if (engineId === 'openrouter-tts') return Boolean(availability.hasOpenRouterKey);
+  return true;
 }

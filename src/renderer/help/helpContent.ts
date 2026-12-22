@@ -18,6 +18,7 @@ export const HELP_TOPIC_IDS = [
   'finding-books',
   'preparing-a-book',
   'translations',
+  'keys',
   'listening',
   'hover-dictionary',
   'reading-notes',
@@ -204,6 +205,40 @@ const EN_TOPICS: HelpTopic[] = [
           '[ja>en]',
           '猫耳 => cat ears',
           '先輩 => senpai',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'keys',
+    title: 'Online services and keys',
+    sections: [
+      {
+        heading: 'What each service can do',
+        paragraphs: [
+          'Gemini: translation and voice. Create a key at https://aistudio.google.com/apikey.',
+          'OpenRouter: translation and voice. Create a key at https://openrouter.ai/keys.',
+          'Ollama Cloud: translation only. Create a key at https://ollama.com/settings/keys.',
+          'Claude (Anthropic): translation only. Create a key at https://platform.claude.com/settings/keys.',
+          'OpenAI: translation only in this version; its voice service ends on 6 January 2027. Create a key at https://platform.openai.com/api-keys.',
+        ],
+      },
+      {
+        heading: 'What is sent',
+        paragraphs: [
+          'When you translate or prepare audio with an online service, the app sends the text of the book lines to that provider. Nothing is sent unless you run one of these actions.',
+        ],
+      },
+      {
+        heading: 'Who pays',
+        paragraphs: [
+          'Each online service is billed to the owner of the key you entered. The app shows the number of lines and characters before a paid action, but does not estimate a price. Free online voices (Microsoft Edge and Google) need no key and cost nothing.',
+        ],
+      },
+      {
+        heading: 'Removing a key',
+        paragraphs: [
+          'Open Settings → AI services, open the provider row and click Remove key. The key is erased from this Mac; you can also revoke it on the provider’s website.',
         ],
       },
     ],
@@ -623,6 +658,40 @@ const FR_TOPICS: HelpTopic[] = [
     ],
   },
   {
+    id: 'keys',
+    title: 'Services en ligne et clés',
+    sections: [
+      {
+        heading: 'Ce que chaque service permet',
+        paragraphs: [
+          'Gemini : traduction et voix. Créez une clé sur https://aistudio.google.com/apikey.',
+          'OpenRouter : traduction et voix. Créez une clé sur https://openrouter.ai/keys.',
+          'Ollama Cloud : traduction uniquement. Créez une clé sur https://ollama.com/settings/keys.',
+          'Claude (Anthropic) : traduction uniquement. Créez une clé sur https://platform.claude.com/settings/keys.',
+          'OpenAI : traduction uniquement dans cette version ; son service de voix s’arrête le 6 janvier 2027. Créez une clé sur https://platform.openai.com/api-keys.',
+        ],
+      },
+      {
+        heading: 'Ce qui est envoyé',
+        paragraphs: [
+          'Quand vous traduisez ou préparez l’audio avec un service en ligne, l’application envoie le texte des lignes du livre à ce fournisseur. Rien n’est envoyé tant que vous ne lancez pas cette action.',
+        ],
+      },
+      {
+        heading: 'Qui paie',
+        paragraphs: [
+          'Chaque service en ligne est facturé au propriétaire de la clé que vous avez saisie. L’application affiche le nombre de lignes et de caractères avant une action payante, sans estimer de prix. Les voix en ligne gratuites (Microsoft Edge et Google) ne demandent aucune clé et ne coûtent rien.',
+        ],
+      },
+      {
+        heading: 'Supprimer une clé',
+        paragraphs: [
+          'Ouvrez Réglages → Services IA, ouvrez la ligne du fournisseur puis cliquez sur Supprimer la clé. La clé est effacée de ce Mac ; vous pouvez aussi la révoquer sur le site du fournisseur.',
+        ],
+      },
+    ],
+  },
+  {
     id: 'listening',
     title: 'Écoute',
     sections: [
@@ -1033,6 +1102,40 @@ const JA_TOPICS: HelpTopic[] = [
           '例:',
         ],
         code: ['# 用語集', '[ja>en]', '猫耳 => cat ears', '先輩 => senpai'],
+      },
+    ],
+  },
+  {
+    id: 'keys',
+    title: 'オンラインサービスとキー',
+    sections: [
+      {
+        heading: '各サービスのできること',
+        paragraphs: [
+          'Gemini: 翻訳と音声。https://aistudio.google.com/apikey でキーを作れます。',
+          'OpenRouter: 翻訳と音声。https://openrouter.ai/keys でキーを作れます。',
+          'Ollama Cloud: 翻訳のみ。https://ollama.com/settings/keys でキーを作れます。',
+          'Claude（Anthropic）: 翻訳のみ。https://platform.claude.com/settings/keys でキーを作れます。',
+          'OpenAI: このバージョンでは翻訳のみで、音声サービスは2027年1月6日に終了します。https://platform.openai.com/api-keys でキーを作れます。',
+        ],
+      },
+      {
+        heading: '送信されるもの',
+        paragraphs: [
+          'オンラインサービスで翻訳や音声準備を行うと、本の各行のテキストがそのプロバイダーに送信されます。これらの操作を実行しない限り、何も送信されません。',
+        ],
+      },
+      {
+        heading: '誰に請求されるか',
+        paragraphs: [
+          'オンラインサービスの料金は、入力したキーの持ち主に請求されます。アプリは有料の操作の前に「行数」と「文字数」を表示しますが、金額の見積もりはしません。無料のオンライン音声（Microsoft Edge・Google）はキー不要で料金もかかりません。',
+        ],
+      },
+      {
+        heading: 'キーの削除',
+        paragraphs: [
+          '「設定」→「AI サービス」を開き、プロバイダーの行を開いて「キーを削除」をクリックします。キーはこのMacから消去されます。プロバイダーのサイトで無効化することもできます。',
+        ],
       },
     ],
   },

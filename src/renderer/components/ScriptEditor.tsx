@@ -150,6 +150,7 @@ interface ScriptEditorProps {
   onUpdateLineCharacter: (lineId: string, character: string) => void;
   onOpenExportModal: () => void;
   prepareAudio: PrepareAudioState | null;
+  prepareAudioNotice?: string | null;
   bookJobRunning?: boolean;
   bookJobProgress?: BookJobProgress | null;
   translatingLangs?: string[];
@@ -260,6 +261,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onUpdateLineCharacter,
   onOpenExportModal,
   prepareAudio,
+  prepareAudioNotice,
   bookJobRunning = false,
   bookJobProgress = null,
   translatingLangs = [],
@@ -1912,6 +1914,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         </div>
         )}
       </header>
+
+      {prepareAudioNotice && (
+        <div className="border-b border-amber-500/20 bg-amber-950/20 px-6 py-1.5 text-[11px] leading-relaxed text-amber-200">
+          {prepareAudioNotice}
+        </div>
+      )}
 
       {/* 表示設定バー（フォント・文字サイズ・3段カード表示切替） */}
       {!displaySettings.displayToolbarCollapsed && (

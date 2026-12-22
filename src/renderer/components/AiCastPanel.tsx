@@ -30,6 +30,7 @@ import type {
   TtsVoiceOption,
 } from '@shared/types';
 import { useI18n } from '../i18n';
+import { ApiKeyRows } from './ApiKeyRows';
 import { PlamoModelList } from './PlamoModelList';
 
 interface AiCastPanelProps {
@@ -43,10 +44,12 @@ interface AiCastPanelProps {
   onAutoAssignVoices: () => void;
   onRunAutoCast: () => Promise<void>;
   engine: TtsEngineId;
+  onSelectVoice?: (engine: TtsEngineId) => void;
   speechLang: SpeechLang;
   translationLang: string;
   onTranslationLangChange: (lang: string) => void;
   onRunTranslate: (onlyMissing: boolean) => Promise<void>;
+  translationBillingNotice?: string | null;
   aiRunning: boolean;
   aiProgress: AiTaskProgressEvent | null;
   bookJobRunning?: boolean;
@@ -76,10 +79,12 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   onAutoAssignVoices,
   onRunAutoCast,
   engine,
+  onSelectVoice,
   speechLang,
   translationLang,
   onTranslationLangChange,
   onRunTranslate,
+  translationBillingNotice,
   aiRunning,
   aiProgress,
   bookJobRunning = false,
@@ -92,6 +97,9 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   const [showKeyForm, setShowKeyForm] = useState(
     !aiSettings.hasGeminiKey &&
       !aiSettings.hasOpenAiKey &&
+      !aiSettings.hasOpenRouterKey &&
+      !aiSettings.hasOllamaCloudKey &&
+      !aiSettings.hasAnthropicKey &&
       !aiSettings.hasDeepLKey &&
       aiSettings.translationProvider !== 'local' &&
       aiSettings.translationProvider !== 'plamo',
@@ -100,8 +108,6 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   const [translationProvider, setTranslationProvider] = useState<AiProviderId>(
     aiSettings.translationProvider,
   );
-  const [geminiModel, setGeminiModel] = useState(aiSettings.geminiModel);
-  const [openaiModel, setOpenaiModel] = useState(aiSettings.openaiModel);
   const [localBaseUrl, setLocalBaseUrl] = useState(aiSettings.localBaseUrl);
   const [localModel, setLocalModel] = useState(aiSettings.localModel);
   const [localKeyInput, setLocalKeyInput] = useState('');
@@ -113,16 +119,12 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   const [checkingPlamo, setCheckingPlamo] = useState(false);
   const [plamoCheckResult, setPlamoCheckResult] = useState<PlamoModelsResult | null>(null);
 
-  const [geminiKeyInput, setGeminiKeyInput] = useState('');
-  const [openaiKeyInput, setOpenaiKeyInput] = useState('');
   const [deeplKeyInput, setDeeplKeyInput] = useState('');
   const [savingKeys, setSavingKeys] = useState(false);
 
   useEffect(() => {
     setLlmProvider(aiSettings.llmProvider);
     setTranslationProvider(aiSettings.translationProvider);
-    setGeminiModel(aiSettings.geminiModel);
-    setOpenaiModel(aiSettings.openaiModel);
     setLocalBaseUrl(aiSettings.localBaseUrl);
     setLocalModel(aiSettings.localModel);
     setPlamoBaseUrl(aiSettings.plamoBaseUrl);
@@ -130,8 +132,6 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   }, [
     aiSettings.llmProvider,
     aiSettings.translationProvider,
-    aiSettings.geminiModel,
-    aiSettings.openaiModel,
     aiSettings.localBaseUrl,
     aiSettings.localModel,
     aiSettings.plamoBaseUrl,
@@ -187,21 +187,15 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
       const saved = await onSaveAiSettings({
         llmProvider,
         translationProvider,
-        geminiModel,
-        openaiModel,
         localBaseUrl,
         localModel,
         plamoBaseUrl,
         plamoModel,
-        geminiApiKey: geminiKeyInput ? geminiKeyInput : undefined,
-        openaiApiKey: openaiKeyInput ? openaiKeyInput : undefined,
         deeplApiKey: deeplKeyInput ? deeplKeyInput : undefined,
         localApiKey: localKeyInput ? localKeyInput : undefined,
       });
       // 保存に失敗したときは、入力したキーを消さずに残す（打ち直さなくて済むように）
       if (!saved) return;
-      setGeminiKeyInput('');
-      setOpenaiKeyInput('');
       setDeeplKeyInput('');
       setLocalKeyInput('');
     } finally {
@@ -209,9 +203,7 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
     }
   };
 
-  const handleClearKey = async (
-    slot: 'geminiApiKey' | 'openaiApiKey' | 'deeplApiKey' | 'localApiKey',
-  ) => {
+  const handleClearKey = async (slot: 'deeplApiKey' | 'localApiKey') => {
     setSavingKeys(true);
     try {
       await onSaveAiSettings({ [slot]: '' });
@@ -392,6 +384,9 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
             {t('ai.translateAll')}
           </button>
         </div>
+        {translationBillingNotice && (
+          <p className="text-[11px] leading-relaxed text-amber-300">{translationBillingNotice}</p>
+        )}
       </div>
 
       {/* 3. APIキー＆プロバイダー設定（OS暗号化保存） */}
@@ -428,6 +423,15 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
                 >
                   <option value="gemini">Gemini</option>
                   <option value="openai">OpenAI</option>
+                  {aiSettings.hasOpenRouterKey && (
+                    <option value="openrouter">OpenRouter</option>
+                  )}
+                  {aiSettings.hasOllamaCloudKey && (
+                    <option value="ollama-cloud">Ollama Cloud</option>
+                  )}
+                  {aiSettings.hasAnthropicKey && (
+                    <option value="anthropic">Claude</option>
+                  )}
                   <option value="local">{t('ai.localTitle')}</option>
                 </select>
               </div>
@@ -440,6 +444,15 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
                 >
                   <option value="gemini">Gemini</option>
                   <option value="openai">OpenAI</option>
+                  {aiSettings.hasOpenRouterKey && (
+                    <option value="openrouter">OpenRouter</option>
+                  )}
+                  {aiSettings.hasOllamaCloudKey && (
+                    <option value="ollama-cloud">Ollama Cloud</option>
+                  )}
+                  {aiSettings.hasAnthropicKey && (
+                    <option value="anthropic">Claude</option>
+                  )}
                   <option value="deepl">DeepL API</option>
                   <option value="local">{t('ai.localTitle')}</option>
                   <option value="plamo">{t('ai.plamoTitle')}</option>
@@ -616,28 +629,12 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
               )}
             </div>
 
-            {/* Gemini Key */}
-            <KeyInputRow
-              label="Gemini API Key"
-              configured={aiSettings.hasGeminiKey}
-              value={geminiKeyInput}
-              onChange={setGeminiKeyInput}
-              onClear={() => void handleClearKey('geminiApiKey')}
-              placeholder="AIza..."
-            />
-
-            {/* OpenAI Key */}
-            <KeyInputRow
-              label={
-                locale === 'ja'
-                  ? 'OpenAI API Key (翻訳・多言語TTS)'
-                  : 'OpenAI API Key (Translation / TTS)'
-              }
-              configured={aiSettings.hasOpenAiKey}
-              value={openaiKeyInput}
-              onChange={setOpenaiKeyInput}
-              onClear={() => void handleClearKey('openaiApiKey')}
-              placeholder="sk-..."
+            <ApiKeyRows
+              aiSettings={aiSettings}
+              onSaveAiSettings={onSaveAiSettings}
+              onOpenExternalUrl={(url) => void window.aozoraApi.openExternalUrl(url)}
+              settingsMode
+              onSelectVoice={onSelectVoice}
             />
 
             {/* DeepL Key */}
@@ -653,32 +650,6 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
               onClear={() => void handleClearKey('deeplApiKey')}
               placeholder="xxxxxxxx-xxxx-...:fx"
             />
-
-            {/* モデル名 */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label className="block text-slate-400">
-                  {locale === 'ja' ? 'Geminiモデル' : 'Gemini Model'}
-                </label>
-                <input
-                  type="text"
-                  value={geminiModel}
-                  onChange={(e) => setGeminiModel(e.target.value)}
-                  className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[10px] text-slate-200"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-slate-400">
-                  {locale === 'ja' ? 'OpenAIモデル' : 'OpenAI Model'}
-                </label>
-                <input
-                  type="text"
-                  value={openaiModel}
-                  onChange={(e) => setOpenaiModel(e.target.value)}
-                  className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[10px] text-slate-200"
-                />
-              </div>
-            </div>
 
             <button
               type="submit"

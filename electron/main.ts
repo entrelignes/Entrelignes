@@ -19,6 +19,7 @@ import { isQwenModelId, QWEN_MODEL_DEFAULT } from '../src/shared/qwenModels';
 import { BUILTIN_DEMO_TEXT } from '../src/shared/samples';
 import type {
   AddBookResult,
+  AiProviderId,
   AozoraBrowseAuthorsQuery,
   AozoraBrowseWorksQuery,
   AozoraDocument,
@@ -156,6 +157,7 @@ import {
   getResolvedAiSecrets,
   saveAiSettings,
 } from './services/settingsStore';
+import { clearAiModelCache, listAiModels, testAiKey } from './services/aiKeysService';
 import {
   checkTtsEngine,
   getTtsVoices,
@@ -768,7 +770,39 @@ function registerIpcHandlers() {
 
   const getTtsAuth = async () => {
     const secrets = await getResolvedAiSecrets(getUserData());
-    return { openaiApiKey: secrets.openaiApiKey };
+    return {
+      openaiApiKey: secrets.openaiApiKey,
+      geminiApiKey: secrets.geminiApiKey,
+      openrouterApiKey: secrets.openrouterApiKey,
+    };
+  };
+
+  const savedKeyForProvider = (
+    secrets: Awaited<ReturnType<typeof getResolvedAiSecrets>>,
+    provider: AiProviderId,
+  ): string | undefined => {
+    switch (provider) {
+      case 'gemini':
+        return secrets.geminiApiKey;
+      case 'openai':
+        return secrets.openaiApiKey;
+      case 'openrouter':
+        return secrets.openrouterApiKey;
+      case 'ollama-cloud':
+        return secrets.ollamaCloudApiKey;
+      case 'anthropic':
+        return secrets.anthropicApiKey;
+      case 'deepl':
+        return secrets.deeplApiKey;
+      case 'local':
+        return secrets.localApiKey;
+      case 'plamo':
+        return undefined;
+      default: {
+        const exhaustive: never = provider;
+        return exhaustive;
+      }
+    }
   };
 
   ipcMain.handle('aozora:loadUrl', async (_event, url: string) => {
@@ -970,7 +1004,23 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('ai:saveSettings', async (_event, req: SaveAiSettingsRequest) => {
-    return saveAiSettings(getUserData(), req);
+    const result = await saveAiSettings(getUserData(), req);
+    clearAiModelCache();
+    return result;
+  });
+
+  ipcMain.handle(
+    'aiKeys:test',
+    async (_event, provider: AiProviderId, key?: string) => {
+      const secrets = await getResolvedAiSecrets(getUserData());
+      const targetKey = key !== undefined ? key : savedKeyForProvider(secrets, provider);
+      return testAiKey(provider, targetKey);
+    },
+  );
+
+  ipcMain.handle('aiKeys:listModels', async (_event, provider: AiProviderId) => {
+    const secrets = await getResolvedAiSecrets(getUserData());
+    return listAiModels(provider, savedKeyForProvider(secrets, provider));
   });
 
   ipcMain.handle(

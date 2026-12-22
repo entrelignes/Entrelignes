@@ -16,6 +16,8 @@ const ENGINE_NAMES: Record<'en' | 'fr', Record<TtsEngineId, string>> = {
     'edge-tts': 'Microsoft Edge TTS (Free)',
     'google-tts': 'Google TTS (Free)',
     'openai-tts': 'OpenAI TTS (Paid)',
+    'gemini-tts': 'Gemini TTS (Paid)',
+    'openrouter-tts': 'OpenRouter TTS (Paid)',
   },
   fr: {
     voicevox: 'VOICEVOX',
@@ -30,6 +32,8 @@ const ENGINE_NAMES: Record<'en' | 'fr', Record<TtsEngineId, string>> = {
     'edge-tts': 'Microsoft Edge TTS (gratuit)',
     'google-tts': 'Google TTS (gratuit)',
     'openai-tts': 'OpenAI TTS (payant)',
+    'gemini-tts': 'Gemini TTS (payant)',
+    'openrouter-tts': 'OpenRouter TTS (payant)',
   },
 };
 
@@ -38,7 +42,10 @@ interface EngineLocaleText {
   guideHint: string;
 }
 
-const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, EngineLocaleText>> = {
+const ENGINE_LOCALE_TEXTS: Record<
+  Exclude<UiLocale, 'ja'>,
+  Partial<Record<TtsEngineId, EngineLocaleText>>
+> = {
   en: {
     voicevox: {
       description: 'Popular Japanese TTS featuring Zundamon, Shikoku Metan, and more.',
@@ -87,6 +94,14 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
     'openai-tts': {
       description: 'Cloud multilingual neural TTS ideal for translated audiobooks.',
       guideHint: 'Register your OpenAI API key in the "AI" tab to use this engine.',
+    },
+    'gemini-tts': {
+      description: 'Google Gemini cloud multilingual voices (paid, API key required).',
+      guideHint: 'Register your Gemini API key in the "AI" tab to use this engine.',
+    },
+    'openrouter-tts': {
+      description: 'OpenRouter cloud multilingual voices such as Qwen TTS (paid, API key required).',
+      guideHint: 'Register your OpenRouter API key in the "AI" tab to use this engine.',
     },
   },
   zh: {
@@ -287,6 +302,14 @@ const ENGINE_LOCALE_TEXTS: Record<Exclude<UiLocale, 'ja'>, Record<TtsEngineId, E
     'openai-tts': {
       description: 'Voix neuronales cloud multilingues idéales pour les livres audio traduits.',
       guideHint: 'Enregistrez votre clé API OpenAI dans l’onglet « IA ».',
+    },
+    'gemini-tts': {
+      description: 'Voix cloud multilingues Google Gemini (payantes, clé API requise).',
+      guideHint: 'Enregistrez votre clé API Gemini dans l’onglet « IA ».',
+    },
+    'openrouter-tts': {
+      description: 'Voix cloud multilingues via OpenRouter, comme Qwen TTS (payantes, clé API requise).',
+      guideHint: 'Enregistrez votre clé API OpenRouter dans l’onglet « IA ».',
     },
   },
   es: {
@@ -500,13 +523,13 @@ export function getLocalizedEngineName(preset: TtsEnginePreset, locale: UiLocale
 export function getLocalizedEngineDescription(engineId: TtsEngineId, locale: UiLocale): string {
   const preset = getEnginePreset(engineId);
   if (locale === 'ja') return preset.description;
-  return ENGINE_LOCALE_TEXTS[locale]?.[engineId]?.description ?? ENGINE_LOCALE_TEXTS.en[engineId].description;
+  return ENGINE_LOCALE_TEXTS[locale]?.[engineId]?.description ?? ENGINE_LOCALE_TEXTS.en[engineId]?.description ?? preset.description;
 }
 
 export function getLocalizedEngineGuideHint(engineId: TtsEngineId, locale: UiLocale): string {
   const preset = getEnginePreset(engineId);
   if (locale === 'ja') return preset.guideHint;
-  return ENGINE_LOCALE_TEXTS[locale]?.[engineId]?.guideHint ?? ENGINE_LOCALE_TEXTS.en[engineId].guideHint;
+  return ENGINE_LOCALE_TEXTS[locale]?.[engineId]?.guideHint ?? ENGINE_LOCALE_TEXTS.en[engineId]?.guideHint ?? preset.guideHint;
 }
 
 const VOICE_LABEL_REPLACEMENTS: Array<[string, string]> = [

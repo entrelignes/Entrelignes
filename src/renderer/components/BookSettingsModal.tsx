@@ -9,7 +9,18 @@ import {
   removeLanguageTranslations,
   restoreTranslationVersion,
 } from '@shared/bookVersions';
-import { getEnginePreset, TTS_ENGINE_PRESETS, type TtsEngineId } from '@shared/ttsEngines';
+import {
+  getEnginePreset,
+  isTtsEngineAvailable,
+  TTS_ENGINE_PRESETS,
+  type TtsEngineId,
+} from '@shared/ttsEngines';
+import {
+  countLinesAndCharacters,
+  isPaidTranslationProvider,
+  isPaidTtsEngine,
+  providerDisplayName,
+} from '@shared/aiProviders';
 import { getLocalizedEngineName, getLocalizedVoiceLabel } from '@shared/ttsEngineLocales';
 import { resolveVoiceForLanguage } from '@shared/ttsVoiceMatcher';
 import type {
@@ -161,16 +172,16 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
 
   const engineName = (engine: string): string => {
     switch (engine) {
-      case 'gemini':
-        return 'Gemini';
-      case 'openai':
-        return 'OpenAI';
-      case 'deepl':
-        return 'DeepL';
-      case 'plamo':
-        return 'PLaMo';
       case 'local':
         return t('bookSettings.engineLocal');
+      case 'gemini':
+      case 'openai':
+      case 'openrouter':
+      case 'ollama-cloud':
+      case 'anthropic':
+      case 'deepl':
+      case 'plamo':
+        return providerDisplayName(engine);
       default:
         return engine;
     }
@@ -325,6 +336,18 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
 
   const jobRunning = bookJobRunning || Boolean(prepareAudio?.running);
   const jobBlockedTitle = jobRunning ? t('job.alreadyPreparing') : undefined;
+  const billingCounts = countLinesAndCharacters(
+    doc.lines.map((line) => line.displayText.trim()).filter(Boolean),
+  );
+  const billingNotice = (provider: AiProviderId | TtsEngineId): string =>
+    t('billing.notice', {
+      lines: String(billingCounts.lines),
+      characters: String(billingCounts.characters),
+      provider: providerDisplayName(provider),
+    });
+  const availableAudioPresets = TTS_ENGINE_PRESETS.filter((preset) =>
+    isTtsEngineAvailable(preset.id, aiSettings, voiceSettings.engine),
+  );
 
   const runBusy = async (action: () => Promise<void>) => {
     if (busy || jobRunning) return;
@@ -668,6 +691,11 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                       {t('bookSettings.start')}
                     </button>
                   </div>
+                  {isPaidTranslationProvider(redoEngine) && (
+                    <p className="text-[11px] leading-relaxed text-amber-300">
+                      {billingNotice(redoEngine)}
+                    </p>
+                  )}
                 </div>
               );
             })}
@@ -745,6 +773,11 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                     {t('bookSettings.start')}
                   </button>
                 </div>
+                {addLangs.length > 0 && isPaidTranslationProvider(addEngine) && (
+                  <p className="text-[11px] leading-relaxed text-amber-300">
+                    {billingNotice(addEngine)}
+                  </p>
+                )}
               </div>
             )}
           </section>
@@ -762,6 +795,11 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
               <div className="text-[11px] text-slate-200">
                 {currentEngineName} · {currentVoiceLabel} · {voiceSettings.speedScale.toFixed(1)}×
               </div>
+              {voiceSettings.engine === 'openai-tts' && (
+                <p className="text-[11px] leading-relaxed text-amber-300">
+                  {t('openai.endsWarning')}
+                </p>
+              )}
               <div className="text-[11px] text-slate-400">
                 {prepared.loading
                   ? '…'
@@ -770,6 +808,11 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                       total: prepared.total,
                     })}
               </div>
+              {isPaidTtsEngine(voiceSettings.engine) && (
+                <p className="text-[11px] leading-relaxed text-amber-300">
+                  {billingNotice(voiceSettings.engine)}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
@@ -806,7 +849,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                   disabled={busy}
                   className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-100 focus:border-indigo-500 focus:outline-none"
                 >
-                  {TTS_ENGINE_PRESETS.map((preset) => (
+                  {availableAudioPresets.map((preset) => (
                     <option key={preset.id} value={preset.id}>
                       {getLocalizedEngineName(preset, locale)}
                     </option>
@@ -844,6 +887,16 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                   </span>
                 </div>
               </div>
+              {audioFormEngine === 'openai-tts' && (
+                <p className="text-[11px] leading-relaxed text-amber-300">
+                  {t('openai.endsWarning')}
+                </p>
+              )}
+              {isPaidTtsEngine(audioFormEngine) && (
+                <p className="text-[11px] leading-relaxed text-amber-300">
+                  {billingNotice(audioFormEngine)}
+                </p>
+              )}
               <button
                 type="button"
                 disabled={busy || !audioFormVoiceId || jobRunning}

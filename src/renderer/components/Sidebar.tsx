@@ -28,7 +28,12 @@ import {
   getLocalizedEngineVersion,
   getLocalizedVoiceLabel,
 } from '@shared/ttsEngineLocales';
-import { getEnginePreset, TTS_ENGINE_PRESETS, type TtsEngineId } from '@shared/ttsEngines';
+import {
+  getEnginePreset,
+  isTtsEngineAvailable,
+  TTS_ENGINE_PRESETS,
+  type TtsEngineId,
+} from '@shared/ttsEngines';
 import { resolveQwenModel } from '@shared/qwenModels';
 import { lookupLearnerReading } from '@shared/learnerDict';
 import { kanaToHepburnRomajiSimple } from '@shared/morphemeDictionary';
@@ -89,6 +94,7 @@ export interface SettingsPanelsProps {
   translationLang: string;
   onTranslationLangChange: (lang: string) => void;
   onRunTranslate: (onlyMissing: boolean) => Promise<void>;
+  translationBillingNotice?: string | null;
   suggestedReadings: SuggestedReadingEntry[];
   onRunSuggestReadings: () => Promise<void>;
   onDismissSuggestedReading: (surface: string) => void;
@@ -136,6 +142,7 @@ export const SettingsPanels: React.FC<SettingsPanelsProps> = ({
   translationLang,
   onTranslationLangChange,
   onRunTranslate,
+  translationBillingNotice,
   suggestedReadings,
   onRunSuggestReadings,
   onDismissSuggestedReading,
@@ -354,7 +361,9 @@ export const SettingsPanels: React.FC<SettingsPanelsProps> = ({
                 onChange={(e) => onSelectEngine(e.target.value as TtsEngineId)}
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
               >
-                {TTS_ENGINE_PRESETS.map((preset) => (
+                {TTS_ENGINE_PRESETS.filter((preset) =>
+                  isTtsEngineAvailable(preset.id, aiSettings, voiceSettings.engine),
+                ).map((preset) => (
                   <option key={preset.id} value={preset.id}>
                     {getLocalizedEngineName(preset, locale)}
                   </option>
@@ -363,6 +372,11 @@ export const SettingsPanels: React.FC<SettingsPanelsProps> = ({
               <p className="text-[11px] leading-relaxed text-slate-500">
                 {getLocalizedEngineDescription(voiceSettings.engine, locale)}
               </p>
+              {voiceSettings.engine === 'openai-tts' && (
+                <p className="text-[11px] leading-relaxed text-amber-300">
+                  {t('openai.endsWarning')}
+                </p>
+              )}
 
               {/* エンジン接続状態帯＆再確認ボタン */}
               <div className="space-y-1.5 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
@@ -642,10 +656,12 @@ export const SettingsPanels: React.FC<SettingsPanelsProps> = ({
             onAutoAssignVoices={onAutoAssignVoices}
             onRunAutoCast={onRunAutoCast}
             engine={voiceSettings.engine}
+            onSelectVoice={onSelectEngine}
             speechLang={speechLang}
             translationLang={translationLang}
             onTranslationLangChange={onTranslationLangChange}
             onRunTranslate={onRunTranslate}
+            translationBillingNotice={translationBillingNotice}
             aiRunning={aiRunning}
             aiProgress={aiProgress}
             bookJobRunning={bookJobRunning}

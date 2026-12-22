@@ -462,7 +462,9 @@ export async function exportAudiobook(
   const concurrency =
     voiceSettings.engine === 'edge-tts' || voiceSettings.engine === 'openai-tts'
       ? 4
-      : voiceSettings.engine === 'google-tts'
+      : voiceSettings.engine === 'google-tts' ||
+          voiceSettings.engine === 'gemini-tts' ||
+          voiceSettings.engine === 'openrouter-tts'
         ? 2
         : 1;
 

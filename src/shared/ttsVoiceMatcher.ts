@@ -71,6 +71,7 @@ export function isLanguageOnlyVoiceEngine(
   engine: TtsEngineId,
   voices: TtsVoiceOption[],
 ): boolean {
+  if (engine === 'gemini-tts' || engine === 'openrouter-tts') return false;
   if (engine === 'google-tts') return true;
   if (engine === 'voiceger') {
     if (voices.length === 0) return false;
@@ -87,6 +88,7 @@ export function isAutoLanguageFollowEngine(
   voiceId?: string,
   voices?: TtsVoiceOption[],
 ): boolean {
+  if (engine === 'gemini-tts' || engine === 'openrouter-tts') return false;
   if (engine === 'google-tts' || engine === 'edge-tts') return true;
   if (engine === 'voiceger') {
     if (voiceId?.startsWith('vv::')) return false;
@@ -143,6 +145,7 @@ export function resolveVoiceForLanguage(
   targetLang: string,
   voices?: TtsVoiceOption[],
 ): string {
+  if (engine === 'gemini-tts' || engine === 'openrouter-tts') return baseVoiceId;
   const normLang = normalizeLangCode(targetLang);
 
   if (engine === 'google-tts') {

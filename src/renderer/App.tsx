@@ -3,6 +3,12 @@ import { AlertCircle, CheckCircle2, Download, X } from 'lucide-react';
 import { applyPreparedDictionaryKeepingRuby, prepareDictionary } from '@shared/aozoraParser';
 import type { ImportedDictionaryItem } from '@shared/dictionaryIO';
 import { MENU_MESSAGES } from '@shared/locales';
+import {
+  countLinesAndCharacters,
+  isPaidTranslationProvider,
+  isPaidTtsEngine,
+  providerDisplayName,
+} from '@shared/aiProviders';
 import { getLocalizedEngineName } from '@shared/ttsEngineLocales';
 import {
   DEFAULT_ENGINE_URLS,
@@ -476,12 +482,18 @@ const DEFAULT_AI_SETTINGS: AiSettingsPublic = {
   translationProvider: 'gemini',
   geminiModel: 'gemini-3.8-flash',
   openaiModel: 'gpt-4o-mini',
+  openrouterModel: '',
+  ollamaCloudModel: 'deepseek-v4.1-flash:1214',
+  anthropicModel: '',
   localBaseUrl: 'http://127.0.0.1:11434/v1',
   localModel: '',
   plamoBaseUrl: 'http://127.0.0.1:11434',
   plamoModel: '',
   hasGeminiKey: false,
   hasOpenAiKey: false,
+  hasOpenRouterKey: false,
+  hasOllamaCloudKey: false,
+  hasAnthropicKey: false,
   hasDeepLKey: false,
   hasLocalApiKey: false,
 };
@@ -1884,6 +1896,7 @@ export default function App() {
       let done = 0;
       let cached = 0;
       let errors = 0;
+      let fatalError: string | null = null;
       setPrepareAudio({ running: true, done, total, cached, errors });
       setJob((prev) =>
         prev && prev.audio
@@ -1900,13 +1913,17 @@ export default function App() {
       };
 
       const concurrency =
-        settings.engine === 'edge-tts' || settings.engine === 'openai-tts' ? 4 : 1;
+        settings.engine === 'edge-tts' || settings.engine === 'openai-tts'
+          ? 4
+          : settings.engine === 'gemini-tts' || settings.engine === 'openrouter-tts'
+            ? 2
+            : 1;
       const seenKeys = new Set<string>();
       const synthesisPromises = new Map<string, Promise<void>>();
 
       const worker = async () => {
         for (;;) {
-          if (prepareAudioCancelRef.current) return;
+          if (fatalError || prepareAudioCancelRef.current) return;
           const currentDoc = documentRef.current;
           if (!currentDoc || (docIdAtStart && currentDoc.id !== docIdAtStart)) return;
           const step = nextAudioScheduleStep({
@@ -1967,8 +1984,18 @@ export default function App() {
                 synthesisPromises.delete(key);
               }
             }
-          } catch {
-            errors += 1;
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            if (
+              /key was refused|No credit left|limits the speed|API key|APIキー|Choose an OpenRouter model|No Claude model|Gemini TTS|OpenRouter TTS/i.test(
+                message,
+              )
+            ) {
+              fatalError = message;
+              prepareAudioCancelRef.current = true;
+            } else {
+              errors += 1;
+            }
           }
           done += 1;
           publish(true);
@@ -1982,6 +2009,10 @@ export default function App() {
       } finally {
         prepareAudioRunningRef.current = false;
         publish(false);
+      }
+
+      if (fatalError) {
+        setErrorMessage(fatalError);
       }
 
       if (!prepareAudioCancelRef.current) {
@@ -2639,8 +2670,13 @@ export default function App() {
       aiSettingsRef.current = updated;
       setAiSettings(updated);
       setInfoMessage({ key: 'notice.savedAiSettings' });
-      if (voiceSettingsRef.current.engine === 'openai-tts') {
-        await refreshEngine('openai-tts', engineUrlsRef.current['openai-tts']);
+      const currentEngine = voiceSettingsRef.current.engine;
+      if (
+        currentEngine === 'openai-tts' ||
+        currentEngine === 'gemini-tts' ||
+        currentEngine === 'openrouter-tts'
+      ) {
+        await refreshEngine(currentEngine, engineUrlsRef.current[currentEngine]);
       }
       return true;
     } catch (err) {
@@ -3925,6 +3961,25 @@ export default function App() {
     return null;
   })();
   const translatingLangs = aiRunning && job && job.langs.length > 0 ? job.langs : [];
+  const billingCounts = document
+    ? countLinesAndCharacters(
+        document.lines.map((line) => line.displayText.trim()).filter(Boolean),
+      )
+    : { lines: 0, characters: 0 };
+  const billingNotice = (provider: AiProviderId | TtsEngineId): string =>
+    t('billing.notice', {
+      lines: String(billingCounts.lines),
+      characters: String(billingCounts.characters),
+      provider: providerDisplayName(provider),
+    });
+  const prepareAudioNotice =
+    document && isPaidTtsEngine(voiceSettings.engine)
+      ? billingNotice(voiceSettings.engine)
+      : undefined;
+  const translationBillingNotice =
+    document && isPaidTranslationProvider(aiSettings.translationProvider)
+      ? billingNotice(aiSettings.translationProvider)
+      : undefined;
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
@@ -4055,6 +4110,7 @@ export default function App() {
           onUpdateLineCharacter={handleUpdateLineCharacter}
           onOpenExportModal={() => setExportModalOpen(true)}
           prepareAudio={prepareAudio}
+          prepareAudioNotice={prepareAudioNotice}
           bookJobRunning={bookJobRunning}
           bookJobProgress={bookJobProgress}
           translatingLangs={translatingLangs}
@@ -4169,6 +4225,7 @@ export default function App() {
           handleDisplaySettingsChange({ ...displaySettings, translationLang: lang })
         }
         onRunTranslate={handleRunTranslate}
+        translationBillingNotice={translationBillingNotice}
         suggestedReadings={suggestedReadings}
         onRunSuggestReadings={handleRunSuggestReadings}
         onDismissSuggestedReading={(surface) =>
@@ -4197,6 +4254,7 @@ export default function App() {
         aiSettings={aiSettings}
         onSaveAiSettings={handleSaveAiSettings}
         onApplyVoice={handleWelcomeApplyVoice}
+        onImportBookPackage={handleImportPackage}
         currentVoiceEngine={voiceSettings.engine}
         currentQwenModel={voiceSettings.qwenModel}
       />

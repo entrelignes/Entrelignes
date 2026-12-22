@@ -81,7 +81,7 @@ export function formatEdgeVoices(rawVoices: Voice[]): TtsVoiceOption[] {
   });
 }
 
-function transcodeMp3BufferToWav(mp3Buf: Buffer): Promise<Buffer> {
+export function transcodeMp3BufferToWav(mp3Buf: Buffer): Promise<Buffer> {
   const bin = ffmpegPath ? ffmpegPath.replace(/app\.asar([/\\])/, 'app.asar.unpacked$1') : null;
   if (!bin) {
     return Promise.reject(new Error('同梱FFmpegバイナリが見つかりませんでした。'));
