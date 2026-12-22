@@ -333,7 +333,7 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'welcome.finishNow': 'Terminer la configuration maintenant',
   'welcome.startTitle': 'Comment voulez-vous commencer ?',
   'welcome.startPurpose':
-    'L’application affiche les livres dans leur langue, avec une traduction sous chaque ligne et une voix qui les lit.',
+    'Entrelignes affiche les livres dans leur langue, avec une traduction sous chaque ligne et une voix qui les lit.',
   'welcome.startReceivedTitle': 'J’ai reçu un livre, ou je veux juste essayer',
   'welcome.startReceivedDesc':
     'On vous a donné un fichier .elbook ? Tout est déjà dedans : texte, traductions, voix. Aucune clé, aucune installation.',

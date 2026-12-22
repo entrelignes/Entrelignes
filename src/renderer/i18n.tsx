@@ -1256,7 +1256,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'welcome.finishNow': 'Finish setup now',
   'welcome.startTitle': 'How do you want to start?',
   'welcome.startPurpose':
-    'It shows books in their own language, with a translation under each line and a voice that reads them aloud.',
+    'Entrelignes shows books in their own language, with a translation under each line and a voice that reads them aloud.',
   'welcome.startReceivedTitle': 'I received a book, or I just want to try',
   'welcome.startReceivedDesc':
     'Someone gave you an .elbook file? Everything is already inside: text, translations, voice. No key, no installation.',

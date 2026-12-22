@@ -259,7 +259,8 @@ export async function testAiKey(
       ok: false,
       reason: failureReason(
         provider,
-        res.status,
+        // Gemini answers 400, not 401, to a key that does not exist.
+        provider === 'gemini' && res.status === 400 ? 401 : res.status,
         `the key test failed (HTTP ${res.status})`,
       ),
     };

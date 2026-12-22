@@ -684,7 +684,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                   onClick={() => setUrlDialogOpen(false)}
                   className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
                 >
-                  {t('export.cancel')}
+                  {t('share.cancel')}
                 </button>
                 <button
                   type="submit"
