@@ -3,6 +3,7 @@ import {
   availableTranslations,
   moveShown,
   resolveShown,
+  shownForBook,
   toggleShown,
 } from './shownTranslations';
 
@@ -53,6 +54,22 @@ describe('resolveShown', () => {
     expect(resolveShown({ shownTranslations: [], translationLang: 'fr' }, ['fr', 'ja'])).toEqual(
       [],
     );
+  });
+});
+
+describe('shownForBook', () => {
+  it('shows French again after a book that had no French', () => {
+    // Candide (French, with en + ja) left only "en" in common with the Japanese book.
+    expect(shownForBook(undefined, ['en', 'ja'], ['fr', 'en'])).toEqual(['en', 'fr']);
+  });
+  it('follows the choice made for this book', () => {
+    expect(shownForBook(['fr'], ['en', 'ja'], ['fr', 'en'])).toEqual(['fr']);
+    expect(shownForBook([], ['en'], ['fr', 'en'])).toEqual([]);
+    expect(shownForBook(['de'], ['en'], ['fr', 'en'])).toEqual(['en', 'fr']);
+  });
+  it('shows what exists', () => {
+    expect(shownForBook(undefined, ['fr'], ['en'])).toEqual(['en']);
+    expect(shownForBook(undefined, ['fr', 'en', 'ja'], ['ja', 'en', 'fr'])).toEqual(['fr', 'en', 'ja']);
   });
 });
 

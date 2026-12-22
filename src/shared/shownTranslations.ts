@@ -57,6 +57,25 @@ export function resolveShown(
   return unique(available).slice(0, 2);
 }
 
+/**
+ * What to show when a book opens. The choice made for this very book wins (an empty one hides
+ * everything). Otherwise the languages used in other books come first, completed up to two with
+ * what the book has, so that a language never disappears because another book lacked it.
+ */
+export function shownForBook(
+  own: readonly string[] | undefined,
+  usual: readonly string[],
+  available: readonly string[],
+): string[] {
+  if (own) {
+    if (own.length === 0) return [];
+    const kept = unique(own).filter((lang) => available.includes(lang));
+    if (kept.length > 0) return kept;
+  }
+  const chosen = unique(usual).filter((lang) => available.includes(lang));
+  return chosen.length >= 2 ? chosen : unique([...chosen, ...available]).slice(0, 2);
+}
+
 export function toggleShown(list: readonly string[], lang: string): string[] {
   if (!lang) return unique(list);
   if (list.includes(lang)) return list.filter((item) => item !== lang);

@@ -73,7 +73,7 @@ import { oneOf, usePersistedState } from './persistedState';
 import { isBookJobRunning } from './bookJobState';
 import type { FindBookFocusRequest } from './searchFocus';
 import { bookLanguage } from '@shared/bookLanguage';
-import { availableTranslations, resolveShown } from '@shared/shownTranslations';
+import { availableTranslations, resolveShown, shownForBook } from '@shared/shownTranslations';
 import { hasSpeakableText } from '@shared/speakable';
 import { mergePartialTranslations } from '@shared/translationPartial';
 import { nextAudioScheduleStep, orderFromStart } from '@shared/preparation';
@@ -148,6 +148,30 @@ function withShownTranslations(settings: DisplaySettings, shown: string[]): Disp
     showTranslation: settings.showTranslation || shown.length > 0,
   };
 }
+
+/** Languages the reader chose to show, book by book. */
+const SHOWN_BY_BOOK_KEY = 'entrelignes:shown-by-book';
+
+function loadShownByBook(): Record<string, string[]> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SHOWN_BY_BOOK_KEY) ?? '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveShownForBook(bookId: string, shown: string[]): void {
+  try {
+    localStorage.setItem(
+      SHOWN_BY_BOOK_KEY,
+      JSON.stringify({ ...loadShownByBook(), [bookId]: shown }),
+    );
+  } catch {
+    // ignore storage failures
+  }
+}
+
 const WELCOME_DONE_STORAGE_KEY = 'entrelignes.welcome.done';
 
 function loadWelcomeOpen(): boolean {
@@ -916,6 +940,11 @@ export default function App() {
   aiSettingsRef.current = aiSettings;
 
   const handleDisplaySettingsChange = useCallback((next: DisplaySettings) => {
+    const before = displaySettingsRef.current.shownTranslations;
+    const bookId = documentRef.current?.id;
+    if (bookId && next.shownTranslations && next.shownTranslations.join() !== before?.join()) {
+      saveShownForBook(bookId, next.shownTranslations);
+    }
     translationLangRef.current = next.translationLang;
     displaySettingsRef.current = next;
     setDisplaySettings(next);
@@ -3419,7 +3448,16 @@ export default function App() {
 
       const nextDisplay: DisplaySettings =
         plan.translationLangs.length > 0
-          ? withShownTranslations(displaySettings, plan.translationLangs)
+          ? withShownTranslations(
+              displaySettings,
+              // Adding a language keeps those already on screen.
+              Array.from(
+                new Set([
+                  ...resolveShown(displaySettings, availableTranslations(startDoc)),
+                  ...plan.translationLangs,
+                ]),
+              ),
+            )
           : displaySettings;
       handleDisplaySettingsChange(nextDisplay);
 
@@ -3505,6 +3543,18 @@ export default function App() {
     const saved = await handleSaveAiSettings({ translationProvider: opts.engine });
     if (!saved) return;
     const targetLangs = opts.targetLangs ?? (opts.targetLang ? [opts.targetLang] : []);
+    const shownNow = resolveShown(
+      displaySettingsRef.current,
+      availableTranslations(documentRef.current),
+    );
+    if (targetLangs.some((lang) => !shownNow.includes(lang))) {
+      handleDisplaySettingsChange(
+        withShownTranslations(
+          displaySettingsRef.current,
+          Array.from(new Set([...shownNow, ...targetLangs])),
+        ),
+      );
+    }
     await handleRunTranslate(opts.onlyMissing ?? false, {
       targetLangs,
       provider: opts.engine,
@@ -3784,7 +3834,12 @@ export default function App() {
     // A book without translations says nothing about what to show in the others.
     if (available.length === 0) return;
     const current = displaySettingsRef.current;
-    const nextShown = resolveShown(current, available);
+    const ownChoice = loadShownByBook()[document.id];
+    const nextShown = shownForBook(
+      Array.isArray(ownChoice) ? ownChoice : undefined,
+      current.shownTranslations ?? [current.translationLang, current.translationLang2 ?? ''],
+      available,
+    );
     const same =
       Array.isArray(current.shownTranslations) &&
       current.shownTranslations.length === nextShown.length &&
@@ -3793,7 +3848,13 @@ export default function App() {
       (current.translationLang2 ?? '') === (nextShown[1] ?? '');
     if (same) return;
     setDisplaySettings((prev) => {
-      const updated = withShownTranslations(prev, nextShown);
+      const updated = {
+        ...withShownTranslations(prev, nextShown),
+        // Hidden in the previous book does not mean hidden in this one.
+        showTranslation:
+          nextShown.length > 0 &&
+          (prev.showTranslation || prev.shownTranslations?.length === 0),
+      };
       displaySettingsRef.current = updated;
       translationLangRef.current = updated.translationLang;
       try {
