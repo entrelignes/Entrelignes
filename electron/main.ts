@@ -63,6 +63,15 @@ import {
   syncAozoraCatalog,
 } from './services/aozoraCatalogService';
 import { loadAozoraFromUrl, loadLocalAozoraFile, setBulkCacheDir } from './services/aozoraLoader';
+import { parsePastedText } from './services/webPageLoader';
+import {
+  bookImagesDirFor,
+  deleteStoredBookImages,
+  folderBookImagesDir,
+  isValidBookImageFile,
+  readBookImageDataUrl,
+  setBookImageUserDataDir,
+} from './services/bookImageStore';
 import { searchGutenberg, setGutenbergCatalogDir } from './services/gutenbergService';
 import {
   cancelBulkDownload,
@@ -755,6 +764,7 @@ function registerIpcHandlers() {
   const getBulkCacheDir = () => path.join(getUserData(), 'aozora-cache');
   // 作品を開くとき、一括ダウンロード済みファイルはキャッシュから読むようローダーへ伝える
   setBulkCacheDir(getBulkCacheDir());
+  setBookImageUserDataDir(getUserData());
 
   const getTtsAuth = async () => {
     const secrets = await getResolvedAiSecrets(getUserData());
@@ -762,7 +772,34 @@ function registerIpcHandlers() {
   };
 
   ipcMain.handle('aozora:loadUrl', async (_event, url: string) => {
-    return loadAozoraFromUrl(url);
+    try {
+      return await loadAozoraFromUrl(url);
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code;
+      if (code === 'GOOGLE_DOC_PRIVATE' || code === 'NO_READABLE_TEXT') {
+        throw new Error(code);
+      }
+      throw err;
+    }
+  });
+
+  ipcMain.handle('aozora:loadPastedText', async (_event, text: string) => {
+    if (typeof text !== 'string' || !text.trim()) {
+      throw new Error('テキストが入力されていません。');
+    }
+    return parsePastedText(text);
+  });
+
+  ipcMain.handle('bookImages:read', async (_event, bookId: string, file: string) => {
+    if (typeof bookId !== 'string' || !bookId || !isValidBookImageFile(file)) return null;
+    const dirs: string[] = [];
+    const folder = await getLibraryFolder();
+    if (folder) {
+      const bookFolder = await findBookFolder(folder, bookId);
+      if (bookFolder) dirs.push(folderBookImagesDir(bookFolder));
+    }
+    dirs.push(bookImagesDirFor(getUserData(), bookId));
+    return readBookImageDataUrl(dirs, file);
   });
 
   ipcMain.handle('gutenberg:search', async (_event, opts: GutenbergSearchQuery) => {
@@ -1105,6 +1142,7 @@ function registerIpcHandlers() {
           catalogCacheDir: getCatalogCacheDir(),
           voice: manifestVoice,
           appVersion: app.getVersion(),
+          userDataDir: getUserData(),
         });
         try {
           const bookFolder = await findBookFolder(folder, project.id);
@@ -1155,6 +1193,7 @@ function registerIpcHandlers() {
         await deleteBookFromFolder(folder, id);
       } else {
         await deleteLibraryBook(getLibraryDir(), id);
+        await deleteStoredBookImages(getUserData(), id);
         try {
           await deleteInternalNotes(getUserData(), id);
         } catch (err) {
@@ -1228,6 +1267,7 @@ function registerIpcHandlers() {
       cacheDir: getAudioCacheDir(),
       appVersion: app.getVersion(),
       catalogCacheDir: getCatalogCacheDir(),
+      userDataDir: getUserData(),
       audioByBook:
         audioByBook && typeof audioByBook === 'object'
           ? (audioByBook as Record<string, CopyBooksAudioByBook>)
@@ -1349,6 +1389,7 @@ function registerIpcHandlers() {
         existingIds: books.map((book) => book.id),
         save: (project) => libraryRouter.save(project),
         notesDirFor: (id) => resolveBookNotesDir(id),
+        imagesDirFor: (id) => bookImagesDirFor(getUserData(), id),
       });
       return { kind: 'package', result };
     }
@@ -1416,6 +1457,14 @@ function registerIpcHandlers() {
         cacheDir: path.join(getUserData(), 'audio-cache'),
       });
     }
+    const imageDirs: string[] = [];
+    if (bookFolderRoot && req?.project?.id) {
+      const bookFolder = await findBookFolder(bookFolderRoot, req.project.id);
+      if (bookFolder) imageDirs.push(folderBookImagesDir(bookFolder));
+    }
+    if (req?.project?.id) {
+      imageDirs.push(bookImagesDirFor(getUserData(), req.project.id));
+    }
     return exportBookPackage({
       project: req.project,
       audio: req.includeAudio === false ? [] : req.audio,
@@ -1423,6 +1472,7 @@ function registerIpcHandlers() {
       cacheDir: path.join(getUserData(), 'audio-cache'),
       outPath: result.filePath,
       appVersion: app.getVersion(),
+      imageDirs,
       ...(req.languages ? { languages: req.languages } : {}),
       ...(req.includeNotes !== undefined ? { includeNotes: req.includeNotes } : {}),
       ...(notesDir ? { notesDir } : {}),
@@ -1444,6 +1494,7 @@ function registerIpcHandlers() {
       existingIds: books.map((book) => book.id),
       save: (project) => libraryRouter.save(project),
       notesDirFor: (id) => resolveBookNotesDir(id),
+      imagesDirFor: (id) => bookImagesDirFor(getUserData(), id),
     });
   });
 

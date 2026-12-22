@@ -76,6 +76,7 @@ import {
 } from '@shared/kanjiLevels';
 import type {
   AozoraDocument,
+  BookImage,
   CastCharacter,
   DictionaryEntry,
   DisplaySettings,
@@ -295,6 +296,50 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     () => resolveShown(displaySettings, availableLangs),
     [displaySettings, availableLangs],
   );
+  const bookImages = document?.images ?? [];
+  const hasPictures = bookImages.length > 0;
+  const showPictures = displaySettings.showPictures !== false;
+  const picturesByLine = React.useMemo(() => {
+    const map = new Map<number, BookImage[]>();
+    for (const image of bookImages) {
+      const list = map.get(image.beforeLine);
+      if (list) list.push(image);
+      else map.set(image.beforeLine, [image]);
+    }
+    return map;
+  }, [document?.images]);
+  const [pictureUrls, setPictureUrls] = useState<Record<string, string | null>>({});
+  const [pictureViewer, setPictureViewer] = useState<{ url: string; alt: string } | null>(null);
+  const handlePictureLoaded = React.useCallback((file: string, url: string | null) => {
+    setPictureUrls((prev) => (prev[file] === url ? prev : { ...prev, [file]: url }));
+  }, []);
+  useEffect(() => {
+    setPictureUrls({});
+    setPictureViewer(null);
+  }, [document?.id]);
+  useEffect(() => {
+    if (!pictureViewer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPictureViewer(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pictureViewer]);
+  const renderPicturesBefore = (lineIndex: number) => {
+    if (!showPictures) return null;
+    const pictures = picturesByLine.get(lineIndex);
+    if (!pictures?.length) return null;
+    return pictures.map((picture) => (
+      <BookPicture
+        key={`${picture.file}-${lineIndex}`}
+        bookId={document?.id ?? ''}
+        picture={picture}
+        url={pictureUrls[picture.file]}
+        onLoaded={handlePictureLoaded}
+        onOpen={setPictureViewer}
+      />
+    ));
+  };
   const readAloudOptions: SpeechLang[] = [null, ...availableLangs];
   const useSpeechSelect = readAloudOptions.length > 3;
   const effectiveReadingMode: ReadingDisplayMode = japaneseBook
@@ -2852,6 +2897,13 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                             showHoverGloss: displaySettings.showHoverGloss === false,
                           }),
                       )}
+                      {hasPictures &&
+                        layerToggle(t('editor.pictures'), showPictures, () =>
+                          onDisplaySettingsChange({
+                            ...displaySettings,
+                            showPictures: !showPictures,
+                          }),
+                        )}
                     </div>
 
                     {japaneseBook && (
@@ -3450,51 +3502,54 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   !isEditingTranslation &&
                   synthesizingIndex !== line.index;
                 return (
-                  <ScriptLineCard
-                    key={line.id}
-                    lite={lite}
-                    liteSize={lite ? lineSizesRef.current.get(line.index) : undefined}
-                    line={line}
-                    dictionary={dictionary}
-                    preparedDictionary={preparedDictionary}
-                    tokens={lookupTokens(morphemeMap, line.displayText)}
-                    characters={characters}
-                    characterEntry={characterMap.get(line.character)}
-                    displaySettings={displaySettings}
-                    effectiveReadingMode={effectiveReadingMode}
-                    japaneseBook={japaneseBook}
-                    bookLang={bookLang}
-                    fontPx={fontPx}
-                    translationCssFont={translationCssFont}
-                    isPlaying={playingIndex === line.index}
-                    practiceMode={practiceMode}
-                    practiceRemaining={playingIndex === line.index ? practiceRemaining : null}
-                    onPlayLineRepeat={onPlayLineRepeat}
-                    isSynthesizing={synthesizingIndex === line.index}
-                    isFindActive={activeFindLineIndex === line.index}
-                    isFindMatched={findOpen && matchedLineSet.has(line.index)}
-                    shownLangs={shownLangs}
-                    translatingLangs={translatingLangs}
-                    editingTranslationLang={editingTranslationLang}
-                    isEditingReading={isEditingReading}
-                    readingDraft={isEditingReading ? readingDraft : ''}
-                    isEditingTranslation={isEditingTranslation}
-                    translationDraft={isEditingTranslation ? translationDraft : ''}
-                    registerLineRef={registerLineRef}
-                    onStartContinuous={onStartContinuous}
-                    onUpdateLineCharacter={onUpdateLineCharacter}
-                    onUpdateLineReading={onUpdateLineReading}
-                    onStartReadingEdit={startReadingEdit}
-                    onChangeReadingDraft={setReadingDraft}
-                    onCommitReadingEdit={commitReadingEdit}
-                    onCancelReadingEdit={() => setEditingReadingId(null)}
-                    onStartTranslationEdit={startTranslationEdit}
-                    onChangeTranslationDraft={setTranslationDraft}
-                    onCommitTranslationEdit={commitTranslationEdit}
-                    onCancelTranslationEdit={() => setEditingTranslationId(null)}
-                  />
+                  <React.Fragment key={line.id}>
+                    {renderPicturesBefore(line.index)}
+                    <ScriptLineCard
+                      lite={lite}
+                      liteSize={lite ? lineSizesRef.current.get(line.index) : undefined}
+                      line={line}
+                      dictionary={dictionary}
+                      preparedDictionary={preparedDictionary}
+                      tokens={lookupTokens(morphemeMap, line.displayText)}
+                      characters={characters}
+                      characterEntry={characterMap.get(line.character)}
+                      displaySettings={displaySettings}
+                      effectiveReadingMode={effectiveReadingMode}
+                      japaneseBook={japaneseBook}
+                      bookLang={bookLang}
+                      fontPx={fontPx}
+                      translationCssFont={translationCssFont}
+                      isPlaying={playingIndex === line.index}
+                      practiceMode={practiceMode}
+                      practiceRemaining={playingIndex === line.index ? practiceRemaining : null}
+                      onPlayLineRepeat={onPlayLineRepeat}
+                      isSynthesizing={synthesizingIndex === line.index}
+                      isFindActive={activeFindLineIndex === line.index}
+                      isFindMatched={findOpen && matchedLineSet.has(line.index)}
+                      shownLangs={shownLangs}
+                      translatingLangs={translatingLangs}
+                      editingTranslationLang={editingTranslationLang}
+                      isEditingReading={isEditingReading}
+                      readingDraft={isEditingReading ? readingDraft : ''}
+                      isEditingTranslation={isEditingTranslation}
+                      translationDraft={isEditingTranslation ? translationDraft : ''}
+                      registerLineRef={registerLineRef}
+                      onStartContinuous={onStartContinuous}
+                      onUpdateLineCharacter={onUpdateLineCharacter}
+                      onUpdateLineReading={onUpdateLineReading}
+                      onStartReadingEdit={startReadingEdit}
+                      onChangeReadingDraft={setReadingDraft}
+                      onCommitReadingEdit={commitReadingEdit}
+                      onCancelReadingEdit={() => setEditingReadingId(null)}
+                      onStartTranslationEdit={startTranslationEdit}
+                      onChangeTranslationDraft={setTranslationDraft}
+                      onCommitTranslationEdit={commitTranslationEdit}
+                      onCancelTranslationEdit={() => setEditingTranslationId(null)}
+                    />
+                  </React.Fragment>
                 );
               })}
+              {renderPicturesBefore(document.lines.length)}
             </div>
           </div>
         )}
@@ -3709,7 +3764,101 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           )}
         </div>
       </main>
+      {pictureViewer &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-6"
+            onClick={() => setPictureViewer(null)}
+          >
+            <button
+              type="button"
+              aria-label={t('editor.closePicture')}
+              title={t('editor.closePicture')}
+              onClick={() => setPictureViewer(null)}
+              className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white transition hover:bg-white/20"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={pictureViewer.url}
+              alt={pictureViewer.alt}
+              title={pictureViewer.alt}
+              className="max-h-full max-w-full object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>,
+          window.document.body,
+        )}
     </SpeakWordContext.Provider>
+  );
+};
+
+interface BookPictureProps {
+  bookId: string;
+  picture: BookImage;
+  url: string | null | undefined;
+  onLoaded: (file: string, url: string | null) => void;
+  onOpen: (viewer: { url: string; alt: string }) => void;
+}
+
+const BookPicture: React.FC<BookPictureProps> = ({
+  bookId,
+  picture,
+  url,
+  onLoaded,
+  onOpen,
+}) => {
+  const holderRef = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (url !== undefined) return;
+    const el = holderRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [url]);
+
+  useEffect(() => {
+    if (!visible || url !== undefined || !bookId) return;
+    let cancelled = false;
+    void window.aozoraApi
+      .readBookImage(bookId, picture.file)
+      .then((loaded) => {
+        if (!cancelled) onLoaded(picture.file, loaded);
+      })
+      .catch(() => {
+        if (!cancelled) onLoaded(picture.file, null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, url, bookId, picture.file, onLoaded]);
+
+  const alt = picture.alt ?? '';
+  if (!url) return <div ref={holderRef} className="py-1" aria-hidden="true" />;
+  return (
+    <div ref={holderRef} className="flex justify-center py-2">
+      <img
+        src={url}
+        alt={alt}
+        title={alt || undefined}
+        loading="lazy"
+        onClick={() => onOpen({ url, alt })}
+        className="max-h-[60vh] max-w-full cursor-zoom-in rounded-lg object-contain shadow-sm"
+      />
+    </div>
   );
 };
 

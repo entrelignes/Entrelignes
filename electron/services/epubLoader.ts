@@ -4,6 +4,20 @@ import * as cheerio from 'cheerio';
 import iconv from 'iconv-lite';
 import { parseAozoraXhtml } from '../../src/shared/aozoraParser';
 import type { AozoraDocument } from '../../src/shared/types';
+import {
+  MAX_BOOK_IMAGE_BYTES,
+  MAX_BOOK_IMAGES_TOTAL_BYTES,
+  MIN_PICTURE_SIZE,
+  bookImageFileName,
+  decodeImageDataUrl,
+} from './bookImageStore';
+import {
+  applyResolvedImages,
+  collectContentImages,
+  finalizeBookImages,
+  type PlaceholderImageCandidate,
+  type ResolvedBookImage,
+} from './bookImageProcessing';
 
 /** 本文の暗号化ではなく、フォントの難読化にだけ使われる方式（読み込みは妨げない） */
 const FONT_OBFUSCATION_ALGORITHMS = new Set([
@@ -101,7 +115,28 @@ function assertNoDrm(zip: AdmZip): void {
  * EPUB（ZIP の中に XHTML が入った電子書籍）を読み込んで AozoraDocument を生成する。
  * 読書順は OPF の spine に従い、見出し（h1〜h6）は章として扱う。
  */
-export function parseEpubBuffer(buf: Buffer, sourceUrl?: string): AozoraDocument {
+export interface EpubParseOptions {
+  sourceType?: AozoraDocument['sourceType'];
+}
+
+export interface EpubParseResult {
+  document: AozoraDocument;
+  imageFiles: Array<{ file: string; data: Buffer }>;
+}
+
+export function parseEpubBuffer(
+  buf: Buffer,
+  sourceUrl?: string,
+  options?: EpubParseOptions,
+): AozoraDocument {
+  return parseEpubBufferDetailed(buf, sourceUrl, options).document;
+}
+
+export function parseEpubBufferDetailed(
+  buf: Buffer,
+  sourceUrl?: string,
+  options?: EpubParseOptions,
+): EpubParseResult {
   let zip: AdmZip;
   try {
     zip = new AdmZip(buf);
@@ -159,18 +194,86 @@ export function parseEpubBuffer(buf: Buffer, sourceUrl?: string): AozoraDocument
     .filter((id): id is string => Boolean(id));
 
   const sections: string[] = [];
+  const allCandidates: PlaceholderImageCandidate[] = [];
+  const imageFilesByHash = new Map<string, Buffer>();
+  let nextImageId = 0;
+  let totalImageBytes = 0;
+
+  const resolveEpubImage = (
+    info: ReturnType<typeof collectContentImages>[number],
+    contentPath: string,
+  ): ResolvedBookImage | null => {
+    if (!info.src) return null;
+    let data: Buffer | null = null;
+    if (/^data:/i.test(info.src)) {
+      data = decodeImageDataUrl(info.src);
+    } else if (!/^[a-z][a-z0-9+.-]*:/i.test(info.src)) {
+      const cleanSrc = info.src.split('#')[0].split('?')[0];
+      const contentDir = path.posix.dirname(contentPath);
+      const entryPath = resolveInZip(contentDir === '.' ? '' : contentDir, cleanSrc);
+      const entry = zip.getEntry(entryPath);
+      if (!entry || entry.isDirectory) return null;
+      if (entry.header.size > MAX_BOOK_IMAGE_BYTES) return null;
+      data = entry.getData();
+    }
+    if (!data || data.byteLength === 0 || data.byteLength > MAX_BOOK_IMAGE_BYTES) return null;
+    const detected = bookImageFileName(data);
+    if (!detected) return null;
+    const width = detected.image.width ?? info.widthAttr;
+    const height = detected.image.height ?? info.heightAttr;
+    if (
+      (width !== undefined && width < MIN_PICTURE_SIZE) ||
+      (height !== undefined && height < MIN_PICTURE_SIZE)
+    ) {
+      return null;
+    }
+    if (!imageFilesByHash.has(detected.file)) {
+      if (totalImageBytes + data.byteLength > MAX_BOOK_IMAGES_TOTAL_BYTES) return null;
+      totalImageBytes += data.byteLength;
+      imageFilesByHash.set(detected.file, data);
+    }
+    return {
+      file: detected.file,
+      data,
+      ...(info.alt ? { alt: info.alt } : {}),
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+    };
+  };
+
   for (const idref of spineIds) {
     const item = manifest.get(idref);
     if (!item) continue;
     if (item.properties.split(/\s+/).includes('nav')) continue;
     if (!/x?html/i.test(item.mediaType)) continue;
 
-    const content = readText(zip, resolveInZip(opfDir, item.href));
+    const contentPath = resolveInZip(opfDir, item.href);
+    const content = readText(zip, contentPath);
     if (!content) continue;
 
     const $c = cheerio.load(content);
     $c('#pg-header, #pg-footer, .pg-boilerplate, section.pgheader, section.pgfooter').remove();
     $c('script, style, title').remove();
+
+    const imageInfos = collectContentImages($c, $c('body'));
+    const resolvedByElement = new Map<unknown, ResolvedBookImage | null>();
+    for (const info of imageInfos) {
+      if (info.isGaiji) continue;
+      if (info.smallByAttributes || !info.src) {
+        resolvedByElement.set(info.element, null);
+        continue;
+      }
+      resolvedByElement.set(info.element, resolveEpubImage(info, contentPath));
+    }
+    const sectionCandidates = applyResolvedImages(
+      $c,
+      imageInfos,
+      resolvedByElement,
+      nextImageId,
+    );
+    nextImageId += sectionCandidates.length;
+    allCandidates.push(...sectionCandidates);
+
     // 見出しはすべて h3 にそろえる（parseAozoraXhtml が h3 を章見出しとして扱うため）
     $c('h1, h2, h3, h4, h5, h6').each((_, el) => {
       const inner = $c(el).html() ?? '';
@@ -200,10 +303,18 @@ ${sections.join('\n')}
 </body>
 </html>`;
 
-  const doc = parseAozoraXhtml(html, { sourceUrl, sourceType: 'local-file', language });
-  return {
+  const sourceType: AozoraDocument['sourceType'] =
+    options?.sourceType ??
+    (sourceUrl && /^https?:\/\//i.test(sourceUrl) ? 'aozora-url' : 'local-file');
+  const parsed = parseAozoraXhtml(html, { sourceUrl, sourceType, language });
+  const doc = finalizeBookImages(parsed, allCandidates);
+  const document: AozoraDocument = {
     ...doc,
     title: title || doc.title,
     author: author || doc.author,
+  };
+  return {
+    document,
+    imageFiles: Array.from(imageFilesByHash, ([file, data]) => ({ file, data })),
   };
 }

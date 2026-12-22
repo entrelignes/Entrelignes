@@ -22,6 +22,13 @@ import {
 } from './bookNotesService';
 import { sanitizeId } from './libraryService';
 import { speechCacheKey } from './speechCache';
+import {
+  MAX_BOOK_IMAGE_BYTES,
+  MAX_BOOK_IMAGES_TOTAL_BYTES,
+  bookImagesDirFor,
+  isValidBookImageFile,
+  isValidImageBytesForFile,
+} from './bookImageStore';
 
 export const PACKAGE_FORMAT = 'entrelignes-book-package';
 export const LEGACY_PACKAGE_FORMAT = 'aozoravoice-book-package';
@@ -219,6 +226,12 @@ export async function exportBookPackage(opts: {
   /** When provided, only these translation languages are written to the exported copy. */
   languages?: string[];
   includeNotes?: boolean;
+  /** Directories searched for referenced picture files (book folder first, then userData). */
+  imageDirs?: string[];
+  /** Extra single-directory aliases for callers/tests. */
+  imageDir?: string;
+  imagesDir?: string;
+  bookImageDir?: string;
 }): Promise<BookPackageExportResult> {
   const { audio, voice, cacheDir, outPath, appVersion } = opts;
   const project = filterProjectForPackage(opts.project, opts.languages);
@@ -279,6 +292,47 @@ export async function exportBookPackage(opts: {
       noteFiles += 1;
     }
 
+    const imageDirs = [
+      ...(opts.imageDirs ?? []),
+      opts.imageDir,
+      opts.imagesDir,
+      opts.bookImageDir,
+    ].filter((dir): dir is string => typeof dir === 'string' && dir.length > 0);
+    if (imageDirs.length === 0 && opts.project?.id) {
+      imageDirs.push(bookImagesDirFor(path.dirname(cacheDir), opts.project.id));
+    }
+    const referencedImageFiles = Array.from(
+      new Set(
+        (project.document.images ?? [])
+          .map((image) => image?.file)
+          .filter((file): file is string => isValidBookImageFile(file)),
+      ),
+    );
+    let totalImageBytes = 0;
+    for (const file of referencedImageFiles) {
+      if (totalImageBytes >= MAX_BOOK_IMAGES_TOTAL_BYTES) break;
+      for (const dir of imageDirs) {
+        let data: Buffer;
+        try {
+          const stat = await fs.stat(path.join(dir, file));
+          if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_BOOK_IMAGE_BYTES) continue;
+          data = await fs.readFile(path.join(dir, file));
+        } catch {
+          continue;
+        }
+        if (
+          data.byteLength > MAX_BOOK_IMAGE_BYTES ||
+          totalImageBytes + data.byteLength > MAX_BOOK_IMAGES_TOTAL_BYTES ||
+          !isValidImageBytesForFile(data, file)
+        ) {
+          break;
+        }
+        zip.addFile(`images/${file}`, data);
+        totalImageBytes += data.byteLength;
+        break;
+      }
+    }
+
     const manifest = buildPackageManifest({
       project,
       voice,
@@ -314,6 +368,10 @@ export async function importBookPackage(opts: {
   save: (project: SavedBookProject) => Promise<unknown>;
   notesDir?: string;
   notesDirFor?: (id: string) => string | Promise<string>;
+  /** Directory where imported pictures are stored. Defaults beside the internal library. */
+  imagesDirFor?: (id: string) => string | Promise<string>;
+  userDataDir?: string;
+  imagesDir?: string;
 }): Promise<BookPackageImportResult> {
   const { filePath, cacheDir, existingIds, save } = opts;
 
@@ -366,11 +424,74 @@ export async function importBookPackage(opts: {
 
   const renamed = existingIds.includes(project.id);
   const id = renamed ? `${project.id}-import-${Date.now()}` : project.id;
+
+  const importedImages = new Map<string, Buffer>();
+  let totalImageBytes = 0;
+  for (const entry of zip.getEntries()) {
+    if (entry.isDirectory) continue;
+    const match = /^images\/([^/]+)$/.exec(entry.entryName);
+    if (!match) continue;
+    const file = match[1];
+    if (!isValidBookImageFile(file)) continue;
+    if (entry.header.size > MAX_BOOK_IMAGE_BYTES) continue;
+    let data: Buffer;
+    try {
+      data = entry.getData();
+    } catch {
+      continue;
+    }
+    if (data.byteLength === 0 || data.byteLength > MAX_BOOK_IMAGE_BYTES) continue;
+    if (totalImageBytes + data.byteLength > MAX_BOOK_IMAGES_TOTAL_BYTES) break;
+    if (!isValidImageBytesForFile(data, file)) continue;
+    totalImageBytes += data.byteLength;
+    importedImages.set(file, data);
+  }
+
+  if (importedImages.size > 0) {
+    let imagesDir: string;
+    if (opts.imagesDirFor) {
+      imagesDir = await opts.imagesDirFor(id);
+    } else if (opts.userDataDir) {
+      imagesDir = path.join(opts.userDataDir, 'book-images', sanitizeId(id));
+    } else if (opts.imagesDir) {
+      imagesDir = path.join(opts.imagesDir, sanitizeId(id));
+    } else if (path.basename(opts.libraryDir) === 'library') {
+      imagesDir = bookImagesDirFor(path.dirname(opts.libraryDir), id);
+    } else {
+      imagesDir = path.join(opts.libraryDir, 'book-images', sanitizeId(id));
+    }
+    try {
+      await fs.mkdir(imagesDir, { recursive: true });
+      for (const [file, data] of importedImages) {
+        await fs.writeFile(path.join(imagesDir, file), data);
+      }
+    } catch {
+      // Picture storage failures must not fail the import.
+    }
+  }
+
+  const sourceImages = Array.isArray(project.document.images) ? project.document.images : undefined;
+  const keptImages = sourceImages?.filter(
+    (image) =>
+      image &&
+      isValidBookImageFile(image.file) &&
+      Number.isInteger(image.beforeLine) &&
+      image.beforeLine >= 0 &&
+      importedImages.has(image.file),
+  );
+  const nextDocument: AozoraDocument = {
+    ...project.document,
+    ...(renamed ? { id } : {}),
+  };
+  if (sourceImages) {
+    if (keptImages && keptImages.length > 0) nextDocument.images = keptImages;
+    else delete nextDocument.images;
+  }
   // The renderer saves with document.id, so a renamed import must rename the document too,
   // otherwise saving it later would overwrite the existing book.
   const nextProject: SavedBookProject = renamed
-    ? { ...project, id, document: { ...project.document, id } }
-    : project;
+    ? { ...project, id, document: nextDocument }
+    : { ...project, document: nextDocument };
   await save(nextProject);
 
   const noteEntries: Array<{ lang: string; text: string }> = [];

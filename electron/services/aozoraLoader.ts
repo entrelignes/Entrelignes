@@ -2,12 +2,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import * as cheerio from 'cheerio';
-import iconv from 'iconv-lite';
 import { parseAozoraPlainText, parseAozoraXhtml } from '../../src/shared/aozoraParser';
 import type { AozoraDocument } from '../../src/shared/types';
-import { parseEpubBuffer } from './epubLoader';
+import { parseEpubBuffer, parseEpubBufferDetailed } from './epubLoader';
 import { aozoraUrlToRelativePath } from './bulkDownloadService';
 import { gutenbergEpubUrl, loadGutenbergEpub } from './gutenbergService';
+import { decodeJapaneseBuffer } from './textDecoding';
+import { loadWebPage } from './webPageLoader';
+import { writeConfiguredBookImages } from './bookImageStore';
 
 // ============================================================
 // 一括ダウンロードのキャッシュ（bulkDownloadService が userData/aozora-cache に保存）
@@ -36,61 +38,6 @@ async function readBulkCachedFile(url: string): Promise<Buffer | null> {
   }
 }
 
-
-/**
- * 厳密デコードを試し、バイト列として正しいエンコーディングならその文字列を返す。
- * 通常の（置換しながら読む）デコードと違い、正規の U+FFFD を含む UTF-8 を
- * 「文字化け」と誤判定しないための判定に使う。
- */
-function tryDecodeStrict(buf: Buffer, encoding: string): string | null {
-  try {
-    return new TextDecoder(encoding, { fatal: true }).decode(buf);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * バイト列から日本語の文字コードを推定してデコードする
- */
-function decodeJapaneseBuffer(buf: Buffer, hintHtml = false): string {
-  // BOM があればそれを最優先する
-  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
-    return buf.subarray(3).toString('utf-8');
-  }
-  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
-    return iconv.decode(buf, 'utf-16le');
-  }
-  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
-    return iconv.decode(buf, 'utf-16be');
-  }
-
-  if (hintHtml) {
-    // 先頭8KBだけASCIIとして読み、charset指定を確認
-    const headAscii = buf.subarray(0, 8192).toString('ascii').toLowerCase();
-    if (headAscii.includes('shift_jis') || headAscii.includes('shift-jis') || headAscii.includes('sjis')) {
-      return iconv.decode(buf, 'cp932');
-    }
-    if (headAscii.includes('utf-8') || headAscii.includes('utf8')) {
-      return buf.toString('utf-8');
-    }
-    if (headAscii.includes('euc-jp') || headAscii.includes('eucjp')) {
-      return iconv.decode(buf, 'euc-jp');
-    }
-  }
-
-  // UTF-8 として厳密に読めれば UTF-8（本文中の正規の U+FFFD で誤判定しない）
-  const utf8Text = tryDecodeStrict(buf, 'utf-8');
-  if (utf8Text !== null) {
-    return utf8Text;
-  }
-  // EUC-JP として厳密に読める場合はそちら（CP932 のバイト列は通常ここで弾かれる）
-  const eucText = tryDecodeStrict(buf, 'euc-jp');
-  if (eucText !== null) {
-    return eucText;
-  }
-  return iconv.decode(buf, 'cp932');
-}
 
 const FETCH_TIMEOUT_MS = 60_000;
 // 青空文庫の HTML / ZIP には十分すぎる上限。誤ったURLで巨大な応答を丸ごと
@@ -159,14 +106,23 @@ export async function loadAozoraFromUrl(inputUrl: string): Promise<AozoraDocumen
 
   // ZIP直リンクの場合（クエリ文字列が付いていても判定できるようパス部分で見る）
   let urlPathname = trimmedUrl;
+  let urlHostname = '';
   try {
-    urlPathname = new URL(trimmedUrl).pathname;
+    const parsed = new URL(trimmedUrl);
+    urlPathname = parsed.pathname;
+    urlHostname = parsed.hostname.toLowerCase();
   } catch {
     // URLとして解釈できない場合は元の文字列で判定する
   }
   if (urlPathname.toLowerCase().endsWith('.zip')) {
     const zipBuf = await fetchBuffer(trimmedUrl);
     return parseAozoraZipBuffer(zipBuf, trimmedUrl);
+  }
+
+  const isAozoraHost =
+    urlHostname === 'aozora.gr.jp' || urlHostname.endsWith('.aozora.gr.jp');
+  if (!isAozoraHost) {
+    return loadWebPage(trimmedUrl);
   }
 
   const rawBuf = await fetchBuffer(trimmedUrl);
@@ -251,7 +207,11 @@ export async function loadLocalAozoraFile(filePath: string): Promise<AozoraDocum
   }
 
   if (ext === '.epub') {
-    return parseEpubBuffer(buf, filePath);
+    const { document, imageFiles } = parseEpubBufferDetailed(buf, filePath, {
+      sourceType: 'local-file',
+    });
+    await writeConfiguredBookImages(document.id, imageFiles);
+    return document;
   }
 
   if (ext === '.html' || ext === '.htm' || ext === '.xhtml') {

@@ -28,6 +28,11 @@ import {
 } from './bookPackageService';
 import { speechCacheKey } from './speechCache';
 import { getInternalNotesDir, readNotes, writeNote } from './bookNotesService';
+import {
+  bookImagesDirFor,
+  copyBookImages,
+  folderBookImagesDir,
+} from './bookImageStore';
 
 const TRASH_DIR_NAME = '.trash';
 const POSITIONS_DIR_NAME = 'positions';
@@ -289,6 +294,7 @@ async function saveBookToFolderUnlocked(
     catalogCacheDir?: string;
     voice?: ManifestVoice;
     appVersion?: string;
+    userDataDir?: string;
   },
 ): Promise<LibraryBookSummary> {
   const normalized = await normalizeSavedBookProject(project, opts?.catalogCacheDir);
@@ -316,6 +322,17 @@ async function saveBookToFolderUnlocked(
   if (Number.isInteger(lastLineIndex) && (lastLineIndex as number) >= 0) {
     await writePositionFile(folder, lastLineIndex as number);
   }
+  if (opts?.userDataDir && normalized.document.images?.length) {
+    try {
+      await copyBookImages(
+        bookImagesDirFor(opts.userDataDir, normalized.id),
+        folderBookImagesDir(folder),
+        normalized.document.images.map((image) => image.file),
+      );
+    } catch {
+      // Picture copying must not prevent saving the book.
+    }
+  }
   setCachedBookFolder(folderRoot, normalized.id, folder);
   return buildLibrarySummary({ ...normalized, lastLineIndex });
 }
@@ -327,6 +344,7 @@ export async function saveBookToFolder(
     catalogCacheDir?: string;
     voice?: ManifestVoice;
     appVersion?: string;
+    userDataDir?: string;
   },
 ): Promise<LibraryBookSummary> {
   return serializeFolderWrite(() => saveBookToFolderUnlocked(folderRoot, project, opts));
@@ -618,6 +636,7 @@ export interface CopyBooksToFolderOptions {
   appVersion: string;
   catalogCacheDir?: string;
   audioByBook?: Record<string, CopyBooksAudioByBook>;
+  userDataDir?: string;
 }
 
 async function copyFolderAudioAndPositions(
@@ -757,6 +776,14 @@ export async function copyBooksToFolder(
             path.join(sourceFolder, 'notes'),
             path.join(targetFolder, 'notes'),
           );
+          try {
+            await copyBookImages(
+              folderBookImagesDir(sourceFolder),
+              folderBookImagesDir(targetFolder),
+            );
+          } catch {
+            // Picture copying must not fail copying books.
+          }
           if (audioInfo?.audio.length) {
             await exportAudioUnlocked(targetRoot, id, {
               audio: audioInfo.audio,
@@ -772,6 +799,7 @@ export async function copyBooksToFolder(
         catalogCacheDir: opts.catalogCacheDir,
         voice: audioInfo?.voice,
         appVersion: opts.appVersion,
+        userDataDir: opts.userDataDir,
       });
       const savedTargetFolder = await findBookFolder(targetRoot, id);
       if (savedTargetFolder) {
@@ -779,6 +807,17 @@ export async function copyBooksToFolder(
           internalNotesDirForLibraryDir(opts.sourceLibraryDir, id),
           path.join(savedTargetFolder, 'notes'),
         );
+        if (opts.userDataDir && project.document.images?.length) {
+          try {
+            await copyBookImages(
+              bookImagesDirFor(opts.userDataDir, id),
+              folderBookImagesDir(savedTargetFolder),
+              project.document.images.map((image) => image.file),
+            );
+          } catch {
+            // Picture copying must not fail copying books.
+          }
+        }
       }
       if (audioInfo?.audio.length) {
         await exportAudioUnlocked(targetRoot, id, {

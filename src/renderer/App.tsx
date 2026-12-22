@@ -466,6 +466,7 @@ const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   showReadingText: true,
   showTranslation: true,
   translationLang: 'en',
+  showPictures: true,
   showSamples: true,
   theme: 'night',
 };
@@ -3260,26 +3261,48 @@ export default function App() {
     void action();
   };
 
-  const handleLoadUrl = (url: string) => {
-    guardUnsaved(async () => {
-      const seq = ++loadSeqRef.current;
-      stopPlayback();
-      setLoadingDoc(true);
-      setErrorMessage(null);
-      try {
-        const doc = await window.aozoraApi.loadFromUrl(url);
-        if (seq !== loadSeqRef.current) return;
-        resetForNewDocument(doc, false);
-        saveLastOpenedBook({ kind: 'url', url });
-      } catch (err) {
-        if (seq !== loadSeqRef.current) return;
-        setErrorMessage(err instanceof Error ? err.message : 'URLの読み込みに失敗しました。');
-      } finally {
-        if (seq === loadSeqRef.current) {
-          setLoadingDoc(false);
-        }
+  const formatWebError = (err: unknown) => {
+    const raw = err instanceof Error ? err.message : String(err);
+    if (raw.includes('GOOGLE_DOC_PRIVATE')) return t('home.googleDocPrivate');
+    if (raw.includes('NO_READABLE_TEXT')) return t('home.noReadableText');
+    return raw || 'URLの読み込みに失敗しました。';
+  };
+
+  const loadWebInput = async (input: string) => {
+    const seq = ++loadSeqRef.current;
+    stopPlayback();
+    setLoadingDoc(true);
+    setErrorMessage(null);
+    const trimmed = input.trim();
+    const singleLine = !/[\r\n]/.test(trimmed);
+    const isUrl = singleLine && /^https?:\/\//i.test(trimmed);
+    try {
+      const doc = isUrl
+        ? await window.aozoraApi.loadFromUrl(trimmed)
+        : await window.aozoraApi.loadPastedText(trimmed);
+      if (seq !== loadSeqRef.current) return;
+      resetForNewDocument(doc, false);
+      if (isUrl) saveLastOpenedBook({ kind: 'url', url: trimmed });
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return;
+      const message = formatWebError(err);
+      setErrorMessage(message);
+      throw new Error(message);
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoadingDoc(false);
       }
+    }
+  };
+
+  const handleLoadUrl = (url: string) => {
+    guardUnsaved(() => {
+      void loadWebInput(url).catch(() => undefined);
     });
+  };
+
+  const handleLoadWebInput = async (input: string) => {
+    await loadWebInput(input);
   };
 
   const handleWelcomeLoadUrl = (url: string) => {
@@ -3987,6 +4010,7 @@ export default function App() {
             onOpenLibraryBook={handleOpenLibraryBook}
             onDeleteLibraryBook={(id) => void handleDeleteLibraryBook(id)}
             onLoadUrl={handleLoadUrl}
+            onLoadWebInput={handleLoadWebInput}
             onLoadDemo={handleLoadDemo}
             onAddBook={() => void handleAddBook()}
             onOpenDroppedFile={(filePath) => void handleOpenDroppedFile(filePath)}

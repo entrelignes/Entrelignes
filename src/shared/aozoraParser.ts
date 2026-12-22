@@ -473,6 +473,16 @@ export function parseAozoraPlainText(
   };
 }
 
+const CHAPTER_HEADING_PATTERN =
+  /^(?:(?:chapitre|chapter|kapitel|cap[ií]tulo|capitolo)\s+(?:\d+|[ivxlcdm]+)\b|第[0-9０-９一二三四五六七八九十百千]+章)/i;
+
+/** True when a short paragraph reads like a chapter heading (shared by EPUB and web imports). */
+export function isChapterHeadingText(text: string): boolean {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (!normalized || normalized.length >= 90) return false;
+  return CHAPTER_HEADING_PATTERN.test(normalized);
+}
+
 /**
  * 青空文庫XHTML（files/*.html）をパースして AozoraDocument を生成する
  */
@@ -567,6 +577,29 @@ export function parseAozoraXhtml(
     return { displayText, readingText, rubyHints: dedupeRubyHints(collectedHints) };
   };
 
+  // Entirely bold short paragraphs beginning with Chapitre/Chapter/Kapitel/Capítulo/
+  // Capitolo + number or 第…章 are chapter headings in EPUB and web pages alike.
+  mainText.find('p').each((_, el) => {
+    const $p = $(el);
+    const text = $p.text();
+    if (!isChapterHeadingText(text)) return;
+    const inlineHtml = $p.html() ?? '';
+    if (!inlineHtml) return;
+    const $frag = cheerio.load(`<div id="root">${inlineHtml}</div>`);
+    const $root = $frag('#root');
+    const $remaining = $root.clone();
+    $remaining.find('b, strong').remove();
+    const outsideBoldLength = $remaining.text().replace(/\s+/g, '').length;
+    const allBold = outsideBoldLength === 0 && $root.find('b, strong').length > 0;
+    const style = $p.attr('style') ?? '';
+    const className = $p.attr('class') ?? '';
+    const styleBold =
+      /(?:^|;)\s*font-weight\s*:\s*(?:bold|[6-9]00)\b/i.test(style) ||
+      /(?:^|\s)(?:bold|chapter[-_]?title)(?:\s|$)/i.test(className);
+    if (!allBold && !styleBold) return;
+    $p.replaceWith(`<h3>${inlineHtml}</h3>`);
+  });
+
   // main_text のHTMLを <br> や見出しタグ単位で分割して処理
   // 見出しタグを特殊トークンで囲む
   mainText.find('h3, h4, h5, .o-midashi, .naka-midashi, .ko-midashi').each((_, el) => {
@@ -591,6 +624,7 @@ export function parseAozoraXhtml(
   }
   rawHtml = rawHtml
     .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<hr[^>]*>/gi, '\n')
     .replace(/<\/(p|div)>/gi, '\n');
 
   for (const chunk of rawHtml.split('\n')) {

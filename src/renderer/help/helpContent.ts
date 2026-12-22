@@ -119,6 +119,15 @@ const EN_TOPICS: HelpTopic[] = [
         ],
       },
       {
+        heading: 'From the web',
+        paragraphs: [
+          'On the Library screen, choose From the web… and paste either a link to a web page or the text itself. A single line starting with http:// or https:// is loaded as a page; anything else is kept as pasted text. Paragraphs follow the line breaks, and a first line shorter than 80 characters becomes the title. Pictures on a web page are downloaded with the text.',
+          'Some pages are private or refuse to be opened. In that case copy the text in your browser and paste it into the same box. Google Docs links are converted automatically; if the Google Doc is private, choose File → Download → EPUB in Google Docs and add that file here with Add a book…',
+          'Many texts are protected by copyright: fine for your own reading, check before sharing.',
+          'Pictures in EPUB files and web pages appear between the lines; click a picture to see it larger. Use the Pictures switch in the Aa display popover to hide or show them.',
+        ],
+      },
+      {
         heading: 'Public domain',
         paragraphs: [
           'Project Gutenberg and public-domain works can be read and shared freely. Aozora Bunko also includes works still under copyright: you may read them and make copies for private use, but redistribution beyond private use needs the rights holder’s permission. For translations, the translator’s copyright may still be in force even when the original author’s has expired.',
@@ -529,6 +538,15 @@ const FR_TOPICS: HelpTopic[] = [
         ],
       },
       {
+        heading: 'Depuis le web',
+        paragraphs: [
+          'Dans l’écran Bibliothèque, choisissez Depuis le web… et collez soit un lien vers une page web, soit le texte lui-même. Une ligne unique commençant par http:// ou https:// est chargée comme page ; tout le reste est conservé comme texte collé. Les paragraphes suivent les retours à la ligne, et une première ligne de moins de 80 caractères devient le titre. Les images d’une page web sont téléchargées avec le texte.',
+          'Certaines pages sont privées ou refusent de s’ouvrir. Dans ce cas, copiez le texte dans votre navigateur et collez-le dans la même boîte. Les liens Google Docs sont convertis automatiquement ; si le Google Doc est privé, choisissez Fichier → Télécharger → EPUB dans Google Docs, puis ajoutez ce fichier ici avec Ajouter un livre…',
+          'De nombreux textes sont protégés par le droit d’auteur : pour votre lecture personnelle, vérifiez avant de partager.',
+          'Les images des fichiers EPUB et des pages web s’affichent entre les lignes ; cliquez sur une image pour l’agrandir. Utilisez le bouton Images dans la fenêtre Aa pour les masquer ou les afficher.',
+        ],
+      },
+      {
         heading: 'Domaine public',
         paragraphs: [
           'Les œuvres du domaine public et de Project Gutenberg se lisent et se partagent librement. Aozora Bunko contient aussi des œuvres encore protégées : vous pouvez les lire et en faire des copies pour un usage privé, mais toute redistribution au-delà de l’usage privé demande l’autorisation des ayants droit. Pour une traduction, le droit du traducteur peut encore être en vigueur même si celui de l’auteur original a expiré.',
@@ -931,6 +949,15 @@ const JA_TOPICS: HelpTopic[] = [
         heading: '手元のファイル',
         paragraphs: [
           '「ライブラリ」画面で「本を追加…」をクリックし、.elbook / .avbook / .epub / .txt / .html / .htm / .xhtml / .zip ファイルを選ぶか、ライブラリ画面にドロップします。準備済みの本のパッケージか、テキスト/EPUB の文書かを自動で判別して開きます。文字コード（UTF-8・Shift_JIS）は自動判定します。DRM付きの EPUB は開けません。',
+        ],
+      },
+      {
+        heading: 'ウェブから読み込む',
+        paragraphs: [
+          '「ライブラリ」画面で「ウェブから…」を選び、ウェブページのリンクかテキストそのものを貼り付けます。http:// または https:// で始まる1行だけの場合はページとして読み込み、それ以外は貼り付けたテキストとして扱います。段落は改行で区切られ、80文字未満の最初の行はタイトルになります。ウェブページの画像もテキストと一緒にダウンロードされます。',
+          '非公開のページや開けないページもあります。その場合はブラウザでテキストをコピーし、同じ欄に貼り付けてください。Google ドキュメントのリンクは自動で変換されます。Google Doc が非公開の場合は、Google ドキュメントで「ファイル」→「ダウンロード」→「EPUB」を選び、「本を追加…」からそのファイルを追加してください。',
+          '多くのテキストは著作権で保護されています。個人的な読書には問題ありませんが、共有する前には確認してください。',
+          'EPUB ファイルやウェブページの画像は行の間にはさまれます。画像をクリックすると拡大表示できます。表示を切り替えるには、Aa ポップオーバーの「画像」スイッチを使います。',
         ],
       },
       {

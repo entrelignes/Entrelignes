@@ -26,6 +26,9 @@ import type {
 
 const api: AozoraApi = {
   loadFromUrl: (url: string) => ipcRenderer.invoke('aozora:loadUrl', url),
+  loadPastedText: (text: string) => ipcRenderer.invoke('aozora:loadPastedText', text),
+  readBookImage: (bookId: string, file: string) =>
+    ipcRenderer.invoke('bookImages:read', bookId, file),
   loadLocalFile: () => ipcRenderer.invoke('aozora:loadLocalFile'),
   loadLocalFileByPath: (filePath: string) => ipcRenderer.invoke('aozora:loadLocalFileByPath', filePath),
   loadBuiltInDemo: () => ipcRenderer.invoke('aozora:loadDemo'),

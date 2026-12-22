@@ -813,6 +813,56 @@ input[type='checkbox'] {
   font-size: 0.82rem;
 }
 
+.book-picture {
+  margin: 4px 0;
+  display: flex;
+  justify-content: center;
+}
+
+.book-picture:empty {
+  display: none;
+}
+
+.book-picture-img {
+  max-width: 100%;
+  max-height: 60vh;
+  border-radius: 10px;
+  cursor: zoom-in;
+  object-fit: contain;
+  box-shadow: var(--shadow);
+}
+
+.picture-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.86);
+}
+
+.picture-viewer-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.picture-viewer-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
 @media (max-width: 520px) {
   .top-title {
     order: -1;

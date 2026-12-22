@@ -1,5 +1,5 @@
 const DB_NAME = 'avreader';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let dbPromise = null;
 
 function openDb() {
@@ -17,6 +17,10 @@ function openDb() {
       }
       if (!db.objectStoreNames.contains('audio')) {
         const store = db.createObjectStore('audio', { keyPath: 'id' });
+        store.createIndex('bookId', 'bookId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('images')) {
+        const store = db.createObjectStore('images', { keyPath: 'id' });
         store.createIndex('bookId', 'bookId', { unique: false });
       }
     };
@@ -52,7 +56,23 @@ function utf8Length(text) {
   return new TextEncoder().encode(text).length;
 }
 
-export async function saveBook(manifest, project, audioMap, notes) {
+function imageMimeFor(file) {
+  const ext = String(file).split('.').pop().toLowerCase();
+  if (ext === 'png') return 'image/png';
+  if (ext === 'gif') return 'image/gif';
+  if (ext === 'webp') return 'image/webp';
+  return 'image/jpeg';
+}
+
+function toImageBlob(value, file) {
+  const type = imageMimeFor(file);
+  if (typeof Blob !== 'undefined' && value instanceof Blob) {
+    return value.type === type ? value : new Blob([value], { type });
+  }
+  return new Blob([value], { type });
+}
+
+export async function saveBook(manifest, project, audioMap, notes, imageMap) {
   const db = await openDb();
   const id = project && project.id ? project.id : String(Date.now());
   const audioRecords = [];
@@ -66,6 +86,19 @@ export async function saveBook(manifest, project, audioMap, notes) {
       audioRecords.push({ id: `${id}:${key}`, bookId: id, key: String(key), blob });
     }
   }
+  const imageRecords = [];
+  const imageFiles = [];
+  let imageBytes = 0;
+  if (imageMap) {
+    const iterator = imageMap instanceof Map ? imageMap.entries() : Object.entries(imageMap);
+    for (const [file, value] of iterator) {
+      if (value == null) continue;
+      const blob = toImageBlob(value, file);
+      imageBytes += blob.size;
+      imageFiles.push(String(file));
+      imageRecords.push({ id: `${id}:${file}`, bookId: id, file: String(file), blob });
+    }
+  }
   const document = project && project.document ? project.document : {};
   const safeNotes = {};
   if (notes && typeof notes === 'object') {
@@ -75,6 +108,7 @@ export async function saveBook(manifest, project, audioMap, notes) {
   }
   const sizeBytes =
     audioBytes +
+    imageBytes +
     utf8Length(JSON.stringify(manifest || {})) +
     utf8Length(JSON.stringify(project || {})) +
     utf8Length(JSON.stringify(safeNotes));
@@ -89,13 +123,15 @@ export async function saveBook(manifest, project, audioMap, notes) {
     manifest,
     project,
     notes: safeNotes,
+    imageFiles,
     addedAt: new Date().toISOString(),
     sizeBytes,
   };
 
-  const tx = db.transaction(['books', 'audio'], 'readwrite');
+  const tx = db.transaction(['books', 'audio', 'images'], 'readwrite');
   const booksStore = tx.objectStore('books');
   const audioStore = tx.objectStore('audio');
+  const imagesStore = tx.objectStore('images');
   booksStore.put(book);
 
   const audioIndex = audioStore.index('bookId');
@@ -106,6 +142,17 @@ export async function saveBook(manifest, project, audioMap, notes) {
     }
     for (const record of audioRecords) {
       audioStore.put(record);
+    }
+  };
+
+  const imageIndex = imagesStore.index('bookId');
+  const existingImageKeysRequest = imageIndex.getAllKeys(IDBKeyRange.only(id));
+  existingImageKeysRequest.onsuccess = () => {
+    for (const key of existingImageKeysRequest.result) {
+      imagesStore.delete(key);
+    }
+    for (const record of imageRecords) {
+      imagesStore.put(record);
     }
   };
 
@@ -138,11 +185,19 @@ export async function getAudioBlob(bookId, key) {
   return record && record.blob ? record.blob : null;
 }
 
+export async function getImageBlob(bookId, file) {
+  const db = await openDb();
+  const tx = db.transaction('images', 'readonly');
+  const record = await requestResult(tx.objectStore('images').get(`${bookId}:${file}`));
+  return record && record.blob ? record.blob : null;
+}
+
 export async function deleteBook(id) {
   const db = await openDb();
-  const tx = db.transaction(['books', 'audio'], 'readwrite');
+  const tx = db.transaction(['books', 'audio', 'images'], 'readwrite');
   const booksStore = tx.objectStore('books');
   const audioStore = tx.objectStore('audio');
+  const imagesStore = tx.objectStore('images');
   booksStore.delete(id);
 
   const audioIndex = audioStore.index('bookId');
@@ -150,6 +205,14 @@ export async function deleteBook(id) {
   existingKeysRequest.onsuccess = () => {
     for (const key of existingKeysRequest.result) {
       audioStore.delete(key);
+    }
+  };
+
+  const imageIndex = imagesStore.index('bookId');
+  const existingImageKeysRequest = imageIndex.getAllKeys(IDBKeyRange.only(id));
+  existingImageKeysRequest.onsuccess = () => {
+    for (const key of existingImageKeysRequest.result) {
+      imagesStore.delete(key);
     }
   };
 

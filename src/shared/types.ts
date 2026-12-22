@@ -9,6 +9,16 @@ export interface RubyHint {
   reading: string;
 }
 
+export interface BookImage {
+  /** Image file name in the book image store: <sha256 first 24>.<jpg|png|gif|webp> */
+  file: string;
+  /** Index of the line this picture appears before (lines.length = after the last line). */
+  beforeLine: number;
+  alt?: string;
+  width?: number;
+  height?: number;
+}
+
 export interface ScriptLine {
   id: string;
   index: number;
@@ -84,6 +94,8 @@ export interface DisplaySettings {
   furiganaLevel?: string;
   /** 本文の語にマウスを乗せたときに読みを表示する */
   showHoverReading?: boolean;
+  /** Show pictures embedded in the book (default on). */
+  showPictures?: boolean;
   /** ホバー読みの吹き出しに学習者辞書の意味も表示する（未設定なら表示する） */
   showHoverGloss?: boolean;
   displayToolbarCollapsed?: boolean;
@@ -142,6 +154,8 @@ export interface AozoraDocument {
   audioVersions?: AudioVersion[];
   lines: ScriptLine[];
   chapters: ChapterInfo[];
+  /** Pictures embedded in the book, in reading order. Absent for books without pictures. */
+  images?: BookImage[];
 }
 
 export interface DictionaryEntry {
@@ -866,6 +880,8 @@ export interface WordLookupResult {
 
 export interface AozoraApi {
   loadFromUrl: (url: string) => Promise<AozoraDocument>;
+  loadPastedText: (text: string) => Promise<AozoraDocument>;
+  readBookImage: (bookId: string, file: string) => Promise<string | null>;
   loadLocalFile: () => Promise<AozoraDocument | null>;
   /** 前回開いていたローカルファイルをパス指定で開き直す（起動時の復元用） */
   loadLocalFileByPath: (filePath: string) => Promise<AozoraDocument>;

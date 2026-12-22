@@ -1,6 +1,6 @@
 import { readZip } from './zip.js';
 import { parseMiniMarkdown } from './markdown.js';
-import { saveBook, listBooks, getBook, getAudioBlob, deleteBook } from './db.js';
+import { saveBook, listBooks, getBook, getAudioBlob, getImageBlob, deleteBook } from './db.js';
 
 const STRINGS = {
   en: {
@@ -36,6 +36,7 @@ const STRINGS = {
     noTranslations: 'This book has no translations.',
     none: 'None',
     showOriginal: 'Show original text',
+    pictures: 'Pictures',
     fontSize: 'Font size',
     speed: 'Speed',
     repeatLine: 'Repeat line',
@@ -84,6 +85,7 @@ const STRINGS = {
     noTranslations: 'Ce livre n’a pas de traduction.',
     none: 'Aucune',
     showOriginal: 'Afficher le texte original',
+    pictures: 'Images',
     fontSize: 'Taille du texte',
     speed: 'Vitesse',
     repeatLine: 'Répéter cette ligne',
@@ -132,6 +134,7 @@ const STRINGS = {
     noTranslations: 'この本には翻訳がありません。',
     none: 'なし',
     showOriginal: '原文を表示',
+    pictures: '画像',
     fontSize: '文字サイズ',
     speed: '再生速度',
     repeatLine: 'この行を繰り返す',
@@ -307,6 +310,31 @@ function h(tag, props, ...children) {
   return el;
 }
 
+function isValidImageBytes(bytes, file) {
+  if (!bytes || bytes.byteLength < 12) return false;
+  const ext = String(file).split('.').pop().toLowerCase();
+  if (ext === 'jpg') {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (ext === 'png') {
+    const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    return sig.every((value, i) => bytes[i] === value);
+  }
+  if (ext === 'gif') {
+    const sig = [0x47, 0x49, 0x46, 0x38];
+    return sig.every((value, i) => bytes[i] === value);
+  }
+  if (ext === 'webp') {
+    const riff = [0x52, 0x49, 0x46, 0x46];
+    const webp = [0x57, 0x45, 0x42, 0x50];
+    return (
+      riff.every((value, i) => bytes[i] === value) &&
+      webp.every((value, i) => bytes[8 + i] === value)
+    );
+  }
+  return false;
+}
+
 function renderInlineNodes(nodes) {
   return nodes.map((node) => {
     if (node.type === 'text') return document.createTextNode(node.text);
@@ -405,6 +433,23 @@ function endSession() {
   if (audioUrl) {
     URL.revokeObjectURL(audioUrl);
     audioUrl = null;
+  }
+  if (session) {
+    closePictureViewer(session);
+    if (Array.isArray(session.pictureObservers)) {
+      for (const observer of session.pictureObservers) observer.disconnect();
+      session.pictureObservers = [];
+    }
+    if (session.imageUrls) {
+      for (const url of session.imageUrls.values()) {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // ignore
+        }
+      }
+      session.imageUrls.clear();
+    }
   }
   session = null;
 }
@@ -653,6 +698,7 @@ function buildSettings(s) {
   const settings = {
     shownTranslations: available.filter((lang) => chosenSet.has(lang)),
     showOriginal: src.showOriginal !== false,
+    showPictures: src.showPictures !== false,
     fontSize: Number.isFinite(Number(src.fontSize)) ? Math.round(Number(src.fontSize)) : 18,
   };
   if (typeof src.showOriginal !== 'boolean') settings.showOriginal = true;
@@ -728,17 +774,136 @@ function buildLineCard(s, line, pos) {
   return card;
 }
 
+function closePictureViewer(s) {
+  const viewer = s && s.viewer;
+  if (!viewer) return;
+  window.removeEventListener('keydown', viewer.onKey);
+  if (viewer.el && viewer.el.parentNode) viewer.el.parentNode.removeChild(viewer.el);
+  s.viewer = null;
+}
+
+function openPictureViewer(s, url, alt) {
+  closePictureViewer(s);
+  const closeBtn = h('button', {
+    class: 'picture-viewer-close',
+    type: 'button',
+    'aria-label': t('notesClose'),
+    title: t('notesClose'),
+    text: '✕',
+    on: {
+      click: (event) => {
+        event.stopPropagation();
+        closePictureViewer(s);
+      },
+    },
+  });
+  const overlay = h(
+    'div',
+    {
+      class: 'picture-viewer',
+      role: 'dialog',
+      'aria-modal': 'true',
+      on: {
+        click: () => closePictureViewer(s),
+      },
+    },
+    closeBtn,
+    h('img', {
+      class: 'picture-viewer-img',
+      src: url,
+      alt: alt || '',
+      title: alt || undefined,
+      on: { click: (event) => event.stopPropagation() },
+    }),
+  );
+  const onKey = (event) => {
+    if (event.key === 'Escape') closePictureViewer(s);
+  };
+  window.addEventListener('keydown', onKey);
+  document.body.appendChild(overlay);
+  s.viewer = { el: overlay, onKey };
+}
+
+function showPictureImage(s, picture, holder, url) {
+  holder.textContent = '';
+  holder.appendChild(
+    h('img', {
+      class: 'book-picture-img',
+      src: url,
+      alt: picture.alt || '',
+      title: picture.alt || undefined,
+      loading: 'lazy',
+      on: {
+        click: () => openPictureViewer(s, url, picture.alt || ''),
+      },
+    }),
+  );
+}
+
+function loadPicture(s, picture, holder) {
+  const cached = s.imageUrls.get(picture.file);
+  if (cached) {
+    showPictureImage(s, picture, holder, cached);
+    return;
+  }
+  let promise = s.imagePromises.get(picture.file);
+  if (!promise) {
+    promise = getImageBlob(s.book.id, picture.file)
+      .then((blob) => {
+        if (!blob || session !== s) return null;
+        const url = URL.createObjectURL(blob);
+        s.imageUrls.set(picture.file, url);
+        return url;
+      })
+      .catch(() => null);
+    s.imagePromises.set(picture.file, promise);
+  }
+  promise.then((url) => {
+    if (!url || session !== s || !holder.isConnected) return;
+    showPictureImage(s, picture, holder, url);
+  });
+}
+
+function appendPicturesForLine(s, lineIndex, fragment) {
+  if (!s.settings.showPictures) return;
+  const pictures = s.imagesByLine.get(lineIndex);
+  if (!pictures || pictures.length === 0) return;
+  for (const picture of pictures) {
+    const holder = h('figure', { class: 'book-picture' });
+    fragment.appendChild(holder);
+    if (typeof IntersectionObserver === 'undefined') {
+      loadPicture(s, picture, holder);
+    } else {
+      const observer = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          if (session === s && holder.isConnected) loadPicture(s, picture, holder);
+        }
+      });
+      s.pictureObservers.push(observer);
+      observer.observe(holder);
+    }
+  }
+}
+
 function renderLines(s) {
   const list = s.listEl;
   if (!list) return;
+  if (Array.isArray(s.pictureObservers)) {
+    for (const observer of s.pictureObservers) observer.disconnect();
+  }
+  s.pictureObservers = [];
   list.textContent = '';
   s.cards = [];
   const fragment = document.createDocumentFragment();
   s.lines.forEach((line, pos) => {
+    const lineIndex = Number.isFinite(Number(line.index)) ? Number(line.index) : pos;
+    appendPicturesForLine(s, lineIndex, fragment);
     const card = buildLineCard(s, line, pos);
     s.cards.push(card);
     fragment.appendChild(card);
   });
+  appendPicturesForLine(s, s.lines.length, fragment);
   list.appendChild(fragment);
   if (s.currentPos !== null && s.currentPos !== undefined && s.cards[s.currentPos]) {
     s.cards[s.currentPos].classList.add('current');
@@ -768,6 +933,7 @@ function renderReading() {
 
   const listEl = h('main', { class: 'lines' });
   s.listEl = listEl;
+  s.pictureObservers = [];
 
   const chapterOptions = s.chapters.map((chapter) =>
     h('option', {
@@ -903,6 +1069,30 @@ function renderReading() {
   });
   showOriginalInput.checked = s.settings.showOriginal;
 
+  const picturesInput = h('input', {
+    type: 'checkbox',
+    on: {
+      change: (event) => {
+        s.settings.showPictures = event.target.checked;
+        saveSettings(s);
+        rerenderLinesPreservingPosition(s);
+      },
+    },
+  });
+  picturesInput.checked = s.settings.showPictures;
+
+  const pictureRows =
+    Array.isArray(s.images) && s.images.length > 0
+      ? [
+          h(
+            'label',
+            { class: 'setting-row setting-check' },
+            h('span', { text: t('pictures') }),
+            picturesInput,
+          ),
+        ]
+      : [];
+
   const fontSizeValue = h('span', { class: 'font-size-value', text: `${s.settings.fontSize}px` });
   const fontSizeInput = h('input', {
     type: 'range',
@@ -935,6 +1125,7 @@ function renderReading() {
         h('span', { text: t('showOriginal') }),
         showOriginalInput,
       ),
+      ...pictureRows,
       h(
         'label',
         { class: 'setting-row' },
@@ -1097,6 +1288,28 @@ async function openBook(bookId) {
     const chapters = Array.isArray(doc.chapters)
       ? doc.chapters.filter((c) => c && typeof c === 'object')
       : [];
+    const images = Array.isArray(doc.images)
+      ? doc.images
+          .filter(
+            (image) =>
+              image &&
+              typeof image.file === 'string' &&
+              /^[0-9a-f]{24}\.(jpg|png|gif|webp)$/.test(image.file) &&
+              Number.isInteger(Number(image.beforeLine)) &&
+              Number(image.beforeLine) >= 0,
+          )
+          .map((image) => ({
+            file: image.file,
+            beforeLine: Number(image.beforeLine),
+            alt: typeof image.alt === 'string' ? image.alt : '',
+          }))
+      : [];
+    const imagesByLine = new Map();
+    for (const image of images) {
+      const list = imagesByLine.get(image.beforeLine);
+      if (list) list.push(image);
+      else imagesByLine.set(image.beforeLine, [image]);
+    }
     const manifest = book.manifest && typeof book.manifest === 'object' ? book.manifest : {};
     const translatedLangs = Array.isArray(manifest.translatedLangs)
       ? manifest.translatedLangs.filter((lang) => typeof lang === 'string' && lang)
@@ -1122,6 +1335,12 @@ async function openBook(bookId) {
       doc,
       lines,
       chapters,
+      images,
+      imagesByLine,
+      imageUrls: new Map(),
+      imagePromises: new Map(),
+      pictureObservers: [],
+      viewer: null,
       translatedLangs,
       notes,
       notesOpen: false,
@@ -1354,6 +1573,20 @@ async function handlePackageFile(file) {
       if (done % 20 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     }
 
+    const imageMap = new Map();
+    let totalImageBytes = 0;
+    for (const [name, data] of entries.entries()) {
+      const match = /^images\/([^/]+)$/.exec(name);
+      if (!match) continue;
+      const file = match[1];
+      if (!/^[0-9a-f]{24}\.(jpg|png|gif|webp)$/.test(file)) continue;
+      if (!data || data.byteLength === 0 || data.byteLength > 10 * 1024 * 1024) continue;
+      if (totalImageBytes + data.byteLength > 150 * 1024 * 1024) break;
+      if (!isValidImageBytes(data, file)) continue;
+      imageMap.set(file, data);
+      totalImageBytes += data.byteLength;
+    }
+
     const notes = {};
     const noteEntries = [...entries.entries()]
       .filter(([name]) => /^notes\/[a-z]{2,3}\.md$/.test(name))
@@ -1368,7 +1601,7 @@ async function handlePackageFile(file) {
     }
 
     setLibraryStatus(t('savingBook'));
-    await saveBook(manifest, project, audioMap, notes);
+    await saveBook(manifest, project, audioMap, notes, imageMap);
 
     if (!safeGetItem('avreader:persisted')) {
       safeSetItem('avreader:persisted', '1');

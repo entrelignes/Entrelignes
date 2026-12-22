@@ -8,7 +8,8 @@ import type {
   GutenbergSearchQuery,
   GutenbergSearchResult,
 } from '../../src/shared/types';
-import { parseEpubBuffer } from './epubLoader';
+import { parseEpubBufferDetailed } from './epubLoader';
+import { writeConfiguredBookImages } from './bookImageStore';
 
 const SEARCH_TIMEOUT_MS = 12_000;
 const EPUB_TIMEOUT_MS = 60_000;
@@ -476,7 +477,11 @@ export async function loadGutenbergEpub(url: string): Promise<AozoraDocument> {
     if (arrayBuffer.byteLength > MAX_EPUB_BYTES) {
       throw new Error(`EPUB ファイルが大きすぎます (${MAX_EPUB_BYTES / 1024 / 1024}MB超): ${url}`);
     }
-    return parseEpubBuffer(Buffer.from(arrayBuffer), url);
+    const { document, imageFiles } = parseEpubBufferDetailed(Buffer.from(arrayBuffer), url, {
+      sourceType: 'aozora-url',
+    });
+    await writeConfiguredBookImages(document.id, imageFiles);
+    return document;
   } catch (err) {
     if (controller.signal.aborted) {
       throw new Error(`EPUB の取得がタイムアウトしました (${EPUB_TIMEOUT_MS / 1000}秒): ${url}`);

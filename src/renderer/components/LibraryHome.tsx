@@ -65,6 +65,7 @@ interface LibraryHomeProps {
   onOpenLibraryBook: (id: string) => void;
   onDeleteLibraryBook: (id: string) => void;
   onLoadUrl: (url: string) => void;
+  onLoadWebInput: (input: string) => Promise<void>;
   onLoadDemo: () => void;
   onAddBook: () => void;
   onOpenDroppedFile: (filePath: string) => void;
@@ -89,6 +90,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
   onOpenLibraryBook,
   onDeleteLibraryBook,
   onLoadUrl,
+  onLoadWebInput,
   onLoadDemo,
   onAddBook,
   onOpenDroppedFile,
@@ -124,6 +126,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
   const [menuBookId, setMenuBookId] = useState<string | null>(null);
   const [urlDialogOpen, setUrlDialogOpen] = useState(false);
   const [urlInput, setUrlInput] = useState('');
+  const [urlError, setUrlError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
   useEffect(() => {
@@ -154,6 +157,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
 
   useEffect(() => {
     if (!urlDialogOpen) return;
+    setUrlError(null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setUrlDialogOpen(false);
     };
@@ -287,13 +291,18 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
     }
   };
 
-  const handleUrlSubmit = (e: React.FormEvent) => {
+  const handleUrlSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const url = urlInput.trim();
-    if (!url) return;
-    setUrlDialogOpen(false);
-    setUrlInput('');
-    onLoadUrl(url);
+    const input = urlInput.trim();
+    if (!input || loadingDoc) return;
+    setUrlError(null);
+    try {
+      await onLoadWebInput(input);
+      setUrlDialogOpen(false);
+      setUrlInput('');
+    } catch (err) {
+      setUrlError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   return (
@@ -647,15 +656,28 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleUrlSubmit} className="space-y-4 p-5">
-              <input
-                type="text"
-                autoFocus
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                placeholder={t('home.urlPlaceholder')}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-              />
+            <form onSubmit={(e) => void handleUrlSubmit(e)} className="space-y-4 p-5">
+              <div className="space-y-2">
+                <textarea
+                  autoFocus
+                  rows={4}
+                  value={urlInput}
+                  onChange={(e) => {
+                    setUrlInput(e.target.value);
+                    if (urlError) setUrlError(null);
+                  }}
+                  placeholder={t('home.urlPlaceholder')}
+                  className="w-full resize-y rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                />
+                <p className="text-[11px] leading-relaxed text-slate-500">
+                  {t('home.webCopyright')}
+                </p>
+                {urlError && (
+                  <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                    {urlError}
+                  </p>
+                )}
+              </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
