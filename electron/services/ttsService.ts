@@ -419,7 +419,7 @@ async function listGeminiTtsModels(apiKey: string): Promise<string[]> {
   const cached = geminiTtsModelCache.get(cacheKeyFor(key));
   if (cached) return cached;
   const res = await cloudTtsFetch(
-    'https://generativelanguage.googleapis.com/v1beta/models',
+    'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
     {
       method: 'GET',
       headers: { 'x-goog-api-key': key },

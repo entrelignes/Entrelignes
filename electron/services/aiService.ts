@@ -485,7 +485,6 @@ async function callAnthropicJson(
       body: JSON.stringify({
         model: targetModel,
         max_tokens: 8192,
-        temperature: 0.2,
         system: systemInstruction,
         messages: [{ role: 'user', content: userPrompt }],
       }),

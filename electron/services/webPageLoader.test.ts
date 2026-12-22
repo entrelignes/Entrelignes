@@ -13,6 +13,7 @@ import {
   detectLanguage,
   loadWebPage,
   parsePastedText,
+  splitTitleByline,
 } from './webPageLoader';
 
 const tempDirs: string[] = [];
@@ -312,5 +313,34 @@ describe('book pictures in packages and folders', () => {
     });
     const names = new AdmZip(outPath).getEntries().map((entry) => entry.entryName);
     expect(names.some((name) => name.startsWith('images/'))).toBe(false);
+  });
+});
+
+describe('real-page corrections', () => {
+  const page = (body: string, head = '') => `<!doctype html><html lang="fr"><head>${head}</head><body>${body}</body></html>`;
+  const load = (html: string) =>
+    loadWebPage('https://example.org/livre', {
+      lookup: async () => ['93.184.216.34'],
+      fetch: async () => new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }),
+    } as never);
+
+  it('does not take a French text with two kanji for Japanese', () => {
+    expect(detectLanguage('Le mot 銀河 se trouve dans le titre, et il est difficile pour les lecteurs.')).toBe('fr');
+  });
+
+  it('separates the author from a "Title By Author" heading', () => {
+    expect(splitTitleByline('Le Livre By Jeanne Exemple', '')).toEqual({ title: 'Le Livre', author: 'Jeanne Exemple' });
+    expect(splitTitleByline('Side by side', '')).toEqual({ title: 'Side by side', author: '' });
+  });
+
+  it('keeps headings that sit alone in a box, and drops the menu', async () => {
+    const text = '<p>' + 'Une phrase assez longue pour compter dans la page, avec des virgules, et un sens. '.repeat(8) + '</p>';
+    const doc = await load(
+      page(`<nav><a href="/a">Accueil du site</a></nav><main><h1>Mon article</h1>${['Un', 'Deux', 'Trois']
+        .map((t) => `<div class="mw-heading"><h2>Partie ${t}</h2></div>${text}${text}`)
+        .join('')}</main>`),
+    );
+    expect(doc.chapters.map((c) => c.title)).toEqual(expect.arrayContaining(['Partie Un', 'Partie Deux', 'Partie Trois']));
+    expect(doc.lines.some((l) => l.displayText.includes('Accueil du site'))).toBe(false);
   });
 });

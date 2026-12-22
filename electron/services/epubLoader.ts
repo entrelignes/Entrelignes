@@ -73,6 +73,18 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** Google Docs exports bold as a CSS class: write it as <b>, which chapter detection understands. */
+function markBoldClasses($: cheerio.CheerioAPI): void {
+  const css = $('style').text();
+  const bold = [...css.matchAll(/\.([\w-]+)\{([^}]*)\}/g)]
+    .filter((m) => /font-weight\s*:\s*(?:bold|[6-9]00)/i.test(m[2]))
+    .map((m) => m[1]);
+  if (bold.length === 0) return;
+  $(bold.map((name) => `span.${name}`).join(', ')).each((_, el) => {
+    $(el).html(`<b>${$(el).html() ?? ''}</b>`);
+  });
+}
+
 /** 目次ファイルからの相対パスを、ZIP 内のパスに変換する */
 function resolveInZip(baseDir: string, href: string): string {
   let decoded = href.split('#')[0];
@@ -253,6 +265,15 @@ export function parseEpubBufferDetailed(
 
     const $c = cheerio.load(content);
     $c('#pg-header, #pg-footer, .pg-boilerplate, section.pgheader, section.pgfooter').remove();
+    if (contentPath.startsWith('GoogleDoc/')) {
+      // Google writes each piece of a paragraph on its own line; these line breaks are not spaces.
+      $c('p > span, h1 > span, h2 > span, h3 > span, li > span').each((_, el) => {
+        for (const node of [el.prev, el.next]) {
+          if (node && node.type === 'text' && /^\s*\n\s*$/.test(node.data)) $c(node).remove();
+        }
+      });
+    }
+    markBoldClasses($c);
     $c('script, style, title').remove();
 
     const imageInfos = collectContentImages($c, $c('body'));

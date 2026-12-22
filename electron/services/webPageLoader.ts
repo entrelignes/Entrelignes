@@ -364,8 +364,10 @@ const LANGUAGE_STOP_WORDS: Record<string, string[]> = {
 };
 
 export function detectLanguage(text: string): string {
-  if (/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(text)) return 'ja';
-  if (/[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/.test(text)) return 'ko';
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  const share = (pattern: RegExp) => (text.match(pattern)?.length ?? 0) / Math.max(1, letters);
+  if (share(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/g) > 0.2) return 'ja';
+  if (share(/[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/g) > 0.2) return 'ko';
   const tokens = text.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
   const counts: Record<string, number> = { fr: 0, en: 0, de: 0, es: 0, it: 0, pt: 0 };
   const sets: Record<string, Set<string>> = {};
@@ -459,8 +461,39 @@ function removeLinkDenseBlocks($: cheerio.CheerioAPI, body: cheerio.Cheerio<any>
   }
 }
 
+/** "Le Petit Prince By Antoine de Saint-Exupéry" → title and author (only when no author is known). */
+export function splitTitleByline(title: string, author: string): { title: string; author: string } {
+  if (author) return { title, author };
+  const match = /^(.{2,}?)[,\s]+by\s+(\p{Lu}[^\d|:]{2,60})$/iu.exec(title);
+  if (!match || match[2].split(/\s+/).length > 6 || !/^\p{Lu}/u.test(match[2])) return { title, author };
+  return { title: match[1].trim(), author: match[2].trim() };
+}
+
+/** Site banner and footer of Project Gutenberg Australia pages. */
+function removeSiteBanner($: cheerio.CheerioAPI, body: cheerio.Cheerio<any>): void {
+  if (!/Project Gutenberg Australia/i.test(body.text())) return;
+  const $title = body.find('h1, h2').filter((_, el) => {
+    const text = normalizeSpace($(el).text());
+    return text.length > 1 && !/Gutenberg|treasure|BROWSE/i.test(text);
+  }).first();
+  if ($title.length) {
+    let $node = $title;
+    while ($node.length && !$node.is(body)) {
+      $node.prevAll().remove();
+      $node = $node.parent();
+    }
+  }
+  body
+    .children()
+    .slice(-6)
+    .filter((_, el) => /Project Gutenberg Australia|FREE ebooks/i.test($(el).text()) && $(el).text().length < 400)
+    .remove();
+}
+
 function extractWebContent(html: string): ExtractedWebContent {
   const $orig = cheerio.load(html);
+  // Sites with menus and an article area are read with Readability first; bare book pages are not.
+  const hasSiteLayout = $orig('nav, article, main, [role="main"], [role="navigation"]').length > 0;
   const htmlLang = normalizeLanguageTag($orig('html').attr('lang'));
   const h1Text = normalizeSpace($orig('h1').first().text());
   const titleTag = normalizeSpace($orig('title').first().text());
@@ -470,6 +503,7 @@ function extractWebContent(html: string): ExtractedWebContent {
   const $clean = cheerio.load(html);
   $clean('script, style, nav, header, footer, form, noscript, iframe, template, svg').remove();
   const $body = $clean('body');
+  removeSiteBanner($clean, $body);
   removeLinkDenseBlocks($clean, $body);
 
   const bodyText = normalizeSpace($body.text());
@@ -477,25 +511,36 @@ function extractWebContent(html: string): ExtractedWebContent {
   const structuredLength = structuredTextLength($clean, $body);
   const isPlainBookPage = totalLength > 0 && structuredLength / totalLength >= 0.6;
 
-  if (isPlainBookPage) {
+  const plainContent = (): ExtractedWebContent => {
     const contentHtml = $body.html() ?? '';
     const language = htmlLang ?? detectLanguage(bodyText);
     return {
-      title: h1Text || titleTag,
-      author: domByline || metaAuthor,
+      ...splitTitleByline(h1Text || titleTag, domByline || metaAuthor),
       language,
       contentHtml,
     };
-  }
+  };
+  if (isPlainBookPage && !hasSiteLayout) return plainContent();
 
   let article: ReturnType<Readability['parse']> = null;
   try {
-    const { document } = parseHTML(html);
+    // A heading alone in its own box (Wikipedia and others) would be thrown away with the box.
+    const $pre = cheerio.load(html);
+    $pre('.mw-editsection').remove();
+    $pre('div').each((_, el) => {
+      const $children = $pre(el).children();
+      if ($children.length === 1 && $children.is('h1, h2, h3, h4, h5, h6')) {
+        if (normalizeSpace($pre(el).text()) === normalizeSpace($children.text())) $pre(el).replaceWith($children);
+      }
+    });
+    const { document } = parseHTML($pre.html());
     article = new Readability(document as unknown as Document).parse();
   } catch {
     article = null;
   }
   const articleText = normalizeSpace(article?.textContent ?? '');
+  // Readability keeps one block: on a long text cut into many blocks it can lose chapters.
+  if (isPlainBookPage && articleText.length < structuredLength * 0.6) return plainContent();
   if (!article || !article.content || articleText.length < 200) {
     throw importError('NO_READABLE_TEXT', NO_READABLE_TEXT_MESSAGE);
   }
@@ -724,7 +769,12 @@ async function loadGoogleDoc(
     sourceType: 'aozora-url',
   });
   await storeBookImages(document.id, imageFiles, opts);
-  return document;
+  // Google writes "en" in every exported file, whatever the text is.
+  return {
+    ...document,
+    author: document.author === '著者不明' ? '' : document.author,
+    language: detectLanguage(document.lines.map((line) => line.displayText).join('\n')),
+  };
 }
 
 export async function loadWebPage(

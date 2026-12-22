@@ -97,7 +97,7 @@ export async function listAiModels(
   let headers: Record<string, string> = {};
   switch (provider) {
     case 'gemini':
-      url = `${GEMINI_BASE}/v1beta/models`;
+      url = `${GEMINI_BASE}/v1beta/models?pageSize=1000`;
       headers = { 'x-goog-api-key': key };
       break;
     case 'openrouter':
