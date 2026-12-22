@@ -1,6 +1,11 @@
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { QWEN_MODEL_SMALL } from '../../src/shared/qwenModels';
 import {
   createNdjsonParser,
+  getLocalToolsStatus,
   installPlamoModel,
   parsePullProgressLine,
   plamoModelName,
@@ -153,5 +158,50 @@ describe('installPlamoModel', () => {
 
     expect(result.ok).toBe(false);
     expect(result.error).toBe('model not found');
+  });
+});
+
+describe('getLocalToolsStatus', () => {
+  it('reports which Qwen voice models are cached', async () => {
+    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'local-tools-status-'));
+    try {
+      const cacheDir = path.join(home, '.cache/huggingface/hub');
+      await fsp.mkdir(
+        path.join(cacheDir, 'models--mlx-community--Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit'),
+        { recursive: true },
+      );
+      const fetchMock = vi.fn(async () => {
+        throw new Error('offline');
+      });
+      const status = await getLocalToolsStatus({
+        homeDir: home,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        timeoutMs: 10,
+      });
+
+      expect(status.qwenModelsCached).toEqual([QWEN_MODEL_SMALL]);
+      expect(status.qwenModelCached).toBe(true);
+    } finally {
+      await fsp.rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('reports no cached Qwen models for a fresh home', async () => {
+    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'local-tools-status-'));
+    try {
+      const fetchMock = vi.fn(async () => {
+        throw new Error('offline');
+      });
+      const status = await getLocalToolsStatus({
+        homeDir: home,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        timeoutMs: 10,
+      });
+
+      expect(status.qwenModelsCached).toEqual([]);
+      expect(status.qwenModelCached).toBe(false);
+    } finally {
+      await fsp.rm(home, { recursive: true, force: true });
+    }
   });
 });

@@ -54,8 +54,8 @@ export const StarterBooksRow: React.FC<StarterBooksRowProps> = ({
   };
 
   return (
-    <div className="space-y-2 rounded-xl border border-amber-500/25 bg-amber-950/15 p-3">
-      <div className="text-xs font-semibold text-amber-200">{t('starter.title')}</div>
+    <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-3">
+      <div className="text-xs font-semibold text-[var(--text)]">{t('starter.title')}</div>
       <div className="flex flex-wrap gap-1.5">
         {books.map((book) => (
           <button
@@ -64,11 +64,11 @@ export const StarterBooksRow: React.FC<StarterBooksRowProps> = ({
             disabled={loadingDoc || busyId !== null}
             onClick={() => void handleSelect(book)}
             title={`${book.title} — ${book.author}`}
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-slate-950/60 px-2 py-1 text-[10px] font-medium text-slate-200 transition hover:border-amber-400/60 hover:bg-amber-950/30 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[10px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-bg)] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {busyId === book.id && <Loader2 className="h-3 w-3 animate-spin text-amber-300" />}
-            <span className="font-semibold text-amber-200">{book.languageLabel}</span>
-            <span className="text-slate-400">{book.title}</span>
+            {busyId === book.id && <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)]" />}
+            <span className="font-semibold text-[var(--accent)]">{book.languageLabel}</span>
+            <span className="text-[var(--text-muted)]">{book.title}</span>
           </button>
         ))}
       </div>

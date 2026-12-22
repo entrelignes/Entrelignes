@@ -209,6 +209,7 @@ export interface LocalToolsStatus {
   uv: boolean;
   mlxAudio: boolean;
   qwenModelCached: boolean;
+  qwenModelsCached: QwenModelId[];
 }
 
 export type PlamoSize = '2b' | '8b' | '31b';
@@ -697,6 +698,7 @@ export interface LibraryBookSummary {
   lineCount: number;
   chapterCount: number;
   characterCount: number;
+  language: string;
   translatedLangs: string[];
   savedAt: string;
   lastLineIndex?: number;
@@ -948,6 +950,7 @@ export interface AozoraApi {
   /** 本文の右クリック「読み辞書に登録」で選んだ語を受け取る */
   onAddToDictionaryRequest: (listener: (text: string) => void) => () => void;
   onOpenSettings: (listener: () => void) => () => void;
+  onOpenWelcomeGuide: (listener: () => void) => () => void;
   /** 語句を調べる検索先メニュー（右クリックと同じもの）をマウス位置に出す */
   showSearchMenu: (text: string) => void;
   /** 単語帳を Anki 用の TSV（と例文の音声）に書き出す */

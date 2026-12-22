@@ -86,6 +86,12 @@ const EN_TOPICS: HelpTopic[] = [
           'Press Cmd+S (Ctrl+S on other systems) or click Save to Library to keep readings, translations, cast and dictionary entries. Saved books appear under My Library in the Books tab.',
         ],
       },
+      {
+        heading: 'Running the welcome guide again',
+        paragraphs: [
+          'You can run the welcome guide again at any time from this Help window, from the top of Settings → Appearance, from Settings → Local tools, or from the app menu (Entrelignes → Welcome Guide…). Your current choices are shown preselected, and nothing changes unless you pick something.',
+        ],
+      },
     ],
   },
   {
@@ -313,7 +319,7 @@ const EN_TOPICS: HelpTopic[] = [
       {
         heading: 'Installing with the welcome guide',
         paragraphs: [
-          'Run the welcome guide again from this Help window. On the Voices and Translation steps, press Install now: the app shows the size first and asks before installing anything. Ollama itself is installed by downloading it from https://ollama.com/download and dragging it to Applications.',
+          'Run the welcome guide again from this Help window, from the top of Settings → Appearance, from Settings → Local tools, or from the app menu (Entrelignes → Welcome Guide…). On the Voices and Translation steps, each model size has its own Install button: the app shows the size first and asks before installing anything. You can also add or change PLaMo and Qwen models at any time in Settings → Local tools and Settings → Translation. Ollama itself is installed by downloading it from https://ollama.com/download and dragging it to Applications.',
         ],
       },
       {
@@ -449,6 +455,12 @@ const FR_TOPICS: HelpTopic[] = [
         heading: 'Enregistrer votre travail',
         paragraphs: [
           'Appuyez sur Cmd+S (Ctrl+S ailleurs) ou cliquez sur Enregistrer dans la bibliothèque pour conserver lectures, traductions, distribution et dictionnaire. Les livres enregistrés apparaissent dans Ma bibliothèque.',
+        ],
+      },
+      {
+        heading: 'Relancer le guide de bienvenue',
+        paragraphs: [
+          'Vous pouvez relancer le guide de bienvenue à tout moment depuis cette fenêtre d’aide, en haut de Réglages → Apparence, dans Réglages → Outils locaux, ou depuis le menu de l’application (Entrelignes → Guide de bienvenue…). Vos choix actuels sont présélectionnés et rien ne change tant que vous ne choisissez rien.',
         ],
       },
     ],
@@ -673,7 +685,7 @@ const FR_TOPICS: HelpTopic[] = [
       {
         heading: 'Installer avec le guide de bienvenue',
         paragraphs: [
-          'Relancez le guide de bienvenue depuis cette fenêtre d’aide. Aux étapes Voix et Traduction, appuyez sur Installer maintenant : l’application affiche la taille et demande confirmation avant toute installation. Ollama s’installe en le téléchargeant sur https://ollama.com/download puis en le glissant dans Applications.',
+          'Relancez le guide de bienvenue depuis cette fenêtre d’aide, en haut de Réglages → Apparence, dans Réglages → Outils locaux, ou depuis le menu de l’application (Entrelignes → Guide de bienvenue…). Aux étapes Voix et Traduction, chaque taille de modèle a son propre bouton Installer : l’application affiche la taille et demande confirmation avant toute installation. Vous pouvez aussi ajouter ou changer les modèles PLaMo et Qwen à tout moment dans Réglages → Outils locaux et Réglages → Traduction. Ollama s’installe en le téléchargeant sur https://ollama.com/download puis en le glissant dans Applications.',
         ],
       },
       {
@@ -809,6 +821,12 @@ const JA_TOPICS: HelpTopic[] = [
         heading: '保存',
         paragraphs: [
           'Cmd+S（ほかのOSでは Ctrl+S）か「マイライブラリに保存」を押すと、読み修正・翻訳・配役・辞書を保存できます。保存した本は「作品」タブのマイライブラリに表示されます。',
+        ],
+      },
+      {
+        heading: 'ウェルカムガイドをもう一度実行する',
+        paragraphs: [
+          'ウェルカムガイドは、このヘルプ、設定 → 外観の上部、設定 → ローカルツール、アプリのメニュー（Entrelignes → ウェルカムガイド…）からいつでも再実行できます。現在の設定が選択済みで表示され、何かを選ばない限り設定は変わりません。',
         ],
       },
     ],
@@ -1031,7 +1049,7 @@ const JA_TOPICS: HelpTopic[] = [
       {
         heading: 'ウェルカムガイドでインストール',
         paragraphs: [
-          'このヘルプからウェルカムガイドをもう一度実行します。「声」と「翻訳」のステップで「今すぐインストール」を押すと、サイズが表示され、確認してからインストールします。Ollama 本体は https://ollama.com/download からダウンロードして Applications にドラッグします。',
+          'ウェルカムガイドは、このヘルプ、設定 → 外観の上部、設定 → ローカルツール、アプリのメニュー（Entrelignes → ウェルカムガイド…）からもう一度実行できます。「声」と「翻訳」のステップではモデルのサイズごとにインストールボタンがあり、サイズを表示して確認してからインストールします。PLaMo と Qwen のモデルは、設定 → ローカルツールや設定 → 翻訳からいつでも追加・変更できます。Ollama 本体は https://ollama.com/download からダウンロードして Applications にドラッグします。',
         ],
       },
       {

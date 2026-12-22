@@ -1480,6 +1480,12 @@ function setupApplicationMenu() {
                   mainWindow?.webContents.send('app:openSettings');
                 },
               },
+              {
+                label: m.welcomeGuide,
+                click: () => {
+                  mainWindow?.webContents.send('app:openWelcomeGuide');
+                },
+              },
               { type: 'separator' as const },
               { role: 'hide' as const },
               { role: 'hideOthers' as const },
@@ -1500,6 +1506,12 @@ function setupApplicationMenu() {
               accelerator: 'CommandOrControl+,',
               click: () => {
                 mainWindow?.webContents.send('app:openSettings');
+              },
+            },
+            {
+              label: m.welcomeGuide,
+              click: () => {
+                mainWindow?.webContents.send('app:openWelcomeGuide');
               },
             },
             { type: 'separator' },

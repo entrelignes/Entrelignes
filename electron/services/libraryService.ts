@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { LibraryBookSummary, SavedBookProject } from '../../src/shared/types';
+import { bookLanguage } from '../../src/shared/bookLanguage';
 import { lookupCatalogRomaji } from './aozoraCatalogService';
 
 export function sanitizeId(id: string): string {
@@ -38,6 +39,7 @@ export function buildLibrarySummary(project: SavedBookProject): LibraryBookSumma
     lineCount: project.document.lines.length,
     chapterCount: project.document.chapters.length,
     characterCount: project.characters.length,
+    language: bookLanguage(project.document),
     translatedLangs: Array.from(translatedLangSet),
     savedAt: project.savedAt,
     lastLineIndex: project.lastLineIndex,

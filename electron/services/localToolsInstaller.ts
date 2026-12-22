@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_ENGINE_URLS } from '../../src/shared/ttsEngines';
-import { QWEN_MODEL_SMALL, resolveQwenModel } from '../../src/shared/qwenModels';
+import { QWEN_MODEL_SMALL, QWEN_MODELS, resolveQwenModel } from '../../src/shared/qwenModels';
 import type {
   LocalToolInstallResult,
   LocalToolProgressEvent,
@@ -20,7 +20,6 @@ export const OLLAMA_NOT_RUNNING_ERROR =
   'Ollama is not running. Open the Ollama app and try again.';
 
 const PLAMO_MODEL_MARKER = 'plamo-3-translate';
-const QWEN_CACHE_PREFIX = 'models--mlx-community--Qwen3-TTS-12Hz-';
 
 export function plamoModelName(size: PlamoSize): string {
   return `hf.co/pfnet/plamo-3-translate-${size}-GGUF:Q4_K_M`;
@@ -164,13 +163,16 @@ export async function getLocalToolsStatus(
     }
   }
 
-  let qwenModelCached = false;
+  let qwenModelsCached: QwenModelId[] = [];
   try {
     const entries = await fsp.readdir(path.join(home, '.cache/huggingface/hub'));
-    qwenModelCached = entries.some((name) => name.startsWith(QWEN_CACHE_PREFIX));
+    qwenModelsCached = QWEN_MODELS.filter((model) =>
+      entries.includes(`models--${model.replace('/', '--')}`),
+    );
   } catch {
-    qwenModelCached = false;
+    qwenModelsCached = [];
   }
+  const qwenModelCached = qwenModelsCached.length > 0 || false;
 
   return {
     ollama: { installed, running, ...(version ? { version } : {}) },
@@ -178,6 +180,7 @@ export async function getLocalToolsStatus(
     uv,
     mlxAudio,
     qwenModelCached,
+    qwenModelsCached,
   };
 }
 

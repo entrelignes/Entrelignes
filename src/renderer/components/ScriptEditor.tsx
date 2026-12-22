@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   BookOpen,
   Bookmark,
   ChevronDown,
@@ -81,7 +82,7 @@ import type {
   SpeechSource,
   WorkLevelInfo,
 } from '@shared/types';
-import { UI_LOCALES, useI18n, type UiLocale } from '../i18n';
+import { UI_LOCALES, useI18n, type MessageKey, type UiLocale } from '../i18n';
 import { usePersistedState } from '../persistedState';
 import { SpeakWordContext } from '../speakWordContext';
 import { useHoverTip } from '../useHoverTip';
@@ -219,11 +220,11 @@ const TRANSLATION_LANGS = [
   { code: 'pt', label: 'Português (PT)' },
 ];
 
-const READING_MODES: Array<{ id: ReadingDisplayMode; label: string }> = [
-  { id: 'plain', label: '読み: 通常テキスト' },
-  { id: 'romaji-ruby', label: '読み: ローマ字ルビ（形態素）' },
-  { id: 'furigana', label: '読み: ふりがなルビ（形態素）' },
-  { id: 'romaji-line', label: '読み: ローマ字文（形態素）' },
+const READING_MODES: Array<{ id: ReadingDisplayMode; labelKey: MessageKey }> = [
+  { id: 'plain', labelKey: 'editor.readingMode.plain' },
+  { id: 'romaji-ruby', labelKey: 'editor.readingMode.romaji-ruby' },
+  { id: 'furigana', labelKey: 'editor.readingMode.furigana' },
+  { id: 'romaji-line', labelKey: 'editor.readingMode.romaji-line' },
 ];
 
 export const ScriptEditor: React.FC<ScriptEditorProps> = ({
@@ -314,7 +315,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     ? displaySettings.readingMode
     : 'plain';
   // 学習者向けの新しい文言は日本語と英語のみ。それ以外の言語では英語で表示する
-  const tl = (ja: string, en: string) => (locale === 'ja' ? ja : en);
   const [editingReadingId, setEditingReadingId] = useState<string | null>(null);
   const [readingDraft, setReadingDraft] = useState('');
   const [editingTranslationId, setEditingTranslationId] = useState<string | null>(null);
@@ -1027,6 +1027,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       title={t('editor.sleepTimer')}
     >
       <Moon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+      <span className="whitespace-nowrap text-[11px] font-semibold text-[var(--text-muted)]">
+        {t('editor.sleepTimer')}
+      </span>
       <select
         value={sleepTimerMode === 'off' ? 'off' : sleepTimerMode === 'chapter' ? 'chapter' : String(sleepTimerMode)}
         onChange={(e) => {
@@ -1197,7 +1200,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             ? { left: floatPos.x, top: floatPos.y }
             : { right: 24, bottom: 24 }
         }
-        title={tl('ドラッグで移動できます', 'Drag to move')}
+        title={t('editor.dragToMove')}
       >
         <GripVertical className="h-4 w-4 shrink-0 text-slate-500" />
         <button
@@ -1259,8 +1262,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 ? 'border-indigo-500/50 bg-indigo-600/20 text-indigo-200 hover:bg-indigo-600/30'
                 : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-100'
             }`}
-            title={`${tl('音量', 'Volume')} ${Math.round(playbackVolume * 100)}%`}
-            aria-label={`${tl('音量', 'Volume')} ${Math.round(playbackVolume * 100)}%`}
+            title={`${t('editor.volume')} ${Math.round(playbackVolume * 100)}%`}
+            aria-label={`${t('editor.volume')} ${Math.round(playbackVolume * 100)}%`}
             aria-expanded={volumeOpen}
             aria-haspopup="true"
           >
@@ -1291,7 +1294,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 onChange={(e) => onPlaybackVolumeChange(Number(e.target.value) / 100)}
                 className="h-28 w-6 cursor-pointer accent-indigo-500"
                 style={{ writingMode: 'vertical-lr', direction: 'rtl' }}
-                aria-label={tl('音量', 'Volume')}
+                aria-label={t('editor.volume')}
               />
             </div>
           )}
@@ -1327,8 +1330,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               ? 'border-indigo-500/50 bg-indigo-600/20 text-indigo-200 hover:bg-indigo-600/30'
               : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-100'
           }`}
-          title="Toggle Display Bar / 表示設定バー切替"
-          aria-label="Toggle Display Bar / 表示設定バー切替"
+          title={t('editor.toggleDisplayBar')}
+          aria-label={t('editor.toggleDisplayBar')}
           aria-pressed={displaySettings.displayToolbarCollapsed}
         >
           <SlidersHorizontal className="h-4 w-4" />
@@ -1391,27 +1394,21 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                         ? 'bg-amber-500/15 text-amber-300'
                         : 'bg-rose-500/15 text-rose-300'
                 }`}
-                title={tl(
-                  `難しさの目安 ${difficulty.score}/100
-漢字の割合: ${Math.round(difficulty.kanjiRatio * 100)}%
-小学校で習わない漢字: ${Math.round(difficulty.nonKyoikuRatio * 100)}%
-常用漢字以外: ${Math.round(difficulty.hyogaiRatio * 100)}%
-1文の平均: ${Math.round(difficulty.avgSentenceLength)}字
-漢字の種類: ${difficulty.uniqueKanji}字`,
-                  `Difficulty ${difficulty.score}/100
-Kanji: ${Math.round(difficulty.kanjiRatio * 100)}% of text
-Beyond elementary school: ${Math.round(difficulty.nonKyoikuRatio * 100)}%
-Non-Jōyō: ${Math.round(difficulty.hyogaiRatio * 100)}%
-Avg. sentence: ${Math.round(difficulty.avgSentenceLength)} chars
-Distinct kanji: ${difficulty.uniqueKanji}`,
-                )}
+                title={t('editor.difficultyDetails', {
+                  score: difficulty.score,
+                  kanji: Math.round(difficulty.kanjiRatio * 100),
+                  nonKyoiku: Math.round(difficulty.nonKyoikuRatio * 100),
+                  hyogai: Math.round(difficulty.hyogaiRatio * 100),
+                  avg: Math.round(difficulty.avgSentenceLength),
+                  unique: difficulty.uniqueKanji,
+                })}
               >
                 {
                   [
-                    tl('やさしい', 'Easy'),
-                    tl('ふつう', 'Medium'),
-                    tl('むずかしい', 'Hard'),
-                    tl('とてもむずかしい', 'Very hard'),
+                    t('editor.difficulty.easy'),
+                    t('editor.difficulty.medium'),
+                    t('editor.difficulty.hard'),
+                    t('editor.difficulty.veryHard'),
                   ][difficulty.level - 1]
                 }
               </span>
@@ -1646,10 +1643,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             type="button"
             onClick={onOpenBookWizard}
             className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/20"
-            title={tl(
-              '翻訳と音声をまとめて準備するウィザードを開きます',
-              'Open a wizard to prepare translations and audio step by step',
-            )}
+            title={t('editor.prepareBookTip')}
           >
             <Languages className="h-3.5 w-3.5" />
             {t('editor.prepareBook')}
@@ -1659,10 +1653,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             type="button"
             onClick={onOpenBookSettings}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-700"
-            title={tl(
-              '翻訳・音声の設定と過去の版を管理します',
-              'Manage translation and audio versions and settings',
-            )}
+            title={t('editor.bookSettingsTip')}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
             {t('editor.bookSettings')}
@@ -1687,11 +1678,8 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
               bookJobRunning && !prepareAudio?.running
                 ? t('job.alreadyPreparing')
                 : prepareAudio?.running
-                  ? tl('クリックで中止', 'Click to cancel')
-                  : tl(
-                      '本全体の音声を先に作成して保存します（再生が途切れず、オフラインでも再生できます）',
-                      'Generate and store the audio for the whole book in advance (no lag, works offline)',
-                    )
+                  ? t('editor.cancelPrepareAudio')
+                  : t('editor.prepareAudioTip')
             }
           >
             {prepareAudio?.running ? (
@@ -1704,7 +1692,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             ) : prepareAudio ? (
               <>
                 <Headphones className="h-3.5 w-3.5" />
-                <span>{tl('音声準備済み', 'Audio ready')}</span>
+                <span>{t('editor.audioReady')}</span>
                 <span className="text-[10px] font-normal opacity-80">
                   {prepareAudio.done}/{prepareAudio.total}
                 </span>
@@ -1715,7 +1703,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             ) : (
               <>
                 <Headphones className="h-3.5 w-3.5" />
-                {tl('音声を準備', 'Prepare audio')}
+                {t('editor.prepareAudio')}
               </>
             )}
           </button>
@@ -1724,13 +1712,10 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             type="button"
             onClick={onExportPackage}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-slate-700"
-            title={tl(
-              '翻訳と準備済み音声を含む .elbook ファイルを書き出します',
-              'Export a .elbook file with translations and prepared audio',
-            )}
+            title={t('editor.exportPackageTip')}
           >
             <Package className="h-3.5 w-3.5" />
-            {tl('共有パッケージ', 'Share package')}
+            {t('editor.sharePackage')}
           </button>
 
           <button
@@ -1747,7 +1732,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             {null}
             <div
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px]"
-              title="UI Language / 表示言語"
+              title={t('editor.uiLanguage')}
             >
               <Globe className="h-3.5 w-3.5 text-indigo-400" />
               <select
@@ -1768,10 +1753,10 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             type="button"
             onClick={onOpenVocab}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-emerald-500/50 hover:text-emerald-200"
-            title={tl('単語帳（Anki 用に書き出せます）', 'Vocabulary list (export for Anki)')}
+            title={t('editor.vocabListTip')}
           >
             <BookMarked className="h-3.5 w-3.5 text-emerald-400" />
-            {tl('単語帳', 'Vocab')}
+            {t('editor.vocabList')}
             {vocabCount > 0 && (
               <span className="rounded-full bg-emerald-500/20 px-1.5 text-[10px] font-semibold text-emerald-300">
                 {vocabCount}
@@ -1796,7 +1781,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-900/35 px-6 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           {/* 本文フォント選択（プリセット ＋ PCフォント） */}
-          <div className="flex items-center gap-1.5" title="Body Font / 本文フォント">
+          <div className="flex items-center gap-1.5" title={t('editor.bodyFont')}>
             <Type className="h-3.5 w-3.5 text-slate-400" />
             <select
               value={
@@ -1841,7 +1826,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
           </div>
 
           {/* 翻訳フォント選択（本文と同じ or PCフォント） */}
-          <div className="flex items-center gap-1" title="Translation Font / 翻訳フォント">
+          <div className="flex items-center gap-1" title={t('editor.translationFont')}>
             <Languages className="h-3.5 w-3.5 text-sky-400" />
             <select
               value={displaySettings.translationFont ?? ''}
@@ -1854,7 +1839,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
               className="max-w-40 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-sky-200 focus:border-sky-500 focus:outline-none"
             >
               <option value="">
-                {locale === 'ja' ? '翻訳フォント: 本文と同じ' : 'Trans font: Same as body'}
+                {t('editor.translationFontSame')}
               </option>
               {systemFonts.map((fontName) => (
                 <option key={fontName} value={fontName}>
@@ -1867,14 +1852,10 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
           {/* 本文文字サイズ（80%〜250%、10%刻み） */}
           <div
             className="inline-flex items-center overflow-hidden rounded-md border border-slate-700 bg-slate-900"
-            title={
-              locale === 'ja'
-                ? '本文の文字サイズ（80%〜250%・10%刻み / 中央クリックで100%）'
-                : 'Text Size (80%–250% in 10% steps / click % to reset)'
-            }
+            title={t('editor.textSizeControlTip')}
           >
             <span className="border-r border-slate-700/80 px-2 py-1 text-[10px] font-semibold text-slate-400">
-              {locale === 'ja' ? '文字' : 'Text'}
+              {t('editor.textLabel')}
             </span>
             <button
               type="button"
@@ -1956,10 +1937,10 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                   effectiveReadingMode === 'furigana') && (
                   <div
                     className="inline-flex items-center overflow-hidden rounded-md border border-slate-700 bg-slate-900 text-[11px]"
-                    title={locale === 'ja' ? '読みルビのサイズ調整' : 'Adjust ruby size'}
+                    title={t('editor.adjustRubySize')}
                   >
                     <span className="px-1.5 text-[10px] text-slate-400">
-                      {locale === 'ja' ? 'ルビ' : 'Ruby'}
+                      {t('editor.ruby')}
                     </span>
                     <button
                       type="button"
@@ -1975,7 +1956,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                         onDisplaySettingsChange({ ...displaySettings, rubyScale: 0.78 })
                       }
                       className="min-w-10 px-1 py-1 text-center font-mono text-[10px] text-indigo-200 hover:bg-slate-800"
-                      title={locale === 'ja' ? 'クリックで標準(78%)に戻す' : 'Reset to 78%'}
+                      title={t('editor.resetRuby78')}
                     >
                       {Math.round(rubyScale * 100)}%
                     </button>
@@ -1999,23 +1980,11 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                       })
                     }
                     className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 focus:border-indigo-400 focus:outline-none"
-                    title={tl(
-                      'ふりがなをつける漢字の範囲（難しい漢字だけにすると、漢字を読む練習になります）',
-                      'Which kanji get furigana (only difficult ones helps you practice reading)',
-                    )}
+                    title={t('editor.furiganaRangeTip')}
                   >
-                    <option value="all">
-                      {tl('ふりがな：すべての漢字', 'Furigana: all kanji')}
-                    </option>
-                    <option value="non-kyoiku">
-                      {tl(
-                        'ふりがな：小学校で習わない漢字だけ',
-                        'Furigana: beyond elementary school',
-                      )}
-                    </option>
-                    <option value="non-joyo">
-                      {tl('ふりがな：常用漢字以外だけ', 'Furigana: non-Jōyō kanji only')}
-                    </option>
+                    <option value="all">{t('editor.furiganaAll')}</option>
+                    <option value="non-kyoiku">{t('editor.furiganaNonKyoiku')}</option>
+                    <option value="non-joyo">{t('editor.furiganaNonJoyo')}</option>
                   </select>
                 )}
               </>
@@ -2050,7 +2019,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             onClick={() => toggleLayer('showTranslation')}
           />
           <TogglePill
-            label={tl('マウスで読み', 'Hover reading')}
+            label={t('editor.hoverReading')}
             active={Boolean(displaySettings.showHoverReading)}
             onClick={() =>
               onDisplaySettingsChange({
@@ -2097,7 +2066,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                     translationLang2: e.target.value || undefined,
                   })
                 }
-                title={tl('2つ目の翻訳言語', 'Second translation language')}
+                title={t('editor.secondTranslationLang')}
                 className="rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-sky-200 focus:border-sky-500 focus:outline-none"
               >
                 <option value="">—</option>
@@ -2477,12 +2446,12 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
           <button
             type="button"
             onClick={onReturnToLibrary}
-            className="theme-icon-button shrink-0"
+            className="theme-icon-button shrink-0 whitespace-nowrap text-sm"
             title={t('editor.backToLibrary')}
             aria-label={t('editor.backToLibrary')}
           >
-            <BookOpen className="h-4 w-4" />
-            <span className="hidden sm:inline">{t('editor.backToLibrary')}</span>
+            <ArrowLeft className="h-4 w-4 shrink-0" />
+            <span className="whitespace-nowrap">{t('editor.backToLibrary')}</span>
           </button>
 
           <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
@@ -2573,7 +2542,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
-                        {tl('文字サイズ', 'Text size')}
+                        {t('editor.textSize')}
                       </span>
                       <div className="theme-field inline-flex items-center overflow-hidden rounded-lg">
                         <button
@@ -2634,7 +2603,9 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                         <optgroup label="Presets">
                           {FONT_PRESETS.map((f) => (
                             <option key={f.id} value={`preset:${f.id}`}>
-                              {t(`editor.font.${f.id}`)}
+                              {f.id === 'serif' && !japaneseBook
+                                ? t('editor.font.serifPlain')
+                                : t(`editor.font.${f.id}`)}
                             </option>
                           ))}
                         </optgroup>
@@ -2664,7 +2635,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                         }
                         className="theme-field min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[11px]"
                       >
-                        <option value="">{tl('本文と同じ', 'Same as body')}</option>
+                        <option value="">{t('editor.sameAsBody')}</option>
                         {systemFonts.map((fontName) => (
                           <option key={fontName} value={fontName}>
                             {fontName}
@@ -2676,7 +2647,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                     {japaneseBook && (
                       <div className="flex items-center gap-2">
                         <span className="w-16 shrink-0 text-[11px] text-[var(--text-secondary)]">
-                          {tl('書字方向', 'Writing')}
+                          {t('editor.writingDirection')}
                         </span>
                         <div className="theme-seg inline-flex overflow-hidden rounded-lg text-[11px]">
                           <button
@@ -2728,7 +2699,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
 
                   <div className="space-y-2">
                     <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                      {tl('翻訳言語', 'Translation languages')}
+                      {t('editor.translationLanguages')}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <select
@@ -2747,7 +2718,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                             });
                           }
                         }}
-                        aria-label={tl('第1翻訳言語', 'First translation language')}
+                        aria-label={t('editor.firstTranslationLang')}
                         className="theme-field rounded-lg px-2 py-1.5 text-[11px]"
                       >
                         {translationLangOptions()}
@@ -2760,7 +2731,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                             translationLang2: e.target.value || undefined,
                           })
                         }
-                        aria-label={tl('第2翻訳言語', 'Second translation language')}
+                        aria-label={t('editor.secondTranslationLang')}
                         className="theme-field rounded-lg px-2 py-1.5 text-[11px]"
                       >
                         <option value="">{t('editor.none')}</option>
@@ -2783,23 +2754,25 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                       {layerToggle(t('editor.layerBody'), displaySettings.showDisplayText, () =>
                         toggleLayer('showDisplayText'),
                       )}
-                      {layerToggle(t('editor.layerReading'), displaySettings.showReadingText, () =>
-                        toggleLayer('showReadingText'),
-                      )}
+                      {japaneseBook &&
+                        layerToggle(t('editor.layerReading'), displaySettings.showReadingText, () =>
+                          toggleLayer('showReadingText'),
+                        )}
                       {layerToggle(
                         t('editor.layerTranslation'),
                         displaySettings.showTranslation,
                         () => toggleLayer('showTranslation'),
                       )}
-                      {layerToggle(
-                        tl('マウスで読み', 'Hover reading'),
-                        Boolean(displaySettings.showHoverReading),
-                        () =>
-                          onDisplaySettingsChange({
-                            ...displaySettings,
-                            showHoverReading: !displaySettings.showHoverReading,
-                          }),
-                      )}
+                      {japaneseBook &&
+                        layerToggle(
+                          t('editor.hoverReading'),
+                          Boolean(displaySettings.showHoverReading),
+                          () =>
+                            onDisplaySettingsChange({
+                              ...displaySettings,
+                              showHoverReading: !displaySettings.showHoverReading,
+                            }),
+                        )}
                       {layerToggle(
                         t('editor.hoverGloss'),
                         displaySettings.showHoverGloss !== false,
@@ -2834,7 +2807,7 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                           effectiveReadingMode === 'furigana') && (
                           <div className="theme-field inline-flex items-center overflow-hidden rounded-lg text-[11px]">
                             <span className="px-2 text-[10px] text-[var(--text-muted)]">
-                              {tl('ルビ', 'Ruby')}
+                              {t('editor.ruby')}
                             </span>
                             <button
                               type="button"
@@ -2874,18 +2847,9 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                             }
                             className="theme-field w-full rounded-lg px-2 py-1.5 text-[11px]"
                           >
-                            <option value="all">
-                              {tl('ふりがな：すべての漢字', 'Furigana: all kanji')}
-                            </option>
-                            <option value="non-kyoiku">
-                              {tl(
-                                'ふりがな：小学校で習わない漢字だけ',
-                                'Furigana: beyond elementary school',
-                              )}
-                            </option>
-                            <option value="non-joyo">
-                              {tl('ふりがな：常用漢字以外だけ', 'Furigana: non-Jōyō kanji only')}
-                            </option>
+                            <option value="all">{t('editor.furiganaAll')}</option>
+                            <option value="non-kyoiku">{t('editor.furiganaNonKyoiku')}</option>
+                            <option value="non-joyo">{t('editor.furiganaNonJoyo')}</option>
                           </select>
                         )}
                         {analyzingMorphemes && (
@@ -2897,22 +2861,19 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                       </div>
                     )}
 
-                    {(difficulty || vocabLevel) && (
+                    {((japaneseBook && difficulty) || vocabLevel) && (
                       <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
-                        {difficulty && (
+                        {japaneseBook && difficulty && (
                           <span
                             className="rounded-full border border-[var(--border)] px-2 py-0.5 font-semibold text-[var(--text-secondary)]"
-                            title={tl(
-                              `難しさの目安 ${difficulty.score}/100`,
-                              `Difficulty ${difficulty.score}/100`,
-                            )}
+                            title={t('editor.difficultyTitle', { score: difficulty.score })}
                           >
                             {
                               [
-                                tl('やさしい', 'Easy'),
-                                tl('ふつう', 'Medium'),
-                                tl('むずかしい', 'Hard'),
-                                tl('とてもむずかしい', 'Very hard'),
+                                t('editor.difficulty.easy'),
+                                t('editor.difficulty.medium'),
+                                t('editor.difficulty.hard'),
+                                t('editor.difficulty.veryHard'),
                               ][difficulty.level - 1]
                             }
                           </span>
@@ -2929,30 +2890,6 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between border-t border-[var(--border)] pt-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDisplayOpen(false);
-                        onToggleCompactMode();
-                      }}
-                      className="theme-field inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
-                    >
-                      <Minimize2 className="h-3.5 w-3.5" />
-                      {t('editor.miniPlayer')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDisplayOpen(false);
-                        onOpenHelp();
-                      }}
-                      className="theme-field inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
-                    >
-                      <HelpCircle className="h-3.5 w-3.5" />
-                      {t('help.button')}
-                    </button>
-                  </div>
                 </div>
               )}
             </div>
@@ -2985,6 +2922,37 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                   >
                     <Languages className="h-3.5 w-3.5" />
                     {t('editor.prepareBook')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bookJobRunning && !prepareAudio?.running}
+                    title={
+                      bookJobRunning && !prepareAudio?.running
+                        ? t('job.alreadyPreparing')
+                        : prepareAudio?.running
+                          ? t('editor.cancelPrepareAudio')
+                          : t('editor.prepareAudioTip')
+                    }
+                    onClick={() => {
+                      setMenuOpen(false);
+                      if (prepareAudio?.running) {
+                        onCancelPrepareAudio();
+                      } else if (!(bookJobRunning && !prepareAudio?.running)) {
+                        void onPrepareAudio();
+                      }
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {prepareAudio?.running ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Headphones className="h-3.5 w-3.5" />
+                    )}
+                    {prepareAudio?.running
+                      ? `${t('editor.cancelPrepareAudio')} (${prepareAudio.done}/${prepareAudio.total})`
+                      : prepareAudio
+                        ? t('editor.audioReady')
+                        : t('editor.prepareAudio')}
                   </button>
                   <button
                     type="button"
@@ -3064,22 +3032,18 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                       ⌘F
                     </span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onToggleCompactMode();
+                    }}
+                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                  >
+                    <Minimize2 className="h-3.5 w-3.5" />
+                    {t('editor.miniPlayer')}
+                  </button>
                   <div className="my-1 border-t border-[var(--border)]" />
-                  <div className="flex items-center gap-2 px-2.5 py-1.5">
-                    <Globe className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                    <select
-                      value={locale}
-                      onChange={(e) => setLocale(e.target.value as UiLocale)}
-                      aria-label={tl('表示言語', 'UI language')}
-                      className="theme-field min-w-0 flex-1 rounded-lg px-2 py-1 text-[11px]"
-                    >
-                      {UI_LOCALES.map((loc) => (
-                        <option key={loc.code} value={loc.code}>
-                          {loc.nativeLabel}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -3106,6 +3070,15 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
                 </div>
               )}
             </div>
+            <button
+              type="button"
+              onClick={onOpenHelp}
+              aria-label={t('help.button')}
+              title={t('help.button')}
+              className="theme-icon-button h-10 w-10 justify-center !px-0"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
           </div>
         </header>
 
@@ -3422,8 +3395,8 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
               onClick={navigatePrev}
               disabled={currentLineForNav <= 0}
               className="theme-icon-button h-9 w-9 justify-center !px-0 disabled:opacity-35"
-              title={tl('前の行', 'Previous line')}
-              aria-label={tl('前の行', 'Previous line')}
+              title={t('editor.previousLine')}
+              aria-label={t('editor.previousLine')}
             >
               <SkipBack className="h-4 w-4" />
             </button>
@@ -3464,8 +3437,8 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
               onClick={navigateNext}
               disabled={currentLineForNav >= document.lines.length - 1}
               className="theme-icon-button h-9 w-9 justify-center !px-0 disabled:opacity-35"
-              title={tl('次の行', 'Next line')}
-              aria-label={tl('次の行', 'Next line')}
+              title={t('editor.nextLine')}
+              aria-label={t('editor.nextLine')}
             >
               <SkipForward className="h-4 w-4" />
             </button>
@@ -3596,49 +3569,6 @@ Distinct kanji: ${difficulty.uniqueKanji}`,
             aria-pressed={repeatSingleLine}
           >
             <Repeat1 className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            disabled={bookJobRunning && !prepareAudio?.running}
-            onClick={() => {
-              if (prepareAudio?.running) {
-                onCancelPrepareAudio();
-              } else {
-                void onPrepareAudio();
-              }
-            }}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-              prepareAudio?.running ? 'theme-accent-bg' : 'theme-field'
-            }`}
-            title={
-              bookJobRunning && !prepareAudio?.running
-                ? t('job.alreadyPreparing')
-                : prepareAudio?.running
-                  ? tl('クリックで中止', 'Click to cancel')
-                  : tl(
-                      '本全体の音声を先に作成して保存します',
-                      'Generate and store the audio for the whole book in advance',
-                    )
-            }
-          >
-            {prepareAudio?.running ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>
-                  {prepareAudio.done}/{prepareAudio.total}
-                </span>
-              </>
-            ) : (
-              <>
-                <Headphones className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">
-                  {prepareAudio
-                    ? tl('音声準備済み', 'Audio ready')
-                    : tl('音声を準備', 'Prepare audio')}
-                </span>
-              </>
-            )}
           </button>
 
           <span
@@ -3832,11 +3762,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                 <button
                   type="button"
                   onClick={() => onPlayLineRepeat(line.index, playCount)}
-                  aria-label={
-                    locale === 'ja'
-                      ? `リピートアフター残り${shown}回。クリックでこの行を${playCount}回再生`
-                      : `Repeat after: ${shown} left. Click to play this line ${playCount} time${playCount === 1 ? '' : 's'}`
-                  }
+                  aria-label={t('editor.repeatAfterAria', { shown, count: playCount })}
                   title={t('editor.repeatLineTip', { count: playCount })}
                   className={`flex h-5 w-7 items-center justify-center rounded-md border font-mono text-[11px] font-bold leading-none tabular-nums transition ${
                     isPlaying && practiceRemaining !== null
@@ -3857,10 +3783,10 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                   value={line.character}
                   onChange={(e) => onUpdateLineCharacter(line.id, e.target.value)}
                   className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 focus:outline-none"
-                  title={locale === 'ja' ? 'このセリフの話者を変更' : 'Change speaker'}
+                  title={t('editor.changeSpeaker')}
                 >
                   <option value="セリフ" className="bg-[var(--bg-elevated)] text-[var(--text)]">
-                    {locale === 'ja' ? 'セリフ（未割当）' : 'Dialogue (Unassigned)'}
+                    {t('editor.dialogueUnassigned')}
                   </option>
                   {!characterEntry && line.character !== 'セリフ' && (
                     <option value={line.character} className="bg-[var(--bg-elevated)]">
@@ -3877,8 +3803,8 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                 <LineTypeBadge
                   type={line.type}
                   character={
-                    line.character === 'セリフ' && locale !== 'ja'
-                      ? 'Dialogue'
+                    line.character === 'セリフ'
+                      ? t('editor.dialogueLabel')
                       : getLocalizedCharacterName(characterEntry, line.character, locale)
                   }
                 />
@@ -3990,7 +3916,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                     type="button"
                     onClick={() => onStartReadingEdit(line)}
                     className="shrink-0 rounded p-1 text-[var(--text-muted)] opacity-0 transition hover:text-[var(--text)] group-hover:opacity-100 group-focus-within:opacity-100"
-                    title="この行の音声読み上げテキストを修正"
+                    title={t('editor.editReadingAudio')}
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                   </button>
@@ -4005,7 +3931,9 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                     value={translationDraft}
                     onChange={(e) => onChangeTranslationDraft(e.target.value)}
                     rows={2}
-                    placeholder={`翻訳文 (${displaySettings.translationLang.toUpperCase()}) を入力...`}
+                    placeholder={t('editor.translationPlaceholder', {
+                      lang: displaySettings.translationLang.toUpperCase(),
+                    })}
                     style={{ fontFamily: translationCssFont, fontSize: `${fontPx.sub}px` }}
                     className="theme-field w-full rounded-lg px-2.5 py-1.5 text-xs"
                     autoFocus
@@ -4062,7 +3990,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                       type="button"
                       onClick={() => onStartTranslationEdit(line)}
                       className="shrink-0 rounded p-1 text-[var(--text-muted)] opacity-0 transition hover:text-[var(--text)] group-hover:opacity-100 group-focus-within:opacity-100"
-                      title="この行の翻訳を編集"
+                      title={t('editor.editTranslation')}
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
@@ -4282,7 +4210,7 @@ const HoverWord: React.FC<{
   dictForm?: string | null;
   children?: React.ReactNode;
 }> = ({ surface, reading, tip, gloss, pitch, dictForm, children }) => {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const speakWord = React.useContext(SpeakWordContext);
   const [speaking, setSpeaking] = useState(false);
   // 吹き出しはbody直下にポータルで出し、fixed配置で最前面に置く。
@@ -4324,7 +4252,7 @@ const HoverWord: React.FC<{
           >
             {dictForm && (
               <span className="aozora-hover-tip-dictform">
-                {locale === 'ja' ? `辞書形: ${dictForm}` : `Dictionary form: ${dictForm}`}
+                {t('editor.dictionaryForm', { form: dictForm })}
               </span>
             )}
             <span className="aozora-hover-tip-main">
@@ -4335,8 +4263,8 @@ const HoverWord: React.FC<{
                   className="aozora-hover-tip-speak"
                   onClick={(e) => void handleSpeak(e)}
                   disabled={speaking}
-                  title={locale === 'ja' ? 'この単語を読み上げる' : 'Pronounce this word'}
-                  aria-label={locale === 'ja' ? 'この単語を読み上げる' : 'Pronounce this word'}
+                  title={t('editor.pronounceWord')}
+                  aria-label={t('editor.pronounceWord')}
                 >
                   🔊
                 </button>
@@ -4351,9 +4279,10 @@ const HoverWord: React.FC<{
                 />
                 <span className="aozora-hover-tip-pitch-label">
                   {pitch.surface !== surface ? `${pitch.surface} · ` : ''}
-                  {locale === 'ja'
-                    ? `アクセント ${pitch.pitch}（${pitchPatternLabel(pitch.reading, pitch.pitch, locale)}）`
-                    : `Pitch ${pitch.pitch} (${pitchPatternLabel(pitch.reading, pitch.pitch, locale)})`}
+                  {t('editor.pitchLabel', {
+                    pitch: pitch.pitch,
+                    pattern: pitchPatternLabel(pitch.reading, pitch.pitch, locale),
+                  })}
                 </span>
               </span>
             )}

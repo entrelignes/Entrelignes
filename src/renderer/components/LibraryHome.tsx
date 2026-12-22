@@ -525,7 +525,8 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                         <div className="mt-0.5 truncate text-xs text-slate-400">{book.author}</div>
                         {translated.length > 0 && (
                           <div className="mt-1 text-[11px] font-medium text-indigo-300/90">
-                            → {translated.map((lang) => lang.toUpperCase()).join(', ')}
+                            {(book.language || 'ja').toUpperCase()} →{' '}
+                            {translated.map((lang) => lang.toUpperCase()).join(', ')}
                           </div>
                         )}
                         <div className="mt-2 flex items-center gap-2">
@@ -551,8 +552,8 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                           e.stopPropagation();
                           setMenuBookId((prev) => (prev === book.id ? null : book.id));
                         }}
-                        title={t('home.delete')}
-                        aria-label={t('home.delete')}
+                        title={t('home.bookMenu')}
+                        aria-label={t('home.bookMenu')}
                         className="rounded-md p-1.5 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
                       >
                         <span className="text-base leading-none">…</span>
@@ -571,7 +572,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                             className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-rose-300 transition hover:bg-rose-500/15"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
-                            {t('home.delete')}
+                            {t('home.removeFromLibrary')}
                           </button>
                         </div>
                       )}

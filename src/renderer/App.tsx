@@ -1018,6 +1018,13 @@ export default function App() {
     setWelcomeOpen(true);
   }, []);
 
+  useEffect(() => {
+    const off = window.aozoraApi?.onOpenWelcomeGuide?.(() => handleRunWelcomeGuide());
+    return () => {
+      off?.();
+    };
+  }, [handleRunWelcomeGuide]);
+
   const buildAudioPayloadForProject = useCallback(
     (project: SavedBookProject): { audio: BookAudioItem[]; voice: ManifestVoice } => {
       const settings = voiceSettingsRef.current;
@@ -3990,6 +3997,8 @@ export default function App() {
         aiSettings={aiSettings}
         onSaveAiSettings={handleSaveAiSettings}
         onApplyVoice={handleWelcomeApplyVoice}
+        currentVoiceEngine={voiceSettings.engine}
+        currentQwenModel={voiceSettings.qwenModel}
       />
 
       <UnsavedConfirmModal

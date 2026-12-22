@@ -31,6 +31,7 @@ import type {
 } from '@shared/types';
 import { useI18n } from '../i18n';
 import { speechTranslationLang } from '../speechRequest';
+import { PlamoModelList } from './PlamoModelList';
 
 interface AiCastPanelProps {
   aiSettings: AiSettingsPublic;
@@ -66,11 +67,6 @@ const LANG_OPTIONS = [
   { code: 'it', label: 'Italiano (IT)' },
   { code: 'pt', label: 'Português (PT)' },
 ];
-
-function shortPlamoModelName(name: string): string {
-  const match = name.match(/plamo-3-translate-(\d+)b/i);
-  return match ? `PLaMo ${match[1]}B` : name;
-}
 
 export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   aiSettings,
@@ -117,7 +113,6 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
   const [localCheckResult, setLocalCheckResult] = useState<LocalAiCheckResult | null>(null);
   const [plamoBaseUrl, setPlamoBaseUrl] = useState(aiSettings.plamoBaseUrl);
   const [plamoModel, setPlamoModel] = useState(aiSettings.plamoModel);
-  const [plamoModels, setPlamoModels] = useState<string[]>([]);
   const [checkingPlamo, setCheckingPlamo] = useState(false);
   const [plamoCheckResult, setPlamoCheckResult] = useState<PlamoModelsResult | null>(null);
 
@@ -177,12 +172,6 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
     try {
       const res = await window.aozoraApi.listPlamoModels(plamoBaseUrl);
       setPlamoCheckResult(res);
-      if (res.connected) {
-        setPlamoModels(res.models);
-        if (plamoModel && !res.models.includes(plamoModel)) {
-          setPlamoModel('');
-        }
-      }
     } catch (err) {
       setPlamoCheckResult({
         connected: false,
@@ -579,69 +568,59 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
             )}
 
             {/* PLaMo (local, via Ollama) 設定ボックス */}
-            {translationProvider === 'plamo' && (
-              <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-950/20 p-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1 font-semibold text-amber-200">
-                    <Server className="h-3.5 w-3.5 text-amber-400" />
-                    {t('ai.plamoTitle')}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={checkingPlamo}
-                    onClick={() => void handleCheckPlamoModels()}
-                    className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-2.5 w-2.5 ${checkingPlamo ? 'animate-spin' : ''}`} />
-                    {t('ai.plamoCheck')}
-                  </button>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-slate-400">{t('ai.plamoUrlLabel')}</label>
-                  <input
-                    type="text"
-                    value={plamoBaseUrl}
-                    onChange={(e) => setPlamoBaseUrl(e.target.value)}
-                    placeholder="http://127.0.0.1:11434"
-                    className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[10px] text-slate-100 focus:border-amber-500 focus:outline-none"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-slate-400">{t('ai.plamoModelLabel')}</label>
-                  <select
-                    value={plamoModel}
-                    onChange={(e) => setPlamoModel(e.target.value)}
-                    className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-100"
-                  >
-                    <option value="">{t('ai.plamoAutomatic')}</option>
-                    {(plamoModel && !plamoModels.includes(plamoModel)
-                      ? [plamoModel, ...plamoModels]
-                      : plamoModels
-                    ).map((m) => (
-                      <option key={m} value={m}>
-                        {shortPlamoModelName(m)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <p className="text-[10px] leading-relaxed text-slate-400">{t('ai.plamoHelp')}</p>
-
-                {plamoCheckResult && (
-                  <p
-                    className={`text-[10px] ${
-                      plamoCheckResult.connected ? 'text-emerald-300' : 'text-amber-300'
-                    }`}
-                  >
-                    {plamoCheckResult.connected
-                      ? t('ai.plamoConnected', { count: plamoCheckResult.models.length })
-                      : plamoCheckResult.error}
-                  </p>
-                )}
+            <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-950/20 p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1 font-semibold text-amber-200">
+                  <Server className="h-3.5 w-3.5 text-amber-400" />
+                  {t('ai.plamoTitle')}
+                </span>
+                <button
+                  type="button"
+                  disabled={checkingPlamo}
+                  onClick={() => void handleCheckPlamoModels()}
+                  className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-2.5 w-2.5 ${checkingPlamo ? 'animate-spin' : ''}`} />
+                  {t('ai.plamoCheck')}
+                </button>
               </div>
-            )}
+
+              <div className="space-y-1">
+                <label className="block text-slate-400">{t('ai.plamoUrlLabel')}</label>
+                <input
+                  type="text"
+                  value={plamoBaseUrl}
+                  onChange={(e) => setPlamoBaseUrl(e.target.value)}
+                  placeholder="http://127.0.0.1:11434"
+                  className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-[10px] text-slate-100 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="block text-slate-400">{t('ai.plamoModelLabel')}</div>
+                <PlamoModelList
+                  activeModel={plamoModel}
+                  onSelectModel={(model) => {
+                    setPlamoModel(model);
+                    setTranslationProvider('plamo');
+                  }}
+                />
+              </div>
+
+              <p className="text-[10px] leading-relaxed text-slate-400">{t('ai.plamoHelp')}</p>
+
+              {plamoCheckResult && (
+                <p
+                  className={`text-[10px] ${
+                    plamoCheckResult.connected ? 'text-emerald-300' : 'text-amber-300'
+                  }`}
+                >
+                  {plamoCheckResult.connected
+                    ? t('ai.plamoConnected', { count: plamoCheckResult.models.length })
+                    : plamoCheckResult.error}
+                </p>
+              )}
+            </div>
 
             {/* Gemini Key */}
             <KeyInputRow

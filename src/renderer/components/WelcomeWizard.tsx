@@ -3,8 +3,6 @@ import { CheckCircle2, ExternalLink, Loader2, X } from 'lucide-react';
 import type {
   AiSettingsPublic,
   LibraryBookSummary,
-  LocalToolProgressEvent,
-  LocalToolsStatus,
   MachineInfo,
   PlamoSize,
   QwenModelId,
@@ -16,6 +14,12 @@ import { QWEN_MODEL_DEFAULT, QWEN_MODEL_SMALL } from '@shared/qwenModels';
 import { UI_LOCALES, useI18n, type MessageKey } from '../i18n';
 import { useLibraryStorage } from '../useLibraryStorage';
 import { StarterBooksRow } from './StarterBooksRow';
+import {
+  PlamoModelList,
+  plamoModelForSize,
+  plamoSizeFromModel,
+} from './PlamoModelList';
+import { QwenModelList } from './QwenModelList';
 
 interface WelcomeWizardProps {
   open: boolean;
@@ -29,37 +33,18 @@ interface WelcomeWizardProps {
   aiSettings: AiSettingsPublic;
   onSaveAiSettings: (req: SaveAiSettingsRequest) => Promise<boolean>;
   onApplyVoice: (engine: TtsEngineId, qwenModel?: QwenModelId) => void;
+  currentVoiceEngine?: TtsEngineId;
+  currentQwenModel?: QwenModelId;
 }
 
 type VoiceChoice = 'online' | 'qwen' | 'qwen-small';
 type TranslationChoice = 'gemini' | 'plamo' | 'not-now';
-type WizardStepId = 'welcome' | 'books' | 'mac' | 'voices' | 'translation' | 'done';
+type WizardStepId = 'welcome' | 'purpose' | 'books' | 'mac' | 'voices' | 'translation' | 'done';
 
 const QWEN_VOICE_COMMANDS = [
   'curl -LsSf https://astral.sh/uv/install.sh | sh',
   "~/.local/bin/uv tool install 'mlx-audio[tts,server]'",
 ];
-
-const PLAMO_SIZE_GB: Record<PlamoSize, string> = {
-  '2b': '1.8',
-  '8b': '5.3',
-  '31b': '19',
-};
-
-function plamoModelName(size: PlamoSize): string {
-  return `hf.co/pfnet/plamo-3-translate-${size}-GGUF:Q4_K_M`;
-}
-
-const INSTALL_STEP_KEYS: Record<string, MessageKey> = {
-  'ollama-open': 'welcome.installStep.ollama-open',
-  'ollama-waiting': 'welcome.installStep.ollama-waiting',
-  'plamo-download': 'welcome.installStep.plamo-download',
-  'uv-install': 'welcome.installStep.uv-install',
-  'mlx-audio-install': 'welcome.installStep.mlx-audio-install',
-  'qwen-server': 'welcome.installStep.qwen-server',
-  'qwen-download': 'welcome.installStep.qwen-download',
-  done: 'welcome.installStep.done',
-};
 
 function defaultPlaMoSize(recommendation: SetupRecommendation | null, info: MachineInfo | null): PlamoSize {
   if (recommendation?.translation === 'plamo-31b') return '31b';
@@ -71,18 +56,20 @@ function defaultPlaMoSize(recommendation: SetupRecommendation | null, info: Mach
   return '2b';
 }
 
-function voiceChoiceFromRecommendation(recommendation: SetupRecommendation | null): VoiceChoice | null {
-  if (!recommendation) return null;
-  if (recommendation.voice === 'qwen-small') return 'qwen-small';
-  if (recommendation.voice === 'qwen') return 'qwen';
-  return 'online';
+function voiceChoiceFromCurrent(
+  engine: TtsEngineId | undefined,
+  qwenModel: QwenModelId | undefined,
+): VoiceChoice | null {
+  if (!engine) return null;
+  if (engine === 'qwen-local') return qwenModel === QWEN_MODEL_SMALL ? 'qwen-small' : 'qwen';
+  if (engine === 'edge-tts' || engine === 'google-tts' || engine === 'openai-tts') return 'online';
+  return null;
 }
 
-function translationChoiceFromRecommendation(
-  recommendation: SetupRecommendation | null,
-): TranslationChoice | null {
-  if (!recommendation) return null;
-  return recommendation.translation === 'online' ? 'gemini' : 'plamo';
+function translationChoiceFromCurrent(settings: AiSettingsPublic): TranslationChoice | null {
+  if (settings.translationProvider === 'plamo') return 'plamo';
+  if (settings.translationProvider === 'gemini') return 'gemini';
+  return null;
 }
 
 export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
@@ -97,6 +84,8 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
   aiSettings,
   onSaveAiSettings,
   onApplyVoice,
+  currentVoiceEngine,
+  currentQwenModel,
 }) => {
   const { locale, setLocale, t } = useI18n();
   const [stepIndex, setStepIndex] = useState(0);
@@ -109,17 +98,10 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
   const [geminiKeyInput, setGeminiKeyInput] = useState('');
   const [savingKey, setSavingKey] = useState(false);
   const [keySaved, setKeySaved] = useState(false);
-  const [localStatus, setLocalStatus] = useState<LocalToolsStatus | null>(null);
-  const [ollamaNeeded, setOllamaNeeded] = useState(false);
-  const [ollamaCheckMessage, setOllamaCheckMessage] = useState<string | null>(null);
-  const [installTarget, setInstallTarget] = useState<'voice' | 'plamo' | 'ollama' | null>(null);
-  const [installRunning, setInstallRunning] = useState(false);
-  const [installProgress, setInstallProgress] = useState<LocalToolProgressEvent | null>(null);
-  const [installError, setInstallError] = useState<string | null>(null);
-  const [installCancelled, setInstallCancelled] = useState(false);
-  const [installDone, setInstallDone] = useState<{ voice?: boolean; plamo?: boolean }>({});
-  const [installLogPath, setInstallLogPath] = useState<string | null>(null);
-  const installTargetRef = useRef<'voice' | 'plamo' | 'ollama' | null>(null);
+  const [qwenInstalling, setQwenInstalling] = useState(false);
+  const [plamoInstalling, setPlaMoInstalling] = useState(false);
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const plamoTouchedRef = useRef(false);
 
   const canChooseLibrary =
     typeof window !== 'undefined' &&
@@ -144,8 +126,8 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
   const steps = useMemo<WizardStepId[]>(
     () =>
       canChooseLibrary
-        ? ['welcome', 'books', 'mac', 'voices', 'translation', 'done']
-        : ['welcome', 'mac', 'voices', 'translation', 'done'],
+        ? ['welcome', 'purpose', 'books', 'mac', 'voices', 'translation', 'done']
+        : ['welcome', 'purpose', 'mac', 'voices', 'translation', 'done'],
     [canChooseLibrary],
   );
   const currentStep = steps[Math.min(stepIndex, steps.length - 1)];
@@ -160,23 +142,20 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     setStepIndex(0);
     setMachineInfo(null);
     setMachineError(false);
-    setVoiceChoice(null);
-    setTranslationChoice(null);
-    setPlaMoSize('8b');
     setGeminiKeyInput('');
     setSavingKey(false);
     setKeySaved(false);
-    setLocalStatus(null);
-    setOllamaNeeded(false);
-    setOllamaCheckMessage(null);
-    setInstallTarget(null);
-    setInstallRunning(false);
-    setInstallProgress(null);
-    setInstallError(null);
-    setInstallCancelled(false);
-    setInstallDone({});
-    setInstallLogPath(null);
-    installTargetRef.current = null;
+    setQwenInstalling(false);
+    setPlaMoInstalling(false);
+    setConfirmLeaveOpen(false);
+    plamoTouchedRef.current = false;
+
+    const currentVoice = voiceChoiceFromCurrent(currentVoiceEngine, currentQwenModel);
+    const currentTranslation = translationChoiceFromCurrent(aiSettings);
+    const currentPlamoSize = plamoSizeFromModel(aiSettings.plamoModel);
+    setVoiceChoice(currentVoice);
+    setTranslationChoice(currentTranslation);
+    setPlaMoSize(currentPlamoSize ?? '8b');
 
     let cancelled = false;
     setMachineLoading(true);
@@ -186,44 +165,22 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
         if (cancelled) return;
         setMachineInfo(info);
         const rec = recommendSetupLocal(info);
-        setVoiceChoice((prev) => prev ?? voiceChoiceFromRecommendation(rec));
-        setTranslationChoice((prev) => prev ?? translationChoiceFromRecommendation(rec));
-        setPlaMoSize(defaultPlaMoSize(rec, info));
+        if (!currentPlamoSize && !plamoTouchedRef.current) {
+          setPlaMoSize(defaultPlaMoSize(rec, info));
+        }
       })
       .catch(() => {
         if (cancelled) return;
         setMachineError(true);
-        setVoiceChoice((prev) => prev ?? 'online');
-        setTranslationChoice((prev) => prev ?? 'gemini');
       })
       .finally(() => {
         if (!cancelled) setMachineLoading(false);
       });
 
-    void window.aozoraApi
-      .getLocalToolsStatus()
-      .then((status) => {
-        if (!cancelled) setLocalStatus(status);
-      })
-      .catch(() => undefined);
-
     return () => {
       cancelled = true;
     };
   }, [open, canChooseLibrary]);
-
-  useEffect(() => {
-    if (!open) return;
-    const off = window.aozoraApi?.onLocalToolProgress?.((progress) => {
-      if (installTargetRef.current) {
-        setInstallProgress(progress);
-        if (progress.logPath) setInstallLogPath(progress.logPath);
-      }
-    });
-    return () => {
-      off?.();
-    };
-  }, [open]);
 
   const applyVoiceChoice = useCallback(
     (choice: VoiceChoice) => {
@@ -245,157 +202,15 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
       if (choice === 'gemini') {
         void onSaveAiSettings({ translationProvider: 'gemini' });
       } else if (choice === 'plamo') {
+        setPlaMoSize(size);
         void onSaveAiSettings({
           translationProvider: 'plamo',
-          plamoModel: plamoModelName(size),
+          plamoModel: plamoModelForSize(size),
         });
       }
     },
     [onSaveAiSettings, plamoSize],
   );
-
-  const refreshLocalStatus = useCallback(async (): Promise<LocalToolsStatus | null> => {
-    try {
-      const status = await window.aozoraApi.getLocalToolsStatus();
-      setLocalStatus(status);
-      return status;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  const handleVoiceInstallNow = useCallback(async () => {
-    if (installRunning) return;
-    setInstallTarget('voice');
-    installTargetRef.current = 'voice';
-    setInstallRunning(true);
-    setInstallProgress(null);
-    setInstallError(null);
-    setInstallCancelled(false);
-    setInstallLogPath(null);
-    try {
-      const model = voiceChoice === 'qwen-small' ? QWEN_MODEL_SMALL : QWEN_MODEL_DEFAULT;
-      const result = await window.aozoraApi.installLocalVoice(model);
-      if (result.logPath) setInstallLogPath(result.logPath);
-      if (result.ok) {
-        setInstallDone((prev) => ({ ...prev, voice: true }));
-        setInstallTarget(null);
-        setInstallProgress(null);
-        await refreshLocalStatus();
-      } else if (result.cancelled) {
-        setInstallCancelled(true);
-      } else {
-        setInstallError(result.error ?? 'Unknown error');
-      }
-    } catch (err) {
-      setInstallError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setInstallRunning(false);
-      installTargetRef.current = null;
-    }
-  }, [installRunning, refreshLocalStatus, voiceChoice]);
-
-  const startPlamoInstall = useCallback(
-    async (size: PlamoSize) => {
-      setInstallTarget('plamo');
-      installTargetRef.current = 'plamo';
-      setInstallRunning(true);
-      setInstallProgress(null);
-      setInstallError(null);
-      setInstallCancelled(false);
-      setInstallLogPath(null);
-      setOllamaCheckMessage(null);
-      try {
-        const result = await window.aozoraApi.installPlamoModel(size);
-        if (result.logPath) setInstallLogPath(result.logPath);
-        if (result.ok) {
-          setInstallDone((prev) => ({ ...prev, plamo: true }));
-          setInstallTarget(null);
-          setInstallProgress(null);
-          await refreshLocalStatus();
-        } else if (result.cancelled) {
-          setInstallCancelled(true);
-        } else {
-          const error = result.error ?? 'Unknown error';
-          if (/ollama is not running/i.test(error)) {
-            setInstallError(t('welcome.translationOllamaNotRunning'));
-            setOllamaNeeded(true);
-          } else {
-            setInstallError(error);
-          }
-        }
-      } catch (err) {
-        setInstallError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setInstallRunning(false);
-        installTargetRef.current = null;
-      }
-    },
-    [refreshLocalStatus, t],
-  );
-
-  const handlePlamoInstallNow = useCallback(async () => {
-    if (installRunning) return;
-    setInstallError(null);
-    setOllamaCheckMessage(null);
-    const status = await refreshLocalStatus();
-    if (status?.ollama.running) {
-      setOllamaNeeded(false);
-      await startPlamoInstall(plamoSize);
-      return;
-    }
-    setOllamaNeeded(true);
-    setInstallTarget('ollama');
-    installTargetRef.current = 'ollama';
-    try {
-      await window.aozoraApi.installOllamaApp();
-    } catch {
-      // Opening the browser can fail in unusual environments; the instructions remain visible.
-    } finally {
-      installTargetRef.current = null;
-      setInstallTarget(null);
-    }
-  }, [installRunning, plamoSize, refreshLocalStatus, startPlamoInstall]);
-
-  const handleOllamaCheck = useCallback(async () => {
-    if (installRunning) return;
-    setOllamaCheckMessage(null);
-    const status = await refreshLocalStatus();
-    if (status?.ollama.running) {
-      setOllamaNeeded(false);
-      await startPlamoInstall(plamoSize);
-    } else {
-      setOllamaCheckMessage(t('welcome.translationOllamaNotRunning'));
-    }
-  }, [installRunning, plamoSize, refreshLocalStatus, startPlamoInstall, t]);
-
-  const handleCancelInstall = useCallback(async () => {
-    try {
-      await window.aozoraApi.cancelLocalToolInstall();
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const voiceToolsInstalled = Boolean(
-    localStatus && localStatus.uv && localStatus.mlxAudio && localStatus.qwenModelCached,
-  );
-  const installedPlamoSizes = useMemo(() => {
-    if (!localStatus) return [] as PlamoSize[];
-    const found = new Set<PlamoSize>();
-    for (const name of localStatus.plamoModels) {
-      const match = name.match(/plamo-3-translate-(2b|8b|31b)(?:-|:|$)/i);
-      if (match) found.add(match[1].toLowerCase() as PlamoSize);
-    }
-    return (['2b', '8b', '31b'] as PlamoSize[]).filter((size) => found.has(size));
-  }, [localStatus]);
-  const plamoInstalled = installedPlamoSizes.length > 0;
-  const selectedPlamoInstalled = installedPlamoSizes.includes(plamoSize);
-
-  const handleRefreshLocalStatus = useCallback(async () => {
-    const status = await refreshLocalStatus();
-    if (status?.ollama.running) setOllamaNeeded(false);
-  }, [refreshLocalStatus]);
 
   const handleSaveGeminiKey = useCallback(async () => {
     const key = geminiKeyInput.trim();
@@ -412,24 +227,50 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     }
   }, [geminiKeyInput, onSaveAiSettings, savingKey]);
 
+  const anyInstalling = qwenInstalling || plamoInstalling;
+
+  const requestClose = useCallback(() => {
+    if (anyInstalling) {
+      setConfirmLeaveOpen(true);
+      return;
+    }
+    onClose();
+  }, [anyInstalling, onClose]);
+
+  const handleStopAndClose = useCallback(async () => {
+    try {
+      await window.aozoraApi.cancelLocalToolInstall();
+    } catch {
+      // Closing the guide should not be blocked by a failed cancel call.
+    }
+    setConfirmLeaveOpen(false);
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (confirmLeaveOpen) {
+        setConfirmLeaveOpen(false);
+        return;
+      }
+      if (anyInstalling) {
+        setConfirmLeaveOpen(true);
+        return;
+      }
+      onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, confirmLeaveOpen, anyInstalling, onClose]);
+
   if (!open) return null;
 
-  const advanceStep = () => {
-    if (currentStep === 'voices') {
-      const choice =
-        voiceChoice ?? voiceChoiceFromRecommendation(recommendation) ?? 'online';
-      applyVoiceChoice(choice);
-    } else if (currentStep === 'translation') {
-      const choice =
-        translationChoice ?? translationChoiceFromRecommendation(recommendation) ?? 'not-now';
-      applyTranslationChoice(choice, plamoSize);
-    }
-    setStepIndex((prev) => Math.min(prev + 1, steps.length - 1));
-  };
-
-  const goNext = advanceStep;
+  const goNext = () => setStepIndex((prev) => Math.min(prev + 1, steps.length - 1));
   const goBack = () => setStepIndex((prev) => Math.max(0, prev - 1));
-  const skipStep = advanceStep;
+  const skipStep = goNext;
 
   const languageOptions = useMemo(() => {
     const first = ['en', 'fr', 'ja'];
@@ -448,7 +289,9 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
   const stepLabel = (step: WizardStepId): string => {
     switch (step) {
       case 'welcome':
-        return t('welcome.title');
+        return 'Entrelignes';
+      case 'purpose':
+        return t('welcome.purposeTitle');
       case 'books':
         return t('welcome.booksTitle');
       case 'mac':
@@ -460,93 +303,6 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
       case 'done':
         return t('welcome.doneTitle');
     }
-  };
-
-  const installStepText = (progress: LocalToolProgressEvent | null): string => {
-    if (!progress) return '';
-    if (progress.step === 'qwen-download' && voiceChoice === 'qwen-small') {
-      return t('welcome.installStep.qwen-download-small');
-    }
-    const key = INSTALL_STEP_KEYS[progress.step];
-    return key ? t(key) : progress.message;
-  };
-
-  const installProgressBlock = (target: 'voice' | 'plamo') => {
-    if (target === 'plamo' && ollamaNeeded) return null;
-    const isActive = installTarget === target;
-    const isDone = target === 'voice' ? installDone.voice : installDone.plamo;
-    if (!isActive && !isDone) return null;
-    const showProgress =
-      isActive && (installRunning || installProgress || installError || installCancelled);
-    return (
-      <div className="mt-3 space-y-2">
-        {showProgress && (
-          <div className="space-y-1.5 rounded-lg border border-slate-700 bg-slate-950/70 p-3">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-200">
-              <span className="flex items-center gap-1.5">
-                {installRunning && <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />}
-                {installProgress
-                  ? installStepText(installProgress)
-                  : installRunning
-                    ? t('welcome.downloading')
-                    : ''}
-              </span>
-              {installRunning && (
-                <button
-                  type="button"
-                  onClick={() => void handleCancelInstall()}
-                  className="rounded border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-800"
-                >
-                  {t('welcome.cancelInstall')}
-                </button>
-              )}
-            </div>
-            {installRunning && (
-              <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className={`h-full rounded-full bg-indigo-500 transition-all ${
-                    installProgress?.percent === undefined ? 'w-full animate-pulse' : ''
-                  }`}
-                  style={
-                    installProgress?.percent !== undefined
-                      ? { width: `${installProgress.percent}%` }
-                      : undefined
-                  }
-                />
-              </div>
-            )}
-            {installProgress?.percent !== undefined && installRunning && (
-              <div className="text-right font-mono text-[10px] text-slate-400">
-                {installProgress.percent}%
-              </div>
-            )}
-          </div>
-        )}
-        {installCancelled && isActive && (
-          <p className="text-[11px] text-amber-300">{t('welcome.installCancelled')}</p>
-        )}
-        {installError && isActive && (
-          <div className="space-y-1 text-[11px] text-rose-300">
-            <p>{t('welcome.installFailed', { error: installError })}</p>
-            {installLogPath && (
-              <button
-                type="button"
-                onClick={() => void window.aozoraApi.openLocalToolLog(installLogPath)}
-                className="rounded border border-rose-500/40 px-2 py-0.5 text-rose-200 hover:bg-rose-950/40"
-              >
-                {t('welcome.showLog')}
-              </button>
-            )}
-          </div>
-        )}
-        {isDone && !isActive && (
-          <p className="flex items-center gap-1.5 text-[11px] text-emerald-300">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            {t('welcome.installDone')}
-          </p>
-        )}
-      </div>
-    );
   };
 
   const renderRecommendationLabel = (): string => {
@@ -584,6 +340,17 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
 
   const geminiLink = 'https://aistudio.google.com/apikey';
   const hasSavedGeminiKey = aiSettings.hasGeminiKey || keySaved;
+  const activeQwenModel =
+    voiceChoice === 'qwen-small'
+      ? QWEN_MODEL_SMALL
+      : voiceChoice === 'qwen'
+        ? QWEN_MODEL_DEFAULT
+        : undefined;
+  const hasCurrentPlamoModel = Boolean(plamoSizeFromModel(aiSettings.plamoModel));
+  const activePlamoModel =
+    translationChoice === 'plamo' || hasCurrentPlamoModel
+      ? plamoModelForSize(plamoSize)
+      : undefined;
 
   const radioCardClass = (selected: boolean) =>
     `w-full rounded-xl border p-3 text-left transition ${
@@ -610,7 +377,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
           >
             <X className="h-4 w-4" />
@@ -619,9 +386,10 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5 text-xs">
           {currentStep === 'welcome' && (
-            <div className="space-y-4">
-              <h2 className="text-lg font-bold text-slate-100">{t('welcome.title')}</h2>
-              <p className="text-[13px] leading-relaxed text-slate-300">{t('welcome.intro')}</p>
+            <div className="space-y-4 py-4">
+              <p className="text-[13px] leading-relaxed text-slate-300">
+                {t('welcome.intro')}
+              </p>
               <label className="block space-y-1.5">
                 <span className="font-semibold text-slate-200">{t('welcome.languageLabel')}</span>
                 <select
@@ -636,6 +404,22 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
                   ))}
                 </select>
               </label>
+            </div>
+          )}
+
+          {currentStep === 'purpose' && (
+            <div className="space-y-4">
+              <p className="text-[13px] leading-relaxed text-slate-300">
+                {t('welcome.purposeP1')}
+              </p>
+              <p className="text-[13px] leading-relaxed text-slate-300">
+                {t('welcome.purposeP2')}
+              </p>
+              <ul className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-[13px] text-slate-200">
+                <li>{t('welcome.purposeBullet1')}</li>
+                <li>{t('welcome.purposeBullet2')}</li>
+                <li>{t('welcome.purposeBullet3')}</li>
+              </ul>
             </div>
           )}
 
@@ -742,88 +526,61 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
           {currentStep === 'voices' && (
             <div className="space-y-3">
               <p className="text-[13px] leading-relaxed text-slate-300">{t('welcome.voicesTitle')}</p>
-              {([
-                { id: 'online' as VoiceChoice, title: t('welcome.voiceOnline'), desc: t('welcome.voiceOnlineDesc') },
-                { id: 'qwen' as VoiceChoice, title: t('welcome.voiceQwen'), desc: t('welcome.voiceQwenDesc') },
-                {
-                  id: 'qwen-small' as VoiceChoice,
-                  title: t('welcome.voiceQwenSmall'),
-                  desc: t('welcome.voiceQwenSmallDesc'),
-                },
-              ]).map((option) => (
-                <div key={option.id}>
-                  <button
-                    type="button"
-                    onClick={() => applyVoiceChoice(option.id)}
-                    className={radioCardClass(voiceChoice === option.id)}
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-100">{option.title}</span>
-                      {recommendedVoice === option.id && (
-                        <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                          {t('welcome.recommended')}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
-                      {option.desc}
-                    </div>
-                  </button>
-                  {option.id !== 'online' && voiceChoice === option.id && (
-                    <div className="mt-2 space-y-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
-                      {voiceToolsInstalled && (
-                        <p className="flex items-center gap-1.5 text-[11px] text-emerald-300">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          {t('welcome.alreadyInstalled')}
-                        </p>
-                      )}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={installRunning}
-                          onClick={() => void handleVoiceInstallNow()}
-                          className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-                        >
-                          {voiceToolsInstalled
-                            ? t('welcome.checkItWorks')
-                            : t('welcome.installNow')}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={installRunning}
-                          onClick={() => void handleRefreshLocalStatus()}
-                          className="text-[11px] text-slate-400 underline hover:text-slate-200 disabled:opacity-50"
-                        >
-                          {t('welcome.checkAgain')}
-                        </button>
-                      </div>
-                      {installProgressBlock('voice')}
-                      <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
-                        <summary className="cursor-pointer font-medium text-slate-300">
-                          {t('welcome.installLater')}
-                        </summary>
-                        <div className="mt-2 font-semibold text-slate-200">
-                          {t('welcome.howToInstall')}
-                        </div>
-                        <p className="mt-1 leading-relaxed text-slate-400">
-                          {t('welcome.howToInstallVoiceNote')}
-                        </p>
-                        <pre className="mt-2 overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-indigo-200">
-                          <code>{QWEN_VOICE_COMMANDS.join('\n')}</code>
-                        </pre>
-                        <button
-                          type="button"
-                          onClick={() => onOpenHelp('local-tools')}
-                          className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-indigo-300 hover:underline"
-                        >
-                          {t('welcome.openLocalToolsHelp')}
-                          <ExternalLink className="h-3 w-3" />
-                        </button>
-                      </details>
-                    </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => applyVoiceChoice('online')}
+                  className={radioCardClass(voiceChoice === 'online')}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-slate-100">{t('welcome.voiceOnline')}</span>
+                    {recommendedVoice === 'online' && (
+                      <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        {t('welcome.recommended')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
+                    {t('welcome.voiceOnlineDesc')}
+                  </div>
+                </button>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-slate-200">{t('welcome.voiceQwen')}</span>
+                  {(recommendedVoice === 'qwen' || recommendedVoice === 'qwen-small') && (
+                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      {t('welcome.recommended')}
+                    </span>
                   )}
                 </div>
-              ))}
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  {t('welcome.voiceQwenDesc')}
+                </p>
+                <QwenModelList
+                  activeModel={activeQwenModel}
+                  onSelectModel={(model) =>
+                    applyVoiceChoice(model === QWEN_MODEL_SMALL ? 'qwen-small' : 'qwen')
+                  }
+                  onInstallingChange={setQwenInstalling}
+                  onOpenHelp={onOpenHelp}
+                />
+                <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
+                  <summary className="cursor-pointer font-medium text-slate-300">
+                    {t('welcome.installLater')}
+                  </summary>
+                  <div className="mt-2 font-semibold text-slate-200">
+                    {t('welcome.howToInstall')}
+                  </div>
+                  <p className="mt-1 leading-relaxed text-slate-400">
+                    {t('welcome.howToInstallVoiceNote')}
+                  </p>
+                  <pre className="mt-2 overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-indigo-200">
+                    <code>{QWEN_VOICE_COMMANDS.join('\n')}</code>
+                  </pre>
+                </details>
+              </div>
             </div>
           )}
 
@@ -895,7 +652,10 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
               <div>
                 <button
                   type="button"
-                  onClick={() => applyTranslationChoice('plamo')}
+                  onClick={() => {
+                    plamoTouchedRef.current = true;
+                    applyTranslationChoice('plamo');
+                  }}
                   className={radioCardClass(translationChoice === 'plamo')}
                 >
                   <div className="flex flex-wrap items-center gap-2">
@@ -912,137 +672,32 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
                     {t('welcome.translationPlamoDesc')}
                   </div>
                 </button>
-                {translationChoice === 'plamo' && (
-                  <div className="mt-2 space-y-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
-                    {plamoInstalled && (
-                      <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-emerald-300">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        {t('welcome.alreadyInstalled')}
-                        <span className="text-emerald-200/80">
-                          ({installedPlamoSizes.map((size) => size.toUpperCase()).join(', ')})
-                        </span>
+                <div className="mt-2 space-y-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+                  <PlamoModelList
+                    activeModel={activePlamoModel}
+                    onSelectModel={(model) => {
+                      const size = plamoSizeFromModel(model);
+                      if (!size) return;
+                      plamoTouchedRef.current = true;
+                      applyTranslationChoice('plamo', size);
+                    }}
+                    onInstallingChange={setPlaMoInstalling}
+                    onOpenHelp={onOpenHelp}
+                  />
+                  <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
+                    <summary className="cursor-pointer font-medium text-slate-300">
+                      {t('welcome.installLater')}
+                    </summary>
+                    <div className="mt-2 space-y-2">
+                      <p className="leading-relaxed text-slate-400">
+                        {t('welcome.translationLaterPlamoCommands')}
                       </p>
-                    )}
-                    <div className="font-semibold text-slate-200">{t('welcome.translationSize')}</div>
-                    <div className="flex flex-wrap gap-2">
-                      {(['2b', '8b', '31b'] as PlamoSize[]).map((size) => (
-                        <button
-                          key={size}
-                          type="button"
-                          disabled={installRunning}
-                          onClick={() => {
-                            if (installRunning) return;
-                            setPlaMoSize(size);
-                            setInstallDone((prev) => ({ ...prev, plamo: false }));
-                            setInstallTarget(null);
-                            setInstallProgress(null);
-                            setInstallError(null);
-                            setInstallCancelled(false);
-                            setInstallLogPath(null);
-                            if (translationChoice === 'plamo') {
-                              void onSaveAiSettings({
-                                translationProvider: 'plamo',
-                                plamoModel: plamoModelName(size),
-                              });
-                            }
-                          }}
-                          className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
-                            plamoSize === size
-                              ? 'border-indigo-400 bg-indigo-500/20 text-indigo-100'
-                              : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-                          }`}
-                        >
-                          {t(`welcome.translationSize${size}` as MessageKey)}
-                        </button>
-                      ))}
+                      <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-indigo-200">
+                        <code>{`ollama pull ${plamoModelForSize(plamoSize)}`}</code>
+                      </pre>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={installRunning}
-                        onClick={() => void handlePlamoInstallNow()}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-                      >
-                        {selectedPlamoInstalled
-                          ? t('welcome.checkItWorks')
-                          : t('welcome.translationInstallPlamo', {
-                              size: plamoSize.toUpperCase(),
-                              sizeGb: PLAMO_SIZE_GB[plamoSize],
-                            })}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={installRunning}
-                        onClick={() => void handleRefreshLocalStatus()}
-                        className="text-[11px] text-slate-400 underline hover:text-slate-200 disabled:opacity-50"
-                      >
-                        {t('welcome.checkAgain')}
-                      </button>
-                    </div>
-
-                    {ollamaNeeded && (
-                      <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-950/20 p-3">
-                        <div className="font-semibold text-amber-200">
-                          {t('welcome.translationOllamaTitle')}
-                        </div>
-                        <ol className="space-y-1 leading-relaxed text-slate-200">
-                          <li>{t('welcome.translationOllamaStep1')}</li>
-                          <li>{t('welcome.translationOllamaStep2')}</li>
-                          <li>{t('welcome.translationOllamaStep3')}</li>
-                        </ol>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void window.aozoraApi.installOllamaApp()}
-                            className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 font-medium text-slate-100 hover:bg-slate-700"
-                          >
-                            {t('welcome.translationOllamaOpen')}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={installRunning}
-                            onClick={() => void handleOllamaCheck()}
-                            className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
-                          >
-                            {t('welcome.translationOllamaCheck')}
-                          </button>
-                        </div>
-                        {ollamaCheckMessage && (
-                          <p className="text-[11px] text-amber-200">{ollamaCheckMessage}</p>
-                        )}
-                        {localStatus && !localStatus.ollama.running && (
-                          <p className="text-[11px] text-slate-400">
-                            {t('welcome.translationOllamaNotRunning')}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {installProgressBlock('plamo')}
-
-                    <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
-                      <summary className="cursor-pointer font-medium text-slate-300">
-                        {t('welcome.installLater')}
-                      </summary>
-                      <div className="mt-2 space-y-2">
-                        <p className="leading-relaxed text-slate-400">
-                          {t('welcome.translationLaterPlamoCommands')}
-                        </p>
-                        <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-indigo-200">
-                          <code>{`ollama pull ${plamoModelName(plamoSize)}`}</code>
-                        </pre>
-                        <button
-                          type="button"
-                          onClick={() => onOpenHelp('local-tools')}
-                          className="inline-flex items-center gap-1.5 text-[11px] text-indigo-300 hover:underline"
-                        >
-                          {t('welcome.openLocalToolsHelp')}
-                          <ExternalLink className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </details>
-                  </div>
-                )}
+                  </details>
+                </div>
               </div>
 
               <div>
@@ -1107,14 +762,25 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-slate-800 px-5 py-3">
-          <button
-            type="button"
-            onClick={goBack}
-            disabled={stepIndex === 0}
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:invisible"
-          >
-            {t('welcome.back')}
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={goBack}
+              disabled={stepIndex === 0}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:invisible"
+            >
+              {t('welcome.back')}
+            </button>
+            {currentStep !== 'done' && (
+              <button
+                type="button"
+                onClick={requestClose}
+                className="text-xs text-slate-400 underline-offset-2 hover:text-slate-200 hover:underline"
+              >
+                {t('welcome.finishNow')}
+              </button>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             {currentStep !== 'done' && (
               <button
@@ -1136,7 +802,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={onClose}
+                onClick={requestClose}
                 className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
               >
                 {t('welcome.finish')}
@@ -1145,9 +811,52 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
           </div>
         </div>
       </div>
+
+      {confirmLeaveOpen && (
+        <div
+          data-modal="true"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-4"
+        >
+          <div className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
+            <p className="text-sm font-medium leading-relaxed text-slate-100">
+              {t('welcome.leaveConfirm')}
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmLeaveOpen(false)}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              >
+                {t('welcome.keepGoing')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleStopAndClose()}
+                className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+              >
+                {t('welcome.stopAndClose')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+
+function voiceChoiceFromRecommendation(recommendation: SetupRecommendation | null): VoiceChoice | null {
+  if (!recommendation) return null;
+  if (recommendation.voice === 'qwen-small') return 'qwen-small';
+  if (recommendation.voice === 'qwen') return 'qwen';
+  return 'online';
+}
+
+function translationChoiceFromRecommendation(
+  recommendation: SetupRecommendation | null,
+): TranslationChoice | null {
+  if (!recommendation) return null;
+  return recommendation.translation === 'online' ? 'gemini' : 'plamo';
+}
 
 function recommendSetupLocal(info: MachineInfo): SetupRecommendation {
   if (info.arch !== 'arm64') {

@@ -4,6 +4,7 @@ import {
   Download,
   FolderOpen,
   Globe,
+  HelpCircle,
   Loader2,
   Settings,
   Sliders,
@@ -12,14 +13,15 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AiSettingsPublic,
   DisplaySettings,
   LibraryBookSummary,
-  LocalToolProgressEvent,
   LocalToolsStatus,
-  PlamoSize,
+  SaveAiSettingsRequest,
   ThemeId,
+  TtsVoiceSettings,
 } from '@shared/types';
-import { QWEN_MODEL_DEFAULT } from '@shared/qwenModels';
+import { resolveQwenModel } from '@shared/qwenModels';
 import { UI_LOCALES, useI18n } from '../i18n';
 import { useLibraryStorage } from '../useLibraryStorage';
 import {
@@ -29,6 +31,8 @@ import {
 } from './Sidebar';
 import { ThemeSwatches } from './ThemeSwatches';
 import { normalizeTheme } from '../themes';
+import { PlamoModelList } from './PlamoModelList';
+import { QwenModelList } from './QwenModelList';
 
 export type SettingsSection =
   | 'voices'
@@ -53,16 +57,25 @@ export interface SettingsModalProps extends Omit<SettingsPanelsProps, 'panel'> {
 }
 
 const LocalToolsPanel: React.FC<{
+  aiSettings: AiSettingsPublic;
+  onSaveAiSettings: (req: SaveAiSettingsRequest) => Promise<boolean>;
+  voiceSettings: TtsVoiceSettings;
+  onVoiceSettingsChange: (next: TtsVoiceSettings) => void;
   onRunWelcomeGuide: () => void;
   onOpenHelp: (topicId?: string) => void;
-}> = ({ onRunWelcomeGuide, onOpenHelp }) => {
+}> = ({
+  aiSettings,
+  onSaveAiSettings,
+  voiceSettings,
+  onVoiceSettingsChange,
+  onRunWelcomeGuide,
+  onOpenHelp,
+}) => {
   const { t } = useI18n();
   const [status, setStatus] = useState<LocalToolsStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [installing, setInstalling] = useState<'ollama' | 'plamo' | 'voice' | null>(null);
-  const [progress, setProgress] = useState<LocalToolProgressEvent | null>(null);
+  const [installingOllama, setInstallingOllama] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [plamoSize, setPlamoSize] = useState<PlamoSize>('2b');
 
   const refresh = useCallback(async (): Promise<LocalToolsStatus | null> => {
     setLoading(true);
@@ -79,29 +92,16 @@ const LocalToolsPanel: React.FC<{
 
   useEffect(() => {
     void refresh();
-    const off = window.aozoraApi.onLocalToolProgress?.((event) => {
-      setProgress(event);
-    });
-    return () => {
-      off?.();
-    };
   }, [refresh]);
 
-  const runInstall = async (target: 'ollama' | 'plamo' | 'voice') => {
-    if (installing) return;
-    setInstalling(target);
+  const handleInstallOllama = async () => {
+    if (installingOllama) return;
+    setInstallingOllama(true);
     setError(null);
-    setProgress(null);
     try {
-      const result =
-        target === 'ollama'
-          ? await window.aozoraApi.installOllamaApp()
-          : target === 'plamo'
-            ? await window.aozoraApi.installPlamoModel(plamoSize)
-            : await window.aozoraApi.installLocalVoice(QWEN_MODEL_DEFAULT);
+      const result = await window.aozoraApi.installOllamaApp();
       if (!result.ok && !result.cancelled) {
-        const detail = result.error ?? 'Unknown error';
-        setError(t('welcome.installFailed', { error: detail }));
+        setError(t('welcome.installFailed', { error: result.error ?? 'Unknown error' }));
       }
       await refresh();
     } catch (err) {
@@ -111,8 +111,7 @@ const LocalToolsPanel: React.FC<{
         }),
       );
     } finally {
-      setInstalling(null);
-      setProgress(null);
+      setInstallingOllama(false);
     }
   };
 
@@ -130,14 +129,6 @@ const LocalToolsPanel: React.FC<{
           : t('settings.notInstalled'),
     },
     {
-      key: 'plamo',
-      label: t('settings.statusPlamo'),
-      ok: Boolean(status?.plamoModels.length),
-      detail: status?.plamoModels.length
-        ? status.plamoModels.join(', ')
-        : t('settings.notInstalled'),
-    },
-    {
       key: 'uv',
       label: t('settings.statusUv'),
       ok: Boolean(status?.uv),
@@ -148,12 +139,6 @@ const LocalToolsPanel: React.FC<{
       label: t('settings.statusMlx'),
       ok: Boolean(status?.mlxAudio),
       detail: status?.mlxAudio ? t('settings.installed') : t('settings.notInstalled'),
-    },
-    {
-      key: 'qwen',
-      label: t('settings.statusQwen'),
-      ok: Boolean(status?.qwenModelCached),
-      detail: status?.qwenModelCached ? t('settings.installed') : t('settings.notInstalled'),
     },
   ];
 
@@ -182,21 +167,12 @@ const LocalToolsPanel: React.FC<{
         ))}
       </div>
 
-      {installing && (
-        <div className="space-y-1 rounded-lg border border-indigo-500/30 bg-indigo-950/20 p-3 text-xs text-indigo-200">
-          <div className="flex items-center gap-2">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            <span>{progress?.message ?? t('welcome.downloading')}</span>
-            {typeof progress?.percent === 'number' && <span>{progress.percent}%</span>}
-          </div>
-        </div>
-      )}
       {error && <p className="text-xs leading-relaxed text-rose-300">{error}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={installing !== null}
+          disabled={installingOllama}
           onClick={() => void refresh()}
           className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
         >
@@ -205,47 +181,12 @@ const LocalToolsPanel: React.FC<{
         {status && !status.ollama.installed && (
           <button
             type="button"
-            disabled={installing !== null}
-            onClick={() => void runInstall('ollama')}
+            disabled={installingOllama}
+            onClick={() => void handleInstallOllama()}
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
           >
-            {installing === 'ollama' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {installingOllama && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {t('settings.installOllama')}
-          </button>
-        )}
-        {status && status.plamoModels.length === 0 && (
-          <>
-            <select
-              value={plamoSize}
-              onChange={(e) => setPlamoSize(e.target.value as PlamoSize)}
-              disabled={installing !== null}
-              aria-label={t('settings.plamoSize')}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
-            >
-              <option value="2b">2B</option>
-              <option value="8b">8B</option>
-              <option value="31b">31B</option>
-            </select>
-            <button
-              type="button"
-              disabled={installing !== null}
-              onClick={() => void runInstall('plamo')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
-            >
-              {installing === 'plamo' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {t('settings.installPlamo')}
-            </button>
-          </>
-        )}
-        {status && (!status.uv || !status.mlxAudio || !status.qwenModelCached) && (
-          <button
-            type="button"
-            disabled={installing !== null}
-            onClick={() => void runInstall('voice')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
-          >
-            {installing === 'voice' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {t('settings.installVoice')}
           </button>
         )}
         <button
@@ -256,6 +197,26 @@ const LocalToolsPanel: React.FC<{
           <Download className="h-3.5 w-3.5" />
           {t('welcome.openLocalToolsHelp')}
         </button>
+      </div>
+
+      <div className="space-y-2 border-t border-slate-800 pt-4">
+        <div className="text-xs font-semibold text-slate-300">{t('settings.statusPlamo')}</div>
+        <PlamoModelList
+          activeModel={aiSettings.plamoModel}
+          onSelectModel={(model) => {
+            void onSaveAiSettings({ translationProvider: 'plamo', plamoModel: model });
+          }}
+          onOpenHelp={onOpenHelp}
+        />
+      </div>
+
+      <div className="space-y-2 border-t border-slate-800 pt-4">
+        <div className="text-xs font-semibold text-slate-300">{t('settings.statusQwen')}</div>
+        <QwenModelList
+          activeModel={resolveQwenModel(voiceSettings.qwenModel)}
+          onSelectModel={(model) => onVoiceSettingsChange({ ...voiceSettings, qwenModel: model })}
+          onOpenHelp={onOpenHelp}
+        />
       </div>
 
       <div className="border-t border-slate-800 pt-4">
@@ -480,6 +441,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
 
             {section === 'appearance' && (
               <div className="space-y-6">
+                <button
+                  type="button"
+                  onClick={onRunWelcomeGuide}
+                  className="inline-flex items-center gap-1.5 self-start text-xs text-indigo-300 hover:underline"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" />
+                  {t('help.runWelcome')}
+                </button>
                 <div className="space-y-2">
                   <label className="block text-xs font-semibold text-slate-300">
                     {t('settings.language')}
@@ -504,7 +473,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
             )}
 
             {section === 'localTools' && (
-              <LocalToolsPanel onRunWelcomeGuide={onRunWelcomeGuide} onOpenHelp={onOpenHelp} />
+              <LocalToolsPanel
+                aiSettings={props.aiSettings}
+                onSaveAiSettings={props.onSaveAiSettings}
+                voiceSettings={props.voiceSettings}
+                onVoiceSettingsChange={props.onVoiceSettingsChange}
+                onRunWelcomeGuide={onRunWelcomeGuide}
+                onOpenHelp={onOpenHelp}
+              />
             )}
           </div>
         </div>

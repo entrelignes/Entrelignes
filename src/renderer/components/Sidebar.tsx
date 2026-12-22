@@ -29,7 +29,7 @@ import {
   getLocalizedVoiceLabel,
 } from '@shared/ttsEngineLocales';
 import { getEnginePreset, TTS_ENGINE_PRESETS, type TtsEngineId } from '@shared/ttsEngines';
-import { QWEN_MODEL_DEFAULT, QWEN_MODEL_SMALL, resolveQwenModel } from '@shared/qwenModels';
+import { resolveQwenModel } from '@shared/qwenModels';
 import { lookupLearnerReading } from '@shared/learnerDict';
 import { kanaToHepburnRomajiSimple } from '@shared/morphemeDictionary';
 import type {
@@ -49,6 +49,7 @@ import type {
   TtsVoiceSettings,
 } from '@shared/types';
 import { AiCastPanel } from './AiCastPanel';
+import { QwenModelList } from './QwenModelList';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
 
@@ -518,19 +519,12 @@ export const SettingsPanels: React.FC<SettingsPanelsProps> = ({
                 <div className="text-xs font-semibold text-slate-300">
                   {t('voice.qwenModelLabel')}
                 </div>
-                <select
-                  value={resolveQwenModel(voiceSettings.qwenModel)}
-                  onChange={(e) =>
-                    onVoiceSettingsChange({
-                      ...voiceSettings,
-                      qwenModel: e.target.value === QWEN_MODEL_SMALL ? QWEN_MODEL_SMALL : QWEN_MODEL_DEFAULT,
-                    })
+                <QwenModelList
+                  activeModel={resolveQwenModel(voiceSettings.qwenModel)}
+                  onSelectModel={(model) =>
+                    onVoiceSettingsChange({ ...voiceSettings, qwenModel: model })
                   }
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-100 focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value={QWEN_MODEL_DEFAULT}>{t('voice.qwenModelLarge')}</option>
-                  <option value={QWEN_MODEL_SMALL}>{t('voice.qwenModelSmall')}</option>
-                </select>
+                />
               </div>
             )}
 

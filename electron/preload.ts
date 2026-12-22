@@ -240,6 +240,15 @@ const api: AozoraApi = {
       ipcRenderer.removeListener('app:openSettings', handler);
     };
   },
+  onOpenWelcomeGuide: (listener) => {
+    const handler = () => {
+      listener();
+    };
+    ipcRenderer.on('app:openWelcomeGuide', handler);
+    return () => {
+      ipcRenderer.removeListener('app:openWelcomeGuide', handler);
+    };
+  },
   onMediaKey: (listener) => {
     const handler = (_ipcEvent: Electron.IpcRendererEvent, action: import('../src/shared/types').MediaKeyAction) => {
       listener(action);
