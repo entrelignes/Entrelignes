@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   AiTaskProgressEvent,
   AozoraApi,
@@ -159,6 +159,20 @@ const api: AozoraApi = {
   exportBookPackage: (req: BookPackageExportRequest) =>
     ipcRenderer.invoke('package:export', req),
   importBookPackage: () => ipcRenderer.invoke('package:import'),
+  addBook: () => ipcRenderer.invoke('book:add'),
+  addBookByPath: (filePath: string) => ipcRenderer.invoke('book:addByPath', filePath),
+  estimateBookPackageAudio: (audio) => ipcRenderer.invoke('package:estimateAudio', audio),
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  onOpenBookFile: (listener: (filePath: string) => void) => {
+    const handler = (_ipcEvent: Electron.IpcRendererEvent, filePath: unknown) => {
+      if (typeof filePath === 'string' && filePath) listener(filePath);
+    };
+    ipcRenderer.on('app:openBookFile', handler);
+    return () => {
+      ipcRenderer.removeListener('app:openBookFile', handler);
+    };
+  },
+  notifyRendererReady: () => ipcRenderer.send('app:rendererReady'),
   readBookNotes: (bookId: string) => ipcRenderer.invoke('bookNotes:read', bookId),
   writeBookNote: (bookId: string, lang: string, text: string) =>
     ipcRenderer.invoke('bookNotes:write', bookId, lang, text),

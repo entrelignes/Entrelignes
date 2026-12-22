@@ -54,6 +54,12 @@ import { getLocalizedCharacterName } from '@shared/ttsEngineLocales';
 import { computeVocabLevel } from '@shared/vocabLevel';
 import { bookLanguage, isJapaneseBook } from '@shared/bookLanguage';
 import {
+  availableTranslations,
+  moveShown,
+  resolveShown,
+  toggleShown,
+} from '@shared/shownTranslations';
+import {
   dictionaryFormLabel,
   lookupLearnerPitchForToken,
   lookupLearnerWordForToken,
@@ -80,7 +86,7 @@ import type {
   ReadingDisplayMode,
   ScriptLine,
   SleepTimerMode,
-  SpeechSource,
+  SpeechLang,
   WorkLevelInfo,
 } from '@shared/types';
 import { UI_LOCALES, useI18n, type MessageKey, type UiLocale } from '../i18n';
@@ -102,6 +108,7 @@ export interface PrepareAudioState {
 export interface BookJobProgress {
   message: string;
   percent: number | null;
+  details?: string;
 }
 
 interface ScriptEditorProps {
@@ -110,8 +117,8 @@ interface ScriptEditorProps {
   displaySettings: DisplaySettings;
   onDisplaySettingsChange: (next: DisplaySettings) => void;
   characters: CastCharacter[];
-  speechSource: SpeechSource;
-  onSpeechSourceChange: (source: SpeechSource) => void;
+  speechLang: SpeechLang;
+  onSpeechLangChange: (lang: SpeechLang) => void;
   playingIndex: number | null;
   bookmarkIndex: number | null;
   synthesizingIndex: number | null;
@@ -210,18 +217,6 @@ function displayLanguageName(code: string, locale: string): string {
   return code.toUpperCase();
 }
 
-const TRANSLATION_LANGS = [
-  { code: 'ja', label: '日本語 (JA)' },
-  { code: 'en', label: 'English (EN)' },
-  { code: 'zh', label: '简体中文 (ZH)' },
-  { code: 'ko', label: '한국어 (KO)' },
-  { code: 'fr', label: 'Français (FR)' },
-  { code: 'es', label: 'Español (ES)' },
-  { code: 'de', label: 'Deutsch (DE)' },
-  { code: 'it', label: 'Italiano (IT)' },
-  { code: 'pt', label: 'Português (PT)' },
-];
-
 const READING_MODES: Array<{ id: ReadingDisplayMode; labelKey: MessageKey }> = [
   { id: 'plain', labelKey: 'editor.readingMode.plain' },
   { id: 'romaji-ruby', labelKey: 'editor.readingMode.romaji-ruby' },
@@ -235,8 +230,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   displaySettings,
   onDisplaySettingsChange,
   characters,
-  speechSource,
-  onSpeechSourceChange,
+  speechLang,
+  onSpeechLangChange,
   playingIndex,
   bookmarkIndex,
   synthesizingIndex,
@@ -292,27 +287,16 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const { locale, setLocale, t } = useI18n();
   const japaneseBook = isJapaneseBook(document);
   const bookLang = bookLanguage(document);
-  const hasTranslation = React.useMemo(
-    () =>
-      Boolean(
-        displaySettings.translationLang &&
-          document?.lines.some((line) =>
-            Boolean(line.translations?.[displaySettings.translationLang]?.trim()),
-          ),
-      ),
-    [document?.lines, displaySettings.translationLang],
+  const availableLangs = React.useMemo(
+    () => availableTranslations(document),
+    [document?.lines],
   );
-  const hasTranslation2 = React.useMemo(
-    () =>
-      Boolean(
-        displaySettings.translationLang2 &&
-          displaySettings.translationLang2 !== displaySettings.translationLang &&
-          document?.lines.some((line) =>
-            Boolean(line.translations?.[displaySettings.translationLang2!]?.trim()),
-          ),
-      ),
-    [document?.lines, displaySettings.translationLang, displaySettings.translationLang2],
+  const shownLangs = React.useMemo(
+    () => resolveShown(displaySettings, availableLangs),
+    [displaySettings, availableLangs],
   );
+  const readAloudOptions: SpeechLang[] = [null, ...availableLangs];
+  const useSpeechSelect = readAloudOptions.length > 3;
   const effectiveReadingMode: ReadingDisplayMode = japaneseBook
     ? displaySettings.readingMode
     : 'plain';
@@ -320,6 +304,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const [editingReadingId, setEditingReadingId] = useState<string | null>(null);
   const [readingDraft, setReadingDraft] = useState('');
   const [editingTranslationId, setEditingTranslationId] = useState<string | null>(null);
+  const [editingTranslationLang, setEditingTranslationLang] = useState('');
   const [translationDraft, setTranslationDraft] = useState('');
   const [morphemeMap, setMorphemeMap] = useState<Record<string, MorphemeToken[]>>({});
   const morphemeMapRef = useRef<Record<string, MorphemeToken[]>>(morphemeMap);
@@ -347,20 +332,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     setNotesOpen(open);
   };
 
-  const translationLanguages = React.useMemo(() => {
-    const langs: string[] = [];
-    for (const value of [displaySettings.translationLang, displaySettings.translationLang2]) {
-      if (value && value !== 'none' && !langs.includes(value)) langs.push(value);
-    }
-    for (const line of document?.lines ?? []) {
-      for (const key of Object.keys(line.translations ?? {})) {
-        if (langs.length >= 2) break;
-        if (!langs.includes(key)) langs.push(key);
-      }
-      if (langs.length >= 2) break;
-    }
-    return langs;
-  }, [document?.lines, displaySettings.translationLang, displaySettings.translationLang2]);
+  const translationLanguages = availableLangs;
 
   useEffect(() => {
     if (!displayOpen && !menuOpen) return;
@@ -640,15 +612,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const matchedLineIndices = React.useMemo(() => {
     if (!document || !findQuery.trim()) return [];
     const q = findQuery.trim().toLowerCase();
-    const lang = displaySettings.translationLang;
-    const lang2 = displaySettings.translationLang2;
     const hits: number[] = [];
     for (const line of document.lines) {
       const hay = [
         line.displayText,
         line.customReadingText ?? line.readingText,
-        line.translations?.[lang] ?? '',
-        lang2 ? (line.translations?.[lang2] ?? '') : '',
+        ...shownLangs.map((lang) => line.translations?.[lang] ?? ''),
       ]
         .join(' ')
         .toLowerCase();
@@ -657,7 +626,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       }
     }
     return hits;
-  }, [document, findQuery, displaySettings.translationLang, displaySettings.translationLang2]);
+  }, [document, findQuery, shownLangs]);
 
   // Ctrl+F / Cmd+F で作品内検索を開く
   useEffect(() => {
@@ -1084,15 +1053,27 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     setEditingReadingId(null);
   };
 
-  const startTranslationEdit = (line: ScriptLine) => {
+  const updateShownTranslations = (shown: string[]) => {
+    onDisplaySettingsChange({
+      ...displaySettings,
+      shownTranslations: shown,
+      translationLang: shown[0] ?? displaySettings.translationLang,
+      translationLang2: shown[1] ?? '',
+      showTranslation: shown.length > 0,
+    });
+  };
+
+  const startTranslationEdit = (line: ScriptLine, lang: string) => {
     setEditingReadingId(null);
     setEditingTranslationId(line.id);
-    setTranslationDraft(line.translations?.[displaySettings.translationLang] ?? '');
+    setEditingTranslationLang(lang);
+    setTranslationDraft(line.translations?.[lang] ?? '');
   };
 
   const commitTranslationEdit = (line: ScriptLine) => {
-    onUpdateLineTranslation(line.id, displaySettings.translationLang, translationDraft.trim());
+    onUpdateLineTranslation(line.id, editingTranslationLang, translationDraft.trim());
     setEditingTranslationId(null);
+    setEditingTranslationLang('');
   };
 
   const scrollToLine = (idx: number) => {
@@ -1575,7 +1556,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-rose-300" />
             <span
               className="min-w-0 max-w-[70vw] truncate text-rose-100"
-              title={bookJobProgress?.message ?? t('job.preparing')}
+              title={bookJobProgress?.details ?? bookJobProgress?.message ?? t('job.preparing')}
             >
               {bookJobProgress?.message ?? t('job.preparing')}
             </span>
@@ -1605,32 +1586,49 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             <span className="text-[11px] font-semibold text-slate-400">
               {t('editor.readAloudLabel')}
             </span>
-            <div className="inline-flex overflow-hidden rounded-md border border-slate-700 bg-slate-950/60 text-[11px]">
-              <button
-                type="button"
-                onClick={() => onSpeechSourceChange('original')}
-                className={`px-2 py-1 font-medium transition ${
-                  speechSource === 'original'
-                    ? 'bg-indigo-600/40 text-indigo-100'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
+            {useSpeechSelect ? (
+              <select
+                value={speechLang ?? ''}
+                onChange={(e) => onSpeechLangChange(e.target.value || null)}
+                aria-label={t('editor.readAloudLabel')}
+                className="rounded-md border border-slate-700 bg-slate-950/60 px-1.5 py-1 text-[11px] text-slate-200 focus:outline-none"
               >
-                {t('editor.readAloudOriginal')}
-              </button>
-              <button
-                type="button"
-                onClick={() => onSpeechSourceChange('translation')}
-                disabled={!hasTranslation}
-                title={hasTranslation ? undefined : t('editor.translationUnavailableTip')}
-                className={`px-2 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                  speechSource === 'translation' && hasTranslation
-                    ? 'bg-sky-600/40 text-sky-100'
-                    : 'text-slate-400 hover:text-slate-200 disabled:hover:text-slate-400'
-                }`}
-              >
-                {displayLanguageName(displaySettings.translationLang, locale)}
-              </button>
-            </div>
+                <option value="">{t('editor.readAloudOriginal')}</option>
+                {availableLangs.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {displayLanguageName(lang, locale)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="inline-flex overflow-hidden rounded-md border border-slate-700 bg-slate-950/60 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => onSpeechLangChange(null)}
+                  className={`px-2 py-1 font-medium transition ${
+                    speechLang === null
+                      ? 'bg-indigo-600/40 text-indigo-100'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t('editor.readAloudOriginal')}
+                </button>
+                {availableLangs.map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    onClick={() => onSpeechLangChange(lang)}
+                    className={`px-2 py-1 font-medium transition ${
+                      speechLang === lang
+                        ? 'bg-sky-600/40 text-sky-100'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {displayLanguageName(lang, locale)}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* リピーティング練習の回数（各行の数字ボタンで使う。オール再生には効かない） */}
@@ -2133,43 +2131,17 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             }
           />
 
-          {displaySettings.showTranslation && (
-            <div className="ml-1 flex items-center gap-1">
+          {displaySettings.showTranslation && shownLangs.length > 0 && (
+            <div className="ml-1 flex flex-wrap items-center gap-1">
               <Languages className="h-3.5 w-3.5 text-sky-400" />
-              <select
-                value={displaySettings.translationLang}
-                onChange={(e) =>
-                  onDisplaySettingsChange({
-                    ...displaySettings,
-                    translationLang: e.target.value,
-                  })
-                }
-                className="rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-sky-200 focus:border-sky-500 focus:outline-none"
-              >
-                {TRANSLATION_LANGS.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={displaySettings.translationLang2 ?? ''}
-                onChange={(e) =>
-                  onDisplaySettingsChange({
-                    ...displaySettings,
-                    translationLang2: e.target.value || undefined,
-                  })
-                }
-                title={t('editor.secondTranslationLang')}
-                className="rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-sky-200 focus:border-sky-500 focus:outline-none"
-              >
-                <option value="">—</option>
-                {TRANSLATION_LANGS.filter((l) => l.code !== displaySettings.translationLang).map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
+              {shownLangs.map((lang) => (
+                <span
+                  key={lang}
+                  className="rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-sky-200"
+                >
+                  {displayLanguageName(lang, locale)}
+                </span>
+              ))}
             </div>
           )}
         </div>
@@ -2424,17 +2396,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             const isEditingTranslation = editingTranslationId === line.id;
             const isPlayingLine = playingIndex === line.index;
             const isFindActiveLine = activeFindLineIndex === line.index;
-            const secondaryLang =
-              displaySettings.translationLang2 &&
-              displaySettings.translationLang2 !== displaySettings.translationLang
-                ? displaySettings.translationLang2
-                : undefined;
-            const translatingFirst = translatingLangs.includes(
-              displaySettings.translationLang,
-            );
-            const translatingSecond = Boolean(
-              secondaryLang && translatingLangs.includes(secondaryLang),
-            );
+
             // 画面から遠い行は簡易表示（再生中・検索中・編集中・合成中の行は常に本格表示）
             const lite =
               !nearLines.has(line.index) &&
@@ -2467,8 +2429,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 isSynthesizing={synthesizingIndex === line.index}
                 isFindActive={activeFindLineIndex === line.index}
                 isFindMatched={findOpen && matchedLineSet.has(line.index)}
-                translatingFirst={translatingFirst}
-                translatingSecond={translatingSecond}
+                shownLangs={shownLangs}
+                translatingLangs={translatingLangs}
+                editingTranslationLang={editingTranslationLang}
                 isEditingReading={isEditingReading}
                 readingDraft={isEditingReading ? readingDraft : ''}
                 isEditingTranslation={isEditingTranslation}
@@ -2509,16 +2472,6 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     if (isContinuousPlaying) onStartContinuous(idx);
     else onPlaySingleLine(idx);
   };
-  const translationLangOptions = () => (
-    <>
-      <option value="">{t('editor.none')}</option>
-      {TRANSLATION_LANGS.map((l) => (
-        <option key={l.code} value={l.code}>
-          {l.label}
-        </option>
-      ))}
-    </>
-  );
   const layerToggle = (label: string, active: boolean, onClick: () => void) => (
     <button
       key={label}
@@ -2795,49 +2748,72 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                       {t('editor.translationLanguages')}
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <select
-                        value={
-                          displaySettings.showTranslation ? displaySettings.translationLang : ''
-                        }
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          if (!value) {
-                            onDisplaySettingsChange({ ...displaySettings, showTranslation: false });
-                          } else {
-                            onDisplaySettingsChange({
-                              ...displaySettings,
-                              translationLang: value,
-                              showTranslation: true,
-                            });
-                          }
-                        }}
-                        aria-label={t('editor.firstTranslationLang')}
-                        className="theme-field rounded-lg px-2 py-1.5 text-[11px]"
-                      >
-                        {translationLangOptions()}
-                      </select>
-                      <select
-                        value={displaySettings.translationLang2 ?? ''}
-                        onChange={(e) =>
-                          onDisplaySettingsChange({
-                            ...displaySettings,
-                            translationLang2: e.target.value || undefined,
-                          })
-                        }
-                        aria-label={t('editor.secondTranslationLang')}
-                        className="theme-field rounded-lg px-2 py-1.5 text-[11px]"
-                      >
-                        <option value="">{t('editor.none')}</option>
-                        {TRANSLATION_LANGS.filter(
-                          (l) => l.code !== displaySettings.translationLang,
-                        ).map((l) => (
-                          <option key={l.code} value={l.code}>
-                            {l.label}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="space-y-1.5">
+                      {[...shownLangs, ...availableLangs.filter((lang) => !shownLangs.includes(lang))].map(
+                        (lang) => {
+                          const checked = shownLangs.includes(lang);
+                          const orderIndex = shownLangs.indexOf(lang);
+                          return (
+                            <div key={lang} className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={checked}
+                                aria-label={displayLanguageName(lang, locale)}
+                                onClick={() =>
+                                  updateShownTranslations(toggleShown(shownLangs, lang))
+                                }
+                                className={`relative h-4 w-7 shrink-0 rounded-full transition ${
+                                  checked ? 'bg-[var(--accent-strong)]' : 'bg-[var(--border)]'
+                                }`}
+                              >
+                                <span
+                                  className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition ${
+                                    checked ? 'left-3.5' : 'left-0.5'
+                                  }`}
+                                />
+                              </button>
+                              <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--text)]">
+                                {displayLanguageName(lang, locale)}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={!checked || orderIndex <= 0}
+                                onClick={() =>
+                                  updateShownTranslations(moveShown(shownLangs, lang, -1))
+                                }
+                                aria-label={t('editor.moveLanguageUp', {
+                                  lang: displayLanguageName(lang, locale),
+                                })}
+                                className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-25"
+                              >
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!checked || orderIndex < 0 || orderIndex >= shownLangs.length - 1}
+                                onClick={() =>
+                                  updateShownTranslations(moveShown(shownLangs, lang, 1))
+                                }
+                                aria-label={t('editor.moveLanguageDown', {
+                                  lang: displayLanguageName(lang, locale),
+                                })}
+                                className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-25"
+                              >
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          );
+                        },
+                      )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={onOpenBookSettings}
+                      className="text-[11px] text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text)] hover:underline"
+                    >
+                      {t('editor.addLanguage')}
+                    </button>
                   </div>
 
                   <div className="space-y-2">
@@ -3105,8 +3081,13 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     }}
                     className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
                   >
-                    <Package className="h-3.5 w-3.5" />
-                    {t('editor.sharePackage')}
+                    <Package className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span className="flex min-w-0 flex-col">
+                      <span>{t('editor.sharePackage')}</span>
+                      <span className="text-[10px] leading-snug text-[var(--text-muted)]">
+                        {t('editor.sharePackageDesc')}
+                      </span>
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -3114,10 +3095,15 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       setMenuOpen(false);
                       onOpenExportModal();
                     }}
-                    className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left"
+                    className="theme-popover-item flex w-full items-start gap-2 px-2.5 py-2 text-left"
                   >
-                    <Download className="h-3.5 w-3.5" />
-                    {t('editor.export')}
+                    <Download className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span className="flex min-w-0 flex-col">
+                      <span>{t('editor.export')}</span>
+                      <span className="text-[10px] leading-snug text-[var(--text-muted)]">
+                        {t('editor.exportDesc')}
+                      </span>
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -3263,7 +3249,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-rose-500" />
                 <span
                   className="min-w-0 flex-1 truncate text-[var(--text-secondary)]"
-                  title={bookJobProgress?.message ?? t('job.preparing')}
+                  title={bookJobProgress?.details ?? bookJobProgress?.message ?? t('job.preparing')}
                 >
                   {bookJobProgress?.message ?? t('job.preparing')}
                 </span>
@@ -3455,17 +3441,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 const isEditingTranslation = editingTranslationId === line.id;
                 const isPlayingLine = playingIndex === line.index;
                 const isFindActiveLine = activeFindLineIndex === line.index;
-                const secondaryLang =
-                  displaySettings.translationLang2 &&
-                  displaySettings.translationLang2 !== displaySettings.translationLang
-                    ? displaySettings.translationLang2
-                    : undefined;
-                const translatingFirst = translatingLangs.includes(
-                  displaySettings.translationLang,
-                );
-                const translatingSecond = Boolean(
-                  secondaryLang && translatingLangs.includes(secondaryLang),
-                );
+
                 const lite =
                   !nearLines.has(line.index) &&
                   !isPlayingLine &&
@@ -3497,8 +3473,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     isSynthesizing={synthesizingIndex === line.index}
                     isFindActive={activeFindLineIndex === line.index}
                     isFindMatched={findOpen && matchedLineSet.has(line.index)}
-                    translatingFirst={translatingFirst}
-                    translatingSecond={translatingSecond}
+                    shownLangs={shownLangs}
+                    translatingLangs={translatingLangs}
+                    editingTranslationLang={editingTranslationLang}
                     isEditingReading={isEditingReading}
                     readingDraft={isEditingReading ? readingDraft : ''}
                     isEditingTranslation={isEditingTranslation}
@@ -3592,43 +3569,45 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
             <span className="hidden text-[11px] font-semibold text-[var(--text-muted)] md:inline">
               {t('editor.readAloudLabel')}
             </span>
-            <div className="theme-seg inline-flex overflow-hidden rounded-lg text-[11px]">
-              <button
-                type="button"
-                onClick={() => onSpeechSourceChange('original')}
-                className={`px-2.5 py-1.5 font-medium transition ${
-                  speechSource === 'original' ? 'theme-seg-active' : 'text-[var(--text-secondary)]'
-                }`}
+            {useSpeechSelect ? (
+              <select
+                value={speechLang ?? ''}
+                onChange={(e) => onSpeechLangChange(e.target.value || null)}
+                aria-label={t('editor.readAloudLabel')}
+                className="theme-field rounded-lg px-2 py-1.5 text-[11px] font-semibold"
               >
-                {t('editor.readAloudOriginal')}
-              </button>
-              {hasTranslation && (
+                <option value="">{t('editor.readAloudOriginal')}</option>
+                {availableLangs.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {displayLanguageName(lang, locale)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="theme-seg inline-flex overflow-hidden rounded-lg text-[11px]">
                 <button
                   type="button"
-                  onClick={() => onSpeechSourceChange('translation')}
+                  onClick={() => onSpeechLangChange(null)}
                   className={`px-2.5 py-1.5 font-medium transition ${
-                    speechSource === 'translation'
-                      ? 'theme-seg-active'
-                      : 'text-[var(--text-secondary)]'
+                    speechLang === null ? 'theme-seg-active' : 'text-[var(--text-secondary)]'
                   }`}
                 >
-                  {displayLanguageName(displaySettings.translationLang, locale)}
+                  {t('editor.readAloudOriginal')}
                 </button>
-              )}
-              {hasTranslation2 && (
-                <button
-                  type="button"
-                  onClick={() => onSpeechSourceChange('translation2')}
-                  className={`px-2.5 py-1.5 font-medium transition ${
-                    speechSource === 'translation2'
-                      ? 'theme-seg-active'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {displayLanguageName(displaySettings.translationLang2 ?? '', locale)}
-                </button>
-              )}
-            </div>
+                {availableLangs.map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    onClick={() => onSpeechLangChange(lang)}
+                    className={`px-2.5 py-1.5 font-medium transition ${
+                      speechLang === lang ? 'theme-seg-active' : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {displayLanguageName(lang, locale)}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5" title={t('editor.practiceTip')}>
@@ -3760,8 +3739,9 @@ interface ScriptLineCardProps {
   isSynthesizing: boolean;
   isFindActive: boolean;
   isFindMatched: boolean;
-  translatingFirst: boolean;
-  translatingSecond: boolean;
+  shownLangs: string[];
+  translatingLangs: string[];
+  editingTranslationLang: string;
   isEditingReading: boolean;
   readingDraft: string;
   isEditingTranslation: boolean;
@@ -3774,7 +3754,7 @@ interface ScriptLineCardProps {
   onChangeReadingDraft: (v: string) => void;
   onCommitReadingEdit: (line: ScriptLine) => void;
   onCancelReadingEdit: () => void;
-  onStartTranslationEdit: (line: ScriptLine) => void;
+  onStartTranslationEdit: (line: ScriptLine, lang: string) => void;
   onChangeTranslationDraft: (v: string) => void;
   onCommitTranslationEdit: (line: ScriptLine) => void;
   onCancelTranslationEdit: () => void;
@@ -3803,8 +3783,9 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     isSynthesizing,
     isFindActive,
     isFindMatched,
-    translatingFirst,
-    translatingSecond,
+    shownLangs,
+    translatingLangs,
+    editingTranslationLang,
     isEditingReading,
     readingDraft,
     isEditingTranslation,
@@ -3869,13 +3850,6 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     );
     const effectiveTokens = applyRubyHintsAndDictionary(tokens, line.rubyHints, dictionary);
     const hasReadingDiff = effectiveReading !== line.displayText;
-    const translationText = line.translations?.[displaySettings.translationLang] ?? '';
-    const lang2 =
-      displaySettings.translationLang2 &&
-      displaySettings.translationLang2 !== displaySettings.translationLang
-        ? displaySettings.translationLang2
-        : undefined;
-    const translationText2 = lang2 ? (line.translations?.[lang2] ?? '') : '';
 
     return (
       <div ref={setCardRef} data-line-index={line.index} className={cardClassName}>
@@ -4076,104 +4050,85 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
 
             {/* 翻訳 */}
             {displaySettings.showTranslation &&
-              (isEditingTranslation ? (
-                <div className="space-y-1.5 pt-1 font-sans">
-                  <textarea
-                    value={translationDraft}
-                    onChange={(e) => onChangeTranslationDraft(e.target.value)}
-                    rows={2}
-                    placeholder={t('editor.translationPlaceholder', {
-                      lang: displaySettings.translationLang.toUpperCase(),
-                    })}
-                    style={{ fontFamily: translationCssFont, fontSize: `${fontPx.sub}px` }}
-                    className="theme-field w-full rounded-lg px-2.5 py-1.5 text-xs"
-                    autoFocus
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onCommitTranslationEdit(line)}
-                      className="rounded-md bg-[var(--accent-strong)] px-2.5 py-1 text-[11px] font-semibold text-[var(--on-accent)] hover:opacity-90"
-                    >
-                      {t('editor.save')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onCancelTranslationEdit}
-                      className="theme-field rounded-md px-2.5 py-1 text-[11px]"
-                    >
-                      {t('editor.cancel')}
-                    </button>
+              shownLangs.map((lang) => {
+                const translationText = line.translations?.[lang] ?? '';
+                const editingThis = isEditingTranslation && editingTranslationLang === lang;
+                const translating = translatingLangs.includes(lang);
+                return editingThis ? (
+                  <div key={lang} className="space-y-1.5 pt-1 font-sans">
+                    <textarea
+                      value={translationDraft}
+                      onChange={(e) => onChangeTranslationDraft(e.target.value)}
+                      rows={2}
+                      placeholder={t('editor.translationPlaceholder', {
+                        lang: lang.toUpperCase(),
+                      })}
+                      style={{ fontFamily: translationCssFont, fontSize: `${fontPx.sub}px` }}
+                      className="theme-field w-full rounded-lg px-2.5 py-1.5 text-xs"
+                      autoFocus
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onCommitTranslationEdit(line)}
+                        className="rounded-md bg-[var(--accent-strong)] px-2.5 py-1 text-[11px] font-semibold text-[var(--on-accent)] hover:opacity-90"
+                      >
+                        {t('editor.save')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onCancelTranslationEdit}
+                        className="theme-field rounded-md px-2.5 py-1 text-[11px]"
+                      >
+                        {t('editor.cancel')}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <div className="space-y-1 pt-0.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <p
-                      style={{
-                        fontFamily: translationCssFont,
-                        fontSize: `${fontPx.sub}px`,
-                      }}
-                      className={`leading-relaxed ${
-                        translationText && line.type === 'chapter' ? 'font-bold' : ''
-                      }`}
-                    >
-                      <span
-                        className={`mr-1.5 font-sans text-[9px] font-semibold uppercase text-[var(--text-muted)] transition ${
-                          line.type === 'chapter' ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                ) : (
+                  <div key={lang} className="space-y-1 pt-0.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <p
+                        style={{
+                          fontFamily: translationCssFont,
+                          fontSize: `${fontPx.sub}px`,
+                        }}
+                        className={`leading-relaxed ${
+                          translationText && line.type === 'chapter' ? 'font-bold' : ''
                         }`}
                       >
-                        {displaySettings.translationLang.toUpperCase()}
-                      </span>
-                      {translationText ? (
-                        <span className="aozora-translation-text">{translationText}</span>
-                      ) : translatingFirst ? (
-                        <span className="font-sans italic text-[var(--text-muted)]">
-                          {t('editor.translating')}
+                        <span
+                          className={`mr-1.5 font-sans text-[9px] font-semibold uppercase text-[var(--text-muted)] transition ${
+                            line.type === 'chapter'
+                              ? 'opacity-100'
+                              : 'opacity-0 group-hover:opacity-100'
+                          }`}
+                        >
+                          {lang.toUpperCase()}
                         </span>
-                      ) : (
-                        <span className="font-sans italic text-[var(--text-muted)]">
-                          {t('editor.untranslated')}
-                        </span>
-                      )}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => onStartTranslationEdit(line)}
-                      className="shrink-0 rounded p-1 text-[var(--text-muted)] opacity-0 transition hover:text-[var(--text)] group-hover:opacity-100 group-focus-within:opacity-100"
-                      title={t('editor.editTranslation')}
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                    </button>
+                        {translationText ? (
+                          <span className="aozora-translation-text">{translationText}</span>
+                        ) : translating ? (
+                          <span className="font-sans italic text-[var(--text-muted)]">
+                            {t('editor.translating')}
+                          </span>
+                        ) : (
+                          <span className="font-sans italic text-[var(--text-muted)]">
+                            {t('editor.untranslated')}
+                          </span>
+                        )}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onStartTranslationEdit(line, lang)}
+                        className="shrink-0 rounded p-1 text-[var(--text-muted)] opacity-0 transition hover:text-[var(--text)] group-hover:opacity-100 group-focus-within:opacity-100"
+                        title={t('editor.editTranslation')}
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  {lang2 && (
-                    <p
-                      style={{
-                        fontFamily: translationCssFont,
-                        fontSize: `${fontPx.sub}px`,
-                      }}
-                      className={`leading-relaxed ${
-                        translationText2 && line.type === 'chapter' ? 'font-bold' : ''
-                      }`}
-                    >
-                      <span className="mr-1.5 font-sans text-[9px] font-semibold uppercase text-[var(--text-muted)] opacity-0 transition group-hover:opacity-100">
-                        {lang2.toUpperCase()}
-                      </span>
-                      {translationText2 ? (
-                        <span className="aozora-translation-text">{translationText2}</span>
-                      ) : translatingSecond ? (
-                        <span className="font-sans italic text-[var(--text-muted)]">
-                          {t('editor.translating')}
-                        </span>
-                      ) : (
-                        <span className="font-sans italic text-[var(--text-muted)]">
-                          {t('editor.untranslated')}
-                        </span>
-                      )}
-                    </p>
-                  )}
-                </div>
-              ))}
+                );
+              })}
           </div>
         </div>
       </div>
@@ -4199,8 +4154,9 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
     prev.isSynthesizing === next.isSynthesizing &&
     prev.isFindActive === next.isFindActive &&
     prev.isFindMatched === next.isFindMatched &&
-    prev.translatingFirst === next.translatingFirst &&
-    prev.translatingSecond === next.translatingSecond &&
+    prev.shownLangs === next.shownLangs &&
+    prev.translatingLangs === next.translatingLangs &&
+    prev.editingTranslationLang === next.editingTranslationLang &&
     prev.isEditingReading === next.isEditingReading &&
     prev.readingDraft === next.readingDraft &&
     prev.isEditingTranslation === next.isEditingTranslation &&

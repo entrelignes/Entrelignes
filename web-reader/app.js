@@ -32,8 +32,8 @@ const STRINGS = {
     chapter: 'Chapter',
     chapters: 'Jump to chapter',
     settings: 'Settings',
-    translation1: 'Translation 1',
-    translation2: 'Translation 2',
+    translations: 'Translations',
+    noTranslations: 'This book has no translations.',
     none: 'None',
     showOriginal: 'Show original text',
     fontSize: 'Font size',
@@ -80,8 +80,8 @@ const STRINGS = {
     chapter: 'Chapitre',
     chapters: 'Aller au chapitre',
     settings: 'Réglages',
-    translation1: 'Traduction 1',
-    translation2: 'Traduction 2',
+    translations: 'Traductions',
+    noTranslations: 'Ce livre n’a pas de traduction.',
     none: 'Aucune',
     showOriginal: 'Afficher le texte original',
     fontSize: 'Taille du texte',
@@ -128,8 +128,8 @@ const STRINGS = {
     chapter: '章',
     chapters: '章へ移動',
     settings: '設定',
-    translation1: '翻訳 1',
-    translation2: '翻訳 2',
+    translations: '翻訳',
+    noTranslations: 'この本には翻訳がありません。',
     none: 'なし',
     showOriginal: '原文を表示',
     fontSize: '文字サイズ',
@@ -634,20 +634,29 @@ function goNext() {
 function buildSettings(s) {
   const stored = loadJson(`avreader:settings:${s.book.id}`, {});
   const src = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
-  const defaultTrans1 = s.translatedLangs.length > 0 ? s.translatedLangs[0] : 'none';
-  // Show every translation the book has (up to two) unless the reader chose otherwise.
-  const defaultTrans2 = s.translatedLangs.length > 1 ? s.translatedLangs[1] : 'none';
+  const available = s.translatedLangs;
+  const availableSet = new Set(available);
+  let chosen = null;
+  if (Array.isArray(src.shownTranslations)) {
+    chosen = src.shownTranslations.filter((lang) => typeof lang === 'string' && availableSet.has(lang));
+  } else if (typeof src.trans1 === 'string' || typeof src.trans2 === 'string') {
+    chosen = [];
+    for (const lang of [src.trans1, src.trans2]) {
+      if (typeof lang === 'string' && lang !== 'none' && availableSet.has(lang) && !chosen.includes(lang)) {
+        chosen.push(lang);
+      }
+    }
+  } else {
+    chosen = available.slice(0, 2);
+  }
+  const chosenSet = new Set(chosen);
   const settings = {
-    trans1: typeof src.trans1 === 'string' ? src.trans1 : defaultTrans1,
-    trans2: typeof src.trans2 === 'string' ? src.trans2 : defaultTrans2,
+    shownTranslations: available.filter((lang) => chosenSet.has(lang)),
     showOriginal: src.showOriginal !== false,
     fontSize: Number.isFinite(Number(src.fontSize)) ? Math.round(Number(src.fontSize)) : 18,
   };
   if (typeof src.showOriginal !== 'boolean') settings.showOriginal = true;
   settings.fontSize = Math.min(28, Math.max(14, settings.fontSize));
-  const valid = ['none', ...s.translatedLangs];
-  if (!valid.includes(settings.trans1)) settings.trans1 = defaultTrans1;
-  if (!valid.includes(settings.trans2)) settings.trans2 = 'none';
   return settings;
 }
 
@@ -691,19 +700,20 @@ function buildLineCard(s, line, pos) {
     }
   }
 
-  const langs = [s.settings.trans1, s.settings.trans2];
-  const seen = new Set();
-  langs.forEach((lang, idx) => {
-    if (!lang || lang === 'none' || seen.has(lang)) return;
-    seen.add(lang);
+  const shown = new Set(s.settings.shownTranslations || []);
+  let visualIndex = 0;
+  s.translatedLangs.forEach((lang) => {
+    if (!shown.has(lang)) return;
     const translations = line.translations;
     if (!translations || typeof translations !== 'object') return;
     const raw = translations[lang];
     if (typeof raw !== 'string' || raw.trim() === '') return;
+    const alt = visualIndex % 2 === 1;
+    visualIndex += 1;
     body.appendChild(
       h(
         'div',
-        { class: `translation-box translation-${idx + 1}` },
+        { class: `translation-box${alt ? ' translation-2' : ''}` },
         h('span', { class: 'translation-lang', text: langName(lang) }),
         h('p', { class: 'translation-text', text: raw }),
       ),
@@ -743,13 +753,6 @@ function rerenderLinesPreservingPosition(s) {
     const afterTop = s.cards[s.currentPos].getBoundingClientRect().top;
     window.scrollBy(0, afterTop - beforeTop);
   }
-}
-
-function makeLangOptionList(s) {
-  return [
-    h('option', { value: 'none', text: t('none') }),
-    ...s.translatedLangs.map((lang) => h('option', { value: lang, text: langName(lang) })),
-  ];
 }
 
 function renderReading() {
@@ -850,37 +853,43 @@ function renderReading() {
     h('div', { class: 'top-actions' }, chapterSelect, notesBtn, settingsBtn),
   );
 
-  const trans1Select = h(
-    'select',
-    {
-      'aria-label': t('translation1'),
-      on: {
-        change: (event) => {
-          s.settings.trans1 = event.target.value;
-          saveSettings(s);
-          rerenderLinesPreservingPosition(s);
+  const translationRows = [];
+  if (s.translatedLangs.length > 0) {
+    translationRows.push(
+      h('div', { class: 'setting-group-title', text: t('translations') }),
+    );
+    for (const lang of s.translatedLangs) {
+      const toggle = h('input', {
+        type: 'checkbox',
+        class: 'switch',
+        'aria-label': langName(lang),
+        on: {
+          change: (event) => {
+            const checked = event.target.checked;
+            const current = new Set(s.settings.shownTranslations || []);
+            if (checked) current.add(lang);
+            else current.delete(lang);
+            s.settings.shownTranslations = s.translatedLangs.filter((code) => current.has(code));
+            saveSettings(s);
+            rerenderLinesPreservingPosition(s);
+          },
         },
-      },
-    },
-    makeLangOptionList(s),
-  );
-  trans1Select.value = s.settings.trans1;
-
-  const trans2Select = h(
-    'select',
-    {
-      'aria-label': t('translation2'),
-      on: {
-        change: (event) => {
-          s.settings.trans2 = event.target.value;
-          saveSettings(s);
-          rerenderLinesPreservingPosition(s);
-        },
-      },
-    },
-    makeLangOptionList(s),
-  );
-  trans2Select.value = s.settings.trans2;
+      });
+      toggle.checked = (s.settings.shownTranslations || []).includes(lang);
+      translationRows.push(
+        h(
+          'label',
+          { class: 'setting-row setting-check translation-toggle' },
+          h('span', { text: langName(lang) }),
+          toggle,
+        ),
+      );
+    }
+  } else {
+    translationRows.push(
+      h('div', { class: 'setting-group-note', text: t('noTranslations') }),
+    );
+  }
 
   const showOriginalInput = h('input', {
     type: 'checkbox',
@@ -919,8 +928,7 @@ function renderReading() {
     h(
       'div',
       { class: 'settings-grid' },
-      h('label', { class: 'setting-row' }, h('span', { text: t('translation1') }), trans1Select),
-      h('label', { class: 'setting-row' }, h('span', { text: t('translation2') }), trans2Select),
+      ...translationRows,
       h(
         'label',
         { class: 'setting-row setting-check' },
@@ -1143,6 +1151,7 @@ async function openBook(bookId) {
     }
 
     s.settings = buildSettings(s);
+    saveSettings(s);
 
     let startPos = 0;
     if (lines.length > 0) {

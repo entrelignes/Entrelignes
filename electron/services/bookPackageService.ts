@@ -4,6 +4,7 @@ import path from 'node:path';
 import AdmZip from 'adm-zip';
 import type {
   AozoraDocument,
+  BookAudioEstimate,
   BookPackageExportResult,
   BookPackageImportResult,
   ManifestVoice,
@@ -57,6 +58,42 @@ export function collectTranslatedLangs(doc: AozoraDocument): string[] {
     }
   }
   return Array.from(langs);
+}
+
+function filterLanguageRecord<T>(
+  record: Record<string, T> | undefined,
+  allowed: Set<string>,
+): Record<string, T> | undefined {
+  if (!record) return record;
+  return Object.fromEntries(Object.entries(record).filter(([lang]) => allowed.has(lang)));
+}
+
+/**
+ * Return a copy of the project with only the selected translation languages kept.
+ * The original text and book language are always preserved; the library copy is never modified.
+ */
+export function filterProjectForPackage(
+  project: SavedBookProject,
+  selectedLanguages?: string[],
+): SavedBookProject {
+  if (!selectedLanguages) return project;
+  const allowed = new Set(selectedLanguages);
+  const doc = project.document;
+  const lines = doc.lines.map((line) => {
+    if (!line.translations) return line;
+    const translations = Object.fromEntries(
+      Object.entries(line.translations).filter(([lang]) => allowed.has(lang)),
+    );
+    return { ...line, translations };
+  });
+  const nextDoc: AozoraDocument = { ...doc, lines };
+  if (doc.translationVersions) {
+    nextDoc.translationVersions = filterLanguageRecord(doc.translationVersions, allowed);
+  }
+  if (doc.activeTranslationInfo) {
+    nextDoc.activeTranslationInfo = filterLanguageRecord(doc.activeTranslationInfo, allowed);
+  }
+  return { ...project, document: nextDoc };
 }
 
 export function isSafeZipEntryName(name: string): boolean {
@@ -134,6 +171,30 @@ export function isValidPackageManifest(value: unknown): value is PackageManifest
   );
 }
 
+/** Rough MP3 package audio size (cached WAV is about 6x larger than the 64 kbps MP3). */
+export async function estimatePackageAudioSize(opts: {
+  cacheDir: string;
+  audio: PackageAudioItem[];
+}): Promise<BookAudioEstimate> {
+  const seen = new Set<string>();
+  let bytes = 0;
+  let files = 0;
+  for (const item of opts.audio) {
+    const key = speechCacheKey(item.request);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    try {
+      const stat = await fs.stat(path.join(opts.cacheDir, `${key}.wav`));
+      if (!stat.isFile()) continue;
+      files += 1;
+      bytes += Math.round(stat.size / 6);
+    } catch {
+      // Audio not prepared yet: not counted in the estimate.
+    }
+  }
+  return { bytes, files };
+}
+
 export async function exportBookPackage(opts: {
   project: SavedBookProject;
   audio: PackageAudioItem[];
@@ -143,8 +204,12 @@ export async function exportBookPackage(opts: {
   appVersion: string;
   notes?: Record<string, string>;
   notesDir?: string;
+  /** When provided, only these translation languages are written to the exported copy. */
+  languages?: string[];
+  includeNotes?: boolean;
 }): Promise<BookPackageExportResult> {
-  const { project, audio, voice, cacheDir, outPath, appVersion } = opts;
+  const { audio, voice, cacheDir, outPath, appVersion } = opts;
+  const project = filterProjectForPackage(opts.project, opts.languages);
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'aozora-package-'));
 
   try {
@@ -183,10 +248,17 @@ export async function exportBookPackage(opts: {
       audioFiles += 1;
     }
 
-    const notes = opts.notes ?? (opts.notesDir ? await readNotes(opts.notesDir) : {});
+    const notes =
+      opts.includeNotes === false
+        ? {}
+        : opts.notes ?? (opts.notesDir ? await readNotes(opts.notesDir) : {});
+    const allowedNoteLangs = opts.languages
+      ? new Set([...opts.languages, project.document.language ?? 'ja'])
+      : null;
     let noteFiles = 0;
     for (const lang of Object.keys(notes).sort()) {
       if (!isValidNoteLang(lang)) continue;
+      if (allowedNoteLangs && !allowedNoteLangs.has(lang)) continue;
       const text = notes[lang];
       if (typeof text !== 'string' || text === '') continue;
       if (Buffer.byteLength(text, 'utf8') > MAX_NOTE_BYTES) continue;

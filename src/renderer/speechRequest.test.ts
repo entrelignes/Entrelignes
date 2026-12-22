@@ -9,8 +9,10 @@ import type {
 } from '@shared/types';
 import {
   buildSpeechRequest,
+  migrateSpeechSource,
   resolveLineVoiceId,
   speechDiskCacheKey,
+  speechTranslationLang,
   type SpeechRequestContext,
 } from './speechRequest';
 
@@ -173,6 +175,25 @@ describe('buildSpeechRequest', () => {
     expect(req?.text).toBe('こんにちは世界');
     expect(req?.language).toBe('ja');
     expect(req?.voiceId).toBe('ja-JP-NanamiNeural');
+  });
+
+  it('reads aloud any translation language, not only the first two', () => {
+    const line = makeLine({ translations: { de: 'Guten Morgen', fr: 'Bonjour' } });
+    const req = buildSpeechRequest(
+      line,
+      makeContext({ useTranslation: true, translationLang: 'de' }),
+    );
+    expect(req?.text).toBe('Guten Morgen');
+    expect(req?.language).toBe('de');
+    expect(speechTranslationLang('de', 'en', 'fr')).toBe('de');
+  });
+
+  it('migrates old speech source values to speechLang', () => {
+    expect(migrateSpeechSource('original', 'en', 'fr')).toBeNull();
+    expect(migrateSpeechSource('translation', 'en', 'fr')).toBe('en');
+    expect(migrateSpeechSource('translation2', 'en', 'fr')).toBe('fr');
+    expect(migrateSpeechSource('de', 'en', 'fr')).toBe('de');
+    expect(migrateSpeechSource(null, 'en')).toBeNull();
   });
 
   it('uses the book language when a translation is missing for the target language', () => {

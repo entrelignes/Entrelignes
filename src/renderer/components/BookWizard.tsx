@@ -8,7 +8,7 @@ import type {
   AiProviderId,
   AiSettingsPublic,
   AozoraDocument,
-  SpeechSource,
+  SpeechLang,
   TtsVoiceOption,
   TtsVoiceSettings,
 } from '@shared/types';
@@ -39,9 +39,7 @@ interface BookWizardProps {
   aiSettings: AiSettingsPublic;
   voiceSettings: TtsVoiceSettings;
   engineUrls: Record<TtsEngineId, string>;
-  speechSource: SpeechSource;
-  translationLang: string;
-  translationLang2?: string;
+  speechLang?: SpeechLang;
   bookJobRunning?: boolean;
   onLanguageChange: (lang: string) => void;
   onClose: () => void;
@@ -56,9 +54,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   aiSettings,
   voiceSettings,
   engineUrls,
-  speechSource,
-  translationLang,
-  translationLang2,
+  speechLang,
   bookJobRunning = false,
   onLanguageChange,
   onClose,
@@ -68,8 +64,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   const [step, setStep] = useState(0);
   const [languageChoice, setLanguageChoice] = useState('ja');
   const [otherLanguage, setOtherLanguage] = useState('');
-  const [target1, setTarget1] = useState('');
-  const [target2, setTarget2] = useState('');
+  const [targetLangs, setTargetLangs] = useState<string[]>([]);
   const [engine, setEngine] = useState<AiProviderId>('plamo');
   const [translateNow, setTranslateNow] = useState(true);
   const [audioEnabled, setAudioEnabled] = useState(true);
@@ -104,8 +99,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
       setOtherLanguage(lang);
     }
     const defaultTarget = lang === 'ja' ? 'en' : lang === 'en' ? 'ja' : 'en';
-    setTarget1(defaultTarget);
-    setTarget2('');
+    setTargetLangs([defaultTarget]);
     setEngine(defaultTranslationEngine(aiSettings));
     setTranslateNow(true);
     setAudioEnabled(true);
@@ -129,22 +123,16 @@ export const BookWizard: React.FC<BookWizardProps> = ({
     return languageChoice;
   }, [languageChoice, otherLanguage, doc]);
 
-  const spokenLanguage =
-    speechSource === 'original'
-      ? effectiveLanguage
-      : speechSource === 'translation2'
-        ? target2 || translationLang2 || target1 || translationLang
-        : target1 || translationLang;
+  const spokenLanguage = speechLang ?? effectiveLanguage;
 
   useEffect(() => {
     if (!open) return;
-    if (target1 === effectiveLanguage) {
-      setTarget1(effectiveLanguage === 'ja' ? 'en' : 'ja');
-    }
-    if (target2 === effectiveLanguage || target2 === target1) {
-      setTarget2('');
-    }
-  }, [open, effectiveLanguage, target1, target2]);
+    setTargetLangs((prev) => {
+      const next = prev.filter((lang) => lang !== effectiveLanguage);
+      if (next.length > 0) return next;
+      return [effectiveLanguage === 'ja' ? 'en' : 'ja'];
+    });
+  }, [open, effectiveLanguage]);
 
   useEffect(() => {
     if (!open || !doc) return;
@@ -201,7 +189,6 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   const languageOptions = TRANSLATION_LANGUAGE_OPTIONS.filter(
     (item) => item.code !== effectiveLanguage,
   );
-  const target2Options = languageOptions.filter((item) => item.code !== target1);
   const selectedEngineOption =
     configuredEngines.find((item) => item.id === engine) ?? configuredEngines[0];
   const engineLabel =
@@ -220,7 +207,6 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   const formattedVoiceLabel = selectedVoice
     ? getLocalizedVoiceLabel(selectedVoice, locale)
     : voiceLabel;
-  const targetLangs = [target1, target2].filter((lang): lang is string => Boolean(lang));
   const willTranslate = translateNow && targetLangs.length > 0;
   const willPrepareAudio = audioEnabled && prepareAudioNow;
   const lineCount = doc.lines.length;
@@ -253,23 +239,26 @@ export const BookWizard: React.FC<BookWizardProps> = ({
     summary = t('wizard.summaryNothing');
   }
 
-  let estimatedTime: string | null = null;
-  if (willTranslate) {
-    const perLineSeconds = engine === 'plamo' || engine === 'local' ? 1 : 0.3;
-    const seconds = lineCount * perLineSeconds * targetLangs.length;
-    estimatedTime =
-      seconds < 60
-        ? t('wizard.seconds', { count: Math.max(1, Math.round(seconds)) })
-        : t('wizard.minutes', { count: Math.round(seconds / 60) });
-  }
+  const perLineSeconds = engine === 'plamo' || engine === 'local' ? 1 : 0.3;
+  const estimatedTimeFor = (langs: string[]): string | null => {
+    if (langs.length === 0) return null;
+    const seconds = lineCount * perLineSeconds * langs.length;
+    return seconds < 60
+      ? t('wizard.seconds', { count: Math.max(1, Math.round(seconds)) })
+      : t('wizard.minutes', { count: Math.round(seconds / 60) });
+  };
+  const estimatedTime = willTranslate ? estimatedTimeFor(targetLangs) : null;
+  const showPlamoNote =
+    engine === 'plamo' &&
+    effectiveLanguage !== 'ja' &&
+    effectiveLanguage !== 'en' &&
+    targetLangs.some((lang) => lang !== 'ja' && lang !== 'en');
 
   const handleLanguageChoice = (value: string) => {
     setLanguageChoice(value);
     if (value !== 'other') {
       setOtherLanguage('');
       onLanguageChange(value);
-      if (target1 === value) setTarget1(value === 'ja' ? 'en' : 'ja');
-      if (target2 === value) setTarget2('');
     }
   };
 
@@ -299,7 +288,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
 
   const handleStart = () => {
     if (bookJobRunning) return;
-    const langs = [target1, target2].filter((lang): lang is string => Boolean(lang));
+    const langs = targetLangs.filter(Boolean);
     void onStart({
       language: effectiveLanguage,
       translationLangs: langs,
@@ -427,42 +416,53 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                   {t('wizard.showTranslation')}
                 </p>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block space-y-1.5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-slate-300">{t('wizard.stepTranslations')}</span>
-                  <select
-                    value={target1}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setTarget1(next);
-                      if (!next || target2 === next) setTarget2('');
-                    }}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 focus:border-indigo-500 focus:outline-none"
-                  >
-                    <option value="">{t('wizard.noTranslation')}</option>
-                    {languageOptions.map((item) => (
-                      <option key={item.code} value={item.code}>
-                        {displayLanguage(item.code)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block space-y-1.5">
-                  <span className="text-slate-300">{t('wizard.secondLanguage')}</span>
-                  <select
-                    value={target2}
-                    onChange={(e) => setTarget2(e.target.value)}
-                    disabled={!target1}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
-                  >
-                    <option value="">{t('wizard.none')}</option>
-                    {target2Options.map((item) => (
-                      <option key={item.code} value={item.code}>
-                        {displayLanguage(item.code)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  {estimatedTime && (
+                    <span className="text-[11px] text-slate-400">
+                      {t('wizard.estimatedTime', { time: estimatedTime })}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {languageOptions.map((item) => {
+                    const checked = targetLangs.includes(item.code);
+                    const perLangTime = estimatedTimeFor([item.code]);
+                    return (
+                      <label
+                        key={item.code}
+                        className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/50 px-2.5 py-2 text-slate-200"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setTargetLangs((prev) =>
+                              e.target.checked
+                                ? [...prev.filter((lang) => lang !== item.code), item.code]
+                                : prev.filter((lang) => lang !== item.code),
+                            )
+                          }
+                          className="h-4 w-4 accent-indigo-500"
+                        />
+                        <span className="min-w-0 flex-1 truncate">
+                          {displayLanguage(item.code)}
+                        </span>
+                        {checked && perLangTime && (
+                          <span className="shrink-0 text-[10px] text-slate-500">
+                            {perLangTime}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+                {showPlamoNote && (
+                  <p className="text-[11px] leading-relaxed text-slate-400">
+                    {t('translation.plamoPairNote')}
+                  </p>
+                )}
               </div>
 
               <label className="block space-y-1.5">
@@ -485,6 +485,9 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                 )}
               </label>
 
+              {targetLangs.length === 0 && (
+                <p className="text-[11px] text-slate-400">{t('wizard.noTranslation')}</p>
+              )}
               <label className="flex items-center gap-2 text-slate-200">
                 <input
                   type="checkbox"

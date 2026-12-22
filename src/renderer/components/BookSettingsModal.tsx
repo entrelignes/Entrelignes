@@ -19,7 +19,7 @@ import type {
   AudioVersion,
   AozoraDocument,
   DictionaryEntry,
-  SpeechSource,
+  SpeechLang,
   TtsVoiceOption,
   TtsVoiceSettings,
 } from '@shared/types';
@@ -28,7 +28,6 @@ import type { PrepareAudioState } from './ScriptEditor';
 import {
   buildSpeechRequest,
   speechDiskCacheKey,
-  speechTranslationLang,
   type SpeechRequestContext,
 } from '../speechRequest';
 import {
@@ -45,9 +44,8 @@ interface BookSettingsModalProps {
   engineUrls: Record<TtsEngineId, string>;
   voices: TtsVoiceOption[];
   dictionary: DictionaryEntry[];
-  speechSource: SpeechSource;
+  speechLang: SpeechLang;
   translationLang: string;
-  translationLang2?: string;
   prepareAudio: PrepareAudioState | null;
   bookJobRunning?: boolean;
   onClose: () => void;
@@ -107,9 +105,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
   engineUrls,
   voices,
   dictionary,
-  speechSource,
+  speechLang,
   translationLang,
-  translationLang2,
   prepareAudio,
   bookJobRunning = false,
   onClose,
@@ -125,7 +122,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
   const defaultEngine = useMemo(() => defaultTranslationEngine(aiSettings), [aiSettings]);
 
   const [redoEngines, setRedoEngines] = useState<Record<string, AiProviderId>>({});
-  const [addLang, setAddLang] = useState('');
+  const [addLangs, setAddLangs] = useState<string[]>([]);
   const [addEngine, setAddEngine] = useState<AiProviderId>(defaultEngine);
   const [audioFormEngine, setAudioFormEngine] = useState<TtsEngineId>(voiceSettings.engine);
   const [audioFormVoiceId, setAudioFormVoiceId] = useState(voiceSettings.voiceId);
@@ -207,13 +204,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     return TRANSLATION_LANGUAGE_OPTIONS.filter((item) => !present.has(item.code));
   }, [languages, doc]);
 
-  const effectiveTranslationLang = speechTranslationLang(
-    speechSource,
-    translationLang,
-    translationLang2,
-  );
-  const spokenLanguage =
-    speechSource === 'original' ? bookLanguage(doc) : effectiveTranslationLang;
+  const effectiveTranslationLang = speechLang ?? translationLang;
+  const spokenLanguage = speechLang ?? bookLanguage(doc);
 
   useEffect(() => {
     if (!open || !doc) return;
@@ -222,16 +214,14 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     setDialog(null);
     setBusy(false);
     setCountRefresh((v) => v + 1);
-    setAddLang(addableLanguages[0]?.code ?? '');
+    setAddLangs([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, doc?.id]);
 
   useEffect(() => {
     if (!open) return;
-    if (!addableLanguages.some((item) => item.code === addLang)) {
-      setAddLang(addableLanguages[0]?.code ?? '');
-    }
-  }, [open, addableLanguages, addLang]);
+    setAddLangs((prev) => prev.filter((lang) => addableLanguages.some((item) => item.code === lang)));
+  }, [open, addableLanguages]);
 
   useEffect(() => {
     if (!open) return;
@@ -274,7 +264,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     const ctx: SpeechRequestContext = {
       settings: voiceSettings,
       baseUrl: engineUrls[voiceSettings.engine],
-      useTranslation: speechSource !== 'original',
+      useTranslation: speechLang !== null,
       translationLang: effectiveTranslationLang,
       bookLanguage: bookLanguage(doc),
       voices,
@@ -322,7 +312,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     open,
     doc,
     voiceSettings,
-    speechSource,
+    speechLang,
     effectiveTranslationLang,
     voices,
     dictionary,
@@ -404,7 +394,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
             doc,
             oldSettings,
             engineUrls[oldSettings.engine],
-            speechSource !== 'original',
+            speechLang !== null,
             effectiveTranslationLang,
             voices,
             dictionary,
@@ -426,11 +416,24 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
   };
 
   const handleAddLanguage = () => {
-    if (!addLang) return;
+    if (addLangs.length === 0) return;
     void runBusy(async () => {
-      await onRunTranslate({ targetLang: addLang, engine: addEngine });
+      await onRunTranslate({ targetLangs: addLangs, engine: addEngine });
     });
   };
+
+  const formatEstimate = (langs: string[], engine: AiProviderId): string => {
+    const perLineSeconds = engine === 'plamo' || engine === 'local' ? 1 : 0.3;
+    const seconds = doc.lines.length * perLineSeconds * langs.length;
+    return seconds < 60
+      ? t('wizard.seconds', { count: Math.max(1, Math.round(seconds)) })
+      : t('wizard.minutes', { count: Math.round(seconds / 60) });
+  };
+  const addPlamoNote =
+    addEngine === 'plamo' &&
+    bookLanguage(doc) !== 'ja' &&
+    bookLanguage(doc) !== 'en' &&
+    addLangs.some((lang) => lang !== 'ja' && lang !== 'en');
 
   const handleRemoveLanguage = (lang: string) => {
     if (!window.confirm(t('bookSettings.confirmRemoveLanguage', { lang: displayLanguage(lang) }))) {
@@ -491,7 +494,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
         doc,
         oldSettings,
         engineUrls[version.engine],
-        speechSource !== 'original',
+        speechLang !== null,
         effectiveTranslationLang,
         oldVoices,
         dictionary,
@@ -670,43 +673,78 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
             })}
 
             {addableLanguages.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
-                <span className="text-[11px] font-semibold text-slate-300">
-                  {t('bookSettings.addLanguage')}
-                </span>
-                <select
-                  value={addLang}
-                  onChange={(e) => setAddLang(e.target.value)}
-                  disabled={busy}
-                  className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 focus:border-indigo-500 focus:outline-none"
-                >
-                  {addableLanguages.map((item) => (
-                    <option key={item.code} value={item.code}>
-                      {displayLanguage(item.code)}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={addEngine}
-                  onChange={(e) => setAddEngine(e.target.value as AiProviderId)}
-                  disabled={busy}
-                  className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 focus:border-indigo-500 focus:outline-none"
-                >
-                  {configuredEngines.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {engineName(item.id)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={busy || !addLang || jobRunning}
-                  title={jobBlockedTitle}
-                  onClick={handleAddLanguage}
-                  className="rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
-                >
-                  {t('bookSettings.start')}
-                </button>
+              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-300">
+                    {t('bookSettings.addLanguage')}
+                  </span>
+                  {addLangs.length > 0 && (
+                    <span className="text-[11px] text-slate-400">
+                      {t('wizard.estimatedTime', {
+                        time: formatEstimate(addLangs, addEngine),
+                      })}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {addableLanguages.map((item) => {
+                    const checked = addLangs.includes(item.code);
+                    return (
+                      <label
+                        key={item.code}
+                        className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 text-slate-200"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={busy}
+                          onChange={(e) =>
+                            setAddLangs((prev) =>
+                              e.target.checked
+                                ? [...prev.filter((lang) => lang !== item.code), item.code]
+                                : prev.filter((lang) => lang !== item.code),
+                            )
+                          }
+                          className="h-4 w-4 accent-indigo-500"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-[11px]">
+                          {displayLanguage(item.code)}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-slate-500">
+                          {formatEstimate([item.code], addEngine)}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {addPlamoNote && (
+                  <p className="text-[11px] leading-relaxed text-slate-400">
+                    {t('translation.plamoPairNote')}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={addEngine}
+                    onChange={(e) => setAddEngine(e.target.value as AiProviderId)}
+                    disabled={busy}
+                    className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 focus:border-indigo-500 focus:outline-none"
+                  >
+                    {configuredEngines.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {engineName(item.id)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy || addLangs.length === 0 || jobRunning}
+                    title={jobBlockedTitle}
+                    onClick={handleAddLanguage}
+                    className="rounded-lg bg-sky-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
+                  >
+                    {t('bookSettings.start')}
+                  </button>
+                </div>
               </div>
             )}
           </section>

@@ -16,11 +16,13 @@ import {
   resolveVoiceForLanguage,
 } from '@shared/ttsVoiceMatcher';
 import type {
+  AddBookResult,
   AiProviderId,
   AiSettingsPublic,
   AiTaskProgressEvent,
   AozoraDocument,
   AppUpdateInfo,
+  BookAudioEstimate,
   BookAudioItem,
   CastCharacter,
   DictionaryEntry,
@@ -35,7 +37,7 @@ import type {
   PracticeMode,
   ScriptLine,
   SleepTimerMode,
-  SpeechSource,
+  SpeechLang,
   SuggestedReadingEntry,
   SynthesizeRequest,
   TtsEngineStatus,
@@ -54,6 +56,7 @@ import { ExportModal } from './components/ExportModal';
 import { HelpModal } from './components/HelpModal';
 import { LibraryHome } from './components/LibraryHome';
 import { ScriptEditor, type PrepareAudioState } from './components/ScriptEditor';
+import { SharePackageModal } from './components/SharePackageModal';
 import { SettingsModal, type SettingsSection } from './components/SettingsModal';
 import { UnsavedConfirmModal } from './components/UnsavedConfirmModal';
 import { VocabModal } from './components/VocabModal';
@@ -62,7 +65,8 @@ import { useI18n, type MessageKey } from './i18n';
 import { oneOf, usePersistedState } from './persistedState';
 import { isBookJobRunning } from './bookJobState';
 import type { FindBookFocusRequest } from './searchFocus';
-import { bookLanguage, pickShownTranslations } from '@shared/bookLanguage';
+import { bookLanguage } from '@shared/bookLanguage';
+import { availableTranslations, resolveShown } from '@shared/shownTranslations';
 import { hasSpeakableText } from '@shared/speakable';
 import { mergePartialTranslations } from '@shared/translationPartial';
 import { nextAudioScheduleStep, orderFromStart } from '@shared/preparation';
@@ -73,7 +77,7 @@ import {
   buildSpeechRequest,
   resolveLineVoiceId,
   speechRequestKey,
-  speechTranslationLang,
+  migrateSpeechSource,
   type SpeechRequestContext,
 } from './speechRequest';
 import { normalizeTheme } from './themes';
@@ -118,6 +122,40 @@ const BOOK_DICTIONARIES_STORAGE_KEY = 'aozora-voice:book-dictionaries';
 const LAST_OPENED_BOOK_KEY = 'aozora-voice:last-opened-book';
 const PRACTICE_MODE_KEY = 'aozora-voice:practice-mode';
 const VOCAB_STORAGE_KEY = 'aozora-voice:vocab';
+const SPEECH_LANG_KEY = 'aozora-voice:speech-lang';
+const LEGACY_SPEECH_SOURCE_KEY = 'aozora-voice:speech-source';
+
+function loadSpeechLang(settings: DisplaySettings): SpeechLang {
+  try {
+    const current = localStorage.getItem(SPEECH_LANG_KEY);
+    if (current !== null) {
+      const parsed: unknown = JSON.parse(current);
+      if (parsed === null) return null;
+      if (typeof parsed === 'string' && parsed.trim()) return parsed;
+    }
+    const legacy = localStorage.getItem(LEGACY_SPEECH_SOURCE_KEY);
+    if (legacy !== null) {
+      return migrateSpeechSource(
+        JSON.parse(legacy),
+        settings.translationLang,
+        settings.translationLang2,
+      );
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return null;
+}
+
+function withShownTranslations(settings: DisplaySettings, shown: string[]): DisplaySettings {
+  return {
+    ...settings,
+    shownTranslations: shown,
+    translationLang: shown[0] ?? settings.translationLang,
+    translationLang2: shown[1] ?? '',
+    showTranslation: settings.showTranslation || shown.length > 0,
+  };
+}
 const WELCOME_DONE_STORAGE_KEY = 'entrelignes.welcome.done';
 
 function loadWelcomeOpen(): boolean {
@@ -579,6 +617,14 @@ export default function App() {
   const [morphemeRevision, setMorphemeRevision] = useState(0);
   const [displaySettings, setDisplaySettings] = useState<DisplaySettings>(loadDisplaySettings);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [shareDialog, setShareDialog] = useState<{
+    project: SavedBookProject;
+    audio: BookAudioItem[];
+    voice: ManifestVoice;
+    languages: string[];
+  } | null>(null);
+  const [shareAudioEstimate, setShareAudioEstimate] = useState<BookAudioEstimate | null>(null);
+  const openBookFileRef = useRef<(filePath: string) => void>(() => {});
   const [browserModalOpen, setBrowserModalOpen] = useState(false);
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [helpInitialTopic, setHelpInitialTopic] = useState<string | null>(null);
@@ -591,11 +637,17 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [libraryFolder, setLibraryFolder] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
-  const [speechSource, setSpeechSource] = usePersistedState<SpeechSource>(
-    'aozora-voice:speech-source',
-    'original',
-    oneOf('original', 'translation', 'translation2'),
+  const [speechLang, setSpeechLang] = useState<SpeechLang>(() =>
+    loadSpeechLang(loadDisplaySettings()),
   );
+  useEffect(() => {
+    try {
+      localStorage.setItem(SPEECH_LANG_KEY, JSON.stringify(speechLang));
+      localStorage.removeItem(LEGACY_SPEECH_SOURCE_KEY);
+    } catch {
+      // ignore storage failures
+    }
+  }, [speechLang]);
 
   // Phase 3 & 4: AI設定・配役・翻訳
   const [aiSettings, setAiSettings] = useState<AiSettingsPublic>(DEFAULT_AI_SETTINGS);
@@ -810,7 +862,7 @@ export default function App() {
   const dictionaryRef = useRef<DictionaryEntry[]>(effectiveDictionary);
   const bookDictionaryRef = useRef<DictionaryEntry[]>(bookDictionary);
   const engineUrlsRef = useRef<Record<TtsEngineId, string>>(engineUrls);
-  const speechSourceRef = useRef<SpeechSource>(speechSource);
+  const speechLangRef = useRef<SpeechLang>(speechLang);
   const translationLangRef = useRef<string>(displaySettings.translationLang);
   const displaySettingsRef = useRef<DisplaySettings>(displaySettings);
   const charactersRef = useRef<CastCharacter[]>(characters);
@@ -824,7 +876,7 @@ export default function App() {
   dictionaryRef.current = effectiveDictionary;
   bookDictionaryRef.current = bookDictionary;
   engineUrlsRef.current = engineUrls;
-  speechSourceRef.current = speechSource;
+  speechLangRef.current = speechLang;
   translationLangRef.current = displaySettings.translationLang;
   displaySettingsRef.current = displaySettings;
   charactersRef.current = characters;
@@ -1031,12 +1083,8 @@ export default function App() {
       const ctx: SpeechRequestContext = {
         settings,
         baseUrl: engineUrlsRef.current[settings.engine],
-        useTranslation: speechSourceRef.current !== 'original',
-        translationLang: speechTranslationLang(
-          speechSourceRef.current,
-          translationLangRef.current,
-          displaySettingsRef.current.translationLang2,
-        ),
+        useTranslation: speechLangRef.current !== null,
+        translationLang: speechLangRef.current ?? translationLangRef.current,
         bookLanguage: bookLanguage(project.document),
         voices: voicesRef.current,
         dictionary: dictionaryRef.current,
@@ -1396,23 +1444,16 @@ export default function App() {
 
   // 「翻訳を読む」モード切替・翻訳言語変更時に、Google TTS / Microsoft Edge TTS / Voiceger の話者を自動追従
   const prevAutoLangKeyRef = useRef<string>(
-    `${speechSource}:${displaySettings.translationLang}:${displaySettings.translationLang2 ?? ''}:${document?.language}`,
+    `${speechLang ?? ''}:${displaySettings.translationLang}:${displaySettings.translationLang2 ?? ''}:${document?.language}`,
   );
   useEffect(() => {
-    const nextKey = `${speechSource}:${displaySettings.translationLang}:${displaySettings.translationLang2 ?? ''}:${document?.language}`;
-    const targetLang =
-      speechSource === 'original'
-        ? bookLanguage(document)
-        : speechTranslationLang(
-            speechSource,
-            displaySettings.translationLang,
-            displaySettings.translationLang2,
-          );
+    const nextKey = `${speechLang ?? ''}:${displaySettings.translationLang}:${displaySettings.translationLang2 ?? ''}:${document?.language}`;
+    const targetLang = speechLang ?? bookLanguage(document);
     const keyChanged = prevAutoLangKeyRef.current !== nextKey;
     prevAutoLangKeyRef.current = nextKey;
 
     // 翻訳を読むモード中はエンジン・話者一覧が変わったときも追従し、日本語モードへ戻したときも日本語へ戻す
-    if (!keyChanged && speechSource === 'original') {
+    if (!keyChanged && speechLang === null) {
       return;
     }
 
@@ -1434,7 +1475,7 @@ export default function App() {
       };
     });
   }, [
-    speechSource,
+    speechLang,
     displaySettings.translationLang,
     displaySettings.translationLang2,
     document?.language,
@@ -1764,12 +1805,8 @@ export default function App() {
       const request = buildSpeechRequest(line, {
         settings,
         baseUrl: engineUrlsRef.current[settings.engine],
-        useTranslation: speechSourceRef.current !== 'original',
-        translationLang: speechTranslationLang(
-          speechSourceRef.current,
-          translationLangRef.current,
-          displaySettingsRef.current.translationLang2,
-        ),
+        useTranslation: speechLangRef.current !== null,
+        translationLang: speechLangRef.current ?? translationLangRef.current,
         bookLanguage: bookLanguage(documentRef.current),
         voices: voicesRef.current,
         dictionary: dictionaryRef.current,
@@ -1824,17 +1861,13 @@ export default function App() {
 
       const settings = voiceSettingsRef.current;
       const baseUrl = engineUrlsRef.current[settings.engine];
-      const speechSourceAtStart = speechSourceRef.current;
-      const translationLangAtStart = speechTranslationLang(
-        speechSourceAtStart,
-        translationLangRef.current,
-        displaySettingsRef.current.translationLang2,
-      );
+      const speechLangAtStart = speechLangRef.current;
+      const translationLangAtStart = speechLangAtStart ?? translationLangRef.current;
       const docIdAtStart = documentRef.current?.id ?? null;
       const makeCtx = (doc: AozoraDocument): SpeechRequestContext => ({
         settings,
         baseUrl,
-        useTranslation: speechSourceAtStart !== 'original',
+        useTranslation: speechLangAtStart !== null,
         translationLang: translationLangAtStart,
         bookLanguage: bookLanguage(doc),
         voices: voicesRef.current,
@@ -1878,7 +1911,7 @@ export default function App() {
           const step = nextAudioScheduleStep({
             pending,
             lines: currentDoc.lines,
-            speechSource: speechSourceAtStart === 'original' ? 'original' : 'translation',
+            speechSource: speechLangAtStart === null ? 'original' : 'translation',
             translationLang: translationLangAtStart,
             translationRunning: translationActiveRef.current,
           });
@@ -2676,14 +2709,7 @@ export default function App() {
   };
 
   const handleAutoAssignVoices = () => {
-    const activeLang =
-      speechSource === 'original'
-        ? bookLanguage(document)
-        : speechTranslationLang(
-            speechSource,
-            displaySettings.translationLang,
-            displaySettings.translationLang2,
-          );
+    const activeLang = speechLang ?? bookLanguage(document);
     const castVoices = filterVoicesForCast(voiceSettings.engine, voices, activeLang);
     if (castVoices.length === 0 || characters.length === 0) return;
     // ナレーターの声を除外しつつ、なるべく異なる話者名を割り当てる
@@ -2936,9 +2962,10 @@ export default function App() {
     if (!sourceDoc) return;
     if (refuseIfBusy()) return;
     const displayAtStart = displaySettingsRef.current;
+    const shownAtStart = resolveShown(displayAtStart, availableTranslations(sourceDoc));
     const defaultLangs =
-      displayAtStart.showTranslation && displayAtStart.translationLang2
-        ? [displayAtStart.translationLang, displayAtStart.translationLang2]
+      displayAtStart.showTranslation && shownAtStart.length > 0
+        ? shownAtStart
         : [translationLangRef.current];
     const langs = Array.from(
       new Set((opts?.targetLangs ?? (opts?.targetLang ? [opts.targetLang] : defaultLangs)).filter(Boolean)),
@@ -3127,16 +3154,10 @@ export default function App() {
       const ok = await saveCurrentToLibrary({ silent: true });
       if (!ok) return;
 
-      const nextDisplay: DisplaySettings = {
-        ...displaySettings,
-        ...(plan.translationLangs.length > 0
-          ? {
-              translationLang: plan.translationLangs[0],
-              showTranslation: true,
-            }
-          : {}),
-        translationLang2: plan.translationLangs[1] ?? '',
-      };
+      const nextDisplay: DisplaySettings =
+        plan.translationLangs.length > 0
+          ? withShownTranslations(displaySettings, plan.translationLangs)
+          : displaySettings;
       handleDisplaySettingsChange(nextDisplay);
 
       const willTranslate = plan.translateNow && plan.translationLangs.length > 0;
@@ -3424,21 +3445,27 @@ export default function App() {
   // Opening a book whose translations are in other languages than the ones shown: show the book's own.
   useEffect(() => {
     if (!document) return;
-    const available = new Set<string>();
-    for (const line of document.lines) {
-      for (const [lang, text] of Object.entries(line.translations ?? {})) {
-        if (text?.trim()) available.add(lang);
+    const available = availableTranslations(document);
+    const current = displaySettingsRef.current;
+    const nextShown = resolveShown(current, available);
+    const same =
+      Array.isArray(current.shownTranslations) &&
+      current.shownTranslations.length === nextShown.length &&
+      current.shownTranslations.every((lang, index) => lang === nextShown[index]) &&
+      current.translationLang === (nextShown[0] ?? current.translationLang) &&
+      (current.translationLang2 ?? '') === (nextShown[1] ?? '');
+    if (same) return;
+    setDisplaySettings((prev) => {
+      const updated = withShownTranslations(prev, nextShown);
+      displaySettingsRef.current = updated;
+      translationLangRef.current = updated.translationLang;
+      try {
+        localStorage.setItem(DISPLAY_SETTINGS_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore storage failures
       }
-    }
-    const { translationLang, translationLang2 } = displaySettingsRef.current;
-    const next = pickShownTranslations([...available], translationLang, translationLang2 ?? '');
-    if (!next) return;
-    setDisplaySettings((prev) => ({
-      ...prev,
-      translationLang: next.first,
-      translationLang2: next.second,
-      showTranslation: true,
-    }));
+      return updated;
+    });
     // Only when another book opens, not while its translations are being made.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [document?.id]);
@@ -3521,24 +3548,55 @@ export default function App() {
         volumeScale: settings.volumeScale,
         styleWeight: settings.styleWeight,
       };
-      const result = await window.aozoraApi.exportBookPackage({ project, audio, voice });
-      if (!result) return;
-      const title = project.document.title;
-      const missingNote =
-        result.missingAudio > 0
-          ? locale === 'ja'
-            ? `（未準備の音声 ${result.missingAudio} 件は含まれていません。「音声を準備」を先に実行してください）`
-            : ` (${result.missingAudio} lines without prepared audio were not included; run "Prepare audio" first)`
-          : '';
-      setInfoMessage(
-        locale === 'ja'
-          ? `「${title}」を書き出しました：音声 ${result.audioFiles} 件${missingNote}`
-          : `Exported "${title}": ${result.audioFiles} audio files${missingNote}`,
-      );
+      setShareAudioEstimate(null);
+      setShareDialog({
+        project,
+        audio,
+        voice,
+        languages: availableTranslations(project.document),
+      });
+      void window.aozoraApi
+        .estimateBookPackageAudio(audio)
+        .then(setShareAudioEstimate)
+        .catch(() => setShareAudioEstimate({ bytes: 0, files: 0 }));
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     }
   }, [buildCurrentProject, hasUnsavedChanges, locale, saveCurrentToLibrary]);
+
+  const handleConfirmSharePackage = useCallback(
+    async (opts: { languages: string[]; includeAudio: boolean; includeNotes: boolean }) => {
+      const dialog = shareDialog;
+      if (!dialog) return;
+      setShareDialog(null);
+      try {
+        const result = await window.aozoraApi.exportBookPackage({
+          project: dialog.project,
+          audio: dialog.audio,
+          voice: dialog.voice,
+          languages: opts.languages,
+          includeAudio: opts.includeAudio,
+          includeNotes: opts.includeNotes,
+        });
+        if (!result) return;
+        const title = dialog.project.document.title;
+        const missingNote =
+          result.missingAudio > 0
+            ? locale === 'ja'
+              ? `（未準備の音声 ${result.missingAudio} 件は含まれていません。「音声を準備」を先に実行してください）`
+              : ` (${result.missingAudio} lines without prepared audio were not included; run "Prepare audio" first)`
+            : '';
+        setInfoMessage(
+          locale === 'ja'
+            ? `「${title}」を書き出しました：音声 ${result.audioFiles} 件${missingNote}`
+            : `Exported "${title}": ${result.audioFiles} audio files${missingNote}`,
+        );
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [locale, shareDialog],
+  );
 
   const handleImportPackage = useCallback(async () => {
     try {
@@ -3559,6 +3617,73 @@ export default function App() {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     }
   }, [locale, refreshLibrary]);
+
+  const applyAddBookResult = async (result: AddBookResult | null) => {
+    if (!result) return;
+    if (result.kind === 'package') {
+      const imported = result.result;
+      await refreshLibrary();
+      const notice =
+        locale === 'ja'
+          ? `「${imported.title}」をインポートしました（音声 ${imported.audioFiles} 件）${
+              imported.renamed ? ' ※同じIDの本があったため別名で保存しました' : ''
+            }`
+          : `Imported "${imported.title}" (${imported.audioFiles} audio files)${
+              imported.renamed ? ' — saved under a new ID because a book with the same ID existed' : ''
+            }`;
+      handleOpenLibraryBook(imported.id, notice);
+      setInfoMessage(notice);
+      return;
+    }
+    const doc = result.document;
+    guardUnsaved(() => {
+      stopPlayback();
+      resetForNewDocument(doc, false);
+      if (doc.sourceType === 'local-file' && doc.sourceUrl) {
+        saveLastOpenedBook({ kind: 'local-file', path: doc.sourceUrl });
+      }
+    });
+  };
+
+  const handleAddBook = async () => {
+    try {
+      setErrorMessage(null);
+      setLoadingDoc(true);
+      const result = await window.aozoraApi.addBook();
+      await applyAddBookResult(result);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'ファイルの読み込みに失敗しました。');
+    } finally {
+      setLoadingDoc(false);
+    }
+  };
+
+  const handleOpenDroppedFile = async (filePath: string) => {
+    try {
+      setErrorMessage(null);
+      setLoadingDoc(true);
+      const result = await window.aozoraApi.addBookByPath(filePath);
+      await applyAddBookResult(result);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'ファイルの読み込みに失敗しました。');
+    } finally {
+      setLoadingDoc(false);
+    }
+  };
+
+  openBookFileRef.current = (filePath: string) => {
+    void handleOpenDroppedFile(filePath);
+  };
+
+  useEffect(() => {
+    const off = window.aozoraApi?.onOpenBookFile?.((filePath) => {
+      openBookFileRef.current(filePath);
+    });
+    window.aozoraApi?.notifyRendererReady?.();
+    return () => {
+      off?.();
+    };
+  }, []);
 
   const handleUpdateLineReading = (lineId: string, customReading: string | undefined) => {
     setDocument((prev) => {
@@ -3703,19 +3828,45 @@ export default function App() {
     job !== null || isBookJobRunning(aiRunning, Boolean(prepareAudio?.running));
   const bookJobProgress = (() => {
     if (job) {
+      const formatNumber = (value: number) => new Intl.NumberFormat(locale).format(value);
       const parts: string[] = [];
+      const details: string[] = [];
       for (const lang of job.langs) {
-        parts.push(
-          `${lang.toUpperCase()} ${job.progress.translated[lang] ?? 0}/${job.progress.total}`,
-        );
+        const line = `${lang.toUpperCase()} ${formatNumber(
+          job.progress.translated[lang] ?? 0,
+        )}/${formatNumber(job.progress.total)}`;
+        parts.push(line);
+        details.push(line);
       }
       if (job.audio) {
-        parts.push(`${t('job.audioShort')} ${job.progress.audio}/${job.progress.total}`);
+        const audioLine = `${t('job.audioShort')} ${formatNumber(
+          job.progress.audio,
+        )}/${formatNumber(job.progress.total)}`;
+        parts.push(audioLine);
+        details.push(audioLine);
       }
-      const message =
-        parts.length > 0
-          ? `${t('job.preparingShort')} ${parts.join(' · ')}`
-          : t('job.preparingShort');
+      let message: string;
+      if (job.langs.length > 2) {
+        const translatedDone = job.langs.reduce(
+          (sum, lang) => sum + (job.progress.translated[lang] ?? 0),
+          0,
+        );
+        message = t('job.preparingLanguages', {
+          count: job.langs.length,
+          done: formatNumber(translatedDone),
+          total: formatNumber(job.progress.total * job.langs.length),
+        });
+        if (job.audio) {
+          message += ` · ${t('job.audioShort')} ${formatNumber(
+            job.progress.audio,
+          )}/${formatNumber(job.progress.total)}`;
+        }
+      } else {
+        message =
+          parts.length > 0
+            ? `${t('job.preparingShort')} ${parts.join(' · ')}`
+            : t('job.preparingShort');
+      }
       const components = job.langs.length + (job.audio ? 1 : 0);
       const done =
         job.langs.reduce((sum, lang) => sum + (job.progress.translated[lang] ?? 0), 0) +
@@ -3724,7 +3875,7 @@ export default function App() {
         components > 0 && job.progress.total > 0
           ? Math.min(100, Math.round((done / (job.progress.total * components)) * 100))
           : null;
-      return { message, percent };
+      return { message, percent, details: details.join(' · ') };
     }
     if (aiRunning) {
       return {
@@ -3833,8 +3984,8 @@ export default function App() {
             onDeleteLibraryBook={(id) => void handleDeleteLibraryBook(id)}
             onLoadUrl={handleLoadUrl}
             onLoadDemo={handleLoadDemo}
-            onOpenFile={handleLoadLocalFile}
-            onImportPackage={() => void handleImportPackage()}
+            onAddBook={() => void handleAddBook()}
+            onOpenDroppedFile={(filePath) => void handleOpenDroppedFile(filePath)}
             onOpenAozoraBrowser={() => setBrowserModalOpen(true)}
             onOpenSettings={() => openSettings()}
             onOpenLibrarySettings={() => openSettings('library')}
@@ -3847,8 +3998,8 @@ export default function App() {
           displaySettings={displaySettings}
           onDisplaySettingsChange={handleDisplaySettingsChange}
           characters={characters}
-          speechSource={speechSource}
-          onSpeechSourceChange={setSpeechSource}
+          speechLang={speechLang}
+          onSpeechLangChange={setSpeechLang}
           playingIndex={playingIndex}
           bookmarkIndex={bookmarkIndex}
           synthesizingIndex={synthesizingIndex}
@@ -3986,7 +4137,6 @@ export default function App() {
         onAutoAssignVoices={handleAutoAssignVoices}
         onRunAutoCast={handleRunAutoCast}
         translationLang={displaySettings.translationLang}
-        translationLang2={displaySettings.translationLang2}
         onTranslationLangChange={(lang) =>
           handleDisplaySettingsChange({ ...displaySettings, translationLang: lang })
         }
@@ -4003,7 +4153,7 @@ export default function App() {
         onCancelAiTask={handleCancelAiTask}
         hasDocument={document !== null}
         currentDocumentTitle={document?.title}
-        speechSource={speechSource}
+        speechLang={speechLang}
         onMorphemeEngineChanged={() => setMorphemeRevision((v) => v + 1)}
       />
 
@@ -4062,15 +4212,22 @@ export default function App() {
         />
       )}
 
+      <SharePackageModal
+        open={shareDialog !== null}
+        title={shareDialog?.project.document.title ?? ''}
+        languages={shareDialog?.languages ?? []}
+        audioEstimate={shareAudioEstimate}
+        onClose={() => setShareDialog(null)}
+        onConfirm={(opts) => void handleConfirmSharePackage(opts)}
+      />
+
       <BookWizard
         open={wizardOpen}
         doc={document}
         aiSettings={aiSettings}
         voiceSettings={voiceSettings}
         engineUrls={engineUrls}
-        speechSource={speechSource}
-        translationLang={displaySettings.translationLang}
-        translationLang2={displaySettings.translationLang2}
+        speechLang={speechLang}
         bookJobRunning={bookJobRunning}
         onLanguageChange={handleWizardLanguageChange}
         onClose={() => setWizardOpen(false)}
@@ -4085,9 +4242,8 @@ export default function App() {
         engineUrls={engineUrls}
         voices={voices}
         dictionary={effectiveDictionary}
-        speechSource={speechSource}
+        speechLang={speechLang}
         translationLang={displaySettings.translationLang}
-        translationLang2={displaySettings.translationLang2}
         prepareAudio={prepareAudio}
         bookJobRunning={bookJobRunning}
         onClose={() => setBookSettingsOpen(false)}

@@ -115,7 +115,7 @@ const EN_TOPICS: HelpTopic[] = [
       {
         heading: 'Your own files',
         paragraphs: [
-          'Click Open local file to choose a .txt, .html, .xhtml, .zip or .epub file. Text encoding (UTF-8 and Shift_JIS) is detected automatically. DRM-protected EPUB files are not supported.',
+          'In the Library screen, click Add a book… and choose a .elbook, .avbook, .epub, .txt, .html, .htm, .xhtml or .zip file, or drop the file on the Library window. Entrelignes detects whether it is a prepared book package or a text/EPUB document and opens it the right way. Text encoding (UTF-8 and Shift_JIS) is detected automatically. DRM-protected EPUB files are not supported.',
         ],
       },
       {
@@ -172,9 +172,10 @@ const EN_TOPICS: HelpTopic[] = [
         ],
       },
       {
-        heading: 'Two languages at once',
+        heading: 'Any number of languages',
         paragraphs: [
-          'In Display settings you can choose a first translation language and an optional second language. Both appear under each line. Add each language in Book settings and translate it; the two translations are stored independently.',
+          'In Book settings, add as many translation languages as you like; the checkboxes exclude the book’s own language. Each language is translated and stored separately, line by line, with no limit on the number of languages.',
+          'In the Aa display popover, switch each translation language on or off and use the up and down arrows to set its order under each line. Add a language… there opens Book settings. PLaMo is at its best to and from Japanese and English; for another pair, compare a chapter with Gemini.',
         ],
       },
       {
@@ -210,9 +211,9 @@ const EN_TOPICS: HelpTopic[] = [
         ],
       },
       {
-        heading: 'Read aloud: Original / translation',
+        heading: 'Read aloud: original or any translation',
         paragraphs: [
-          'The Read aloud selector in the editor toolbar decides which text the narrator speaks: the original book text or its translation. It does not change what is displayed on screen. Translate the book first to hear the translation.',
+          'The Read aloud selector in the editor toolbar lists the original book text and every translation language the book has. When there are more than three choices it becomes a compact select. It decides which text the narrator speaks and does not change what is displayed on screen; the voice follows the chosen language. Translate the book first to hear a translation.',
         ],
       },
       {
@@ -317,9 +318,16 @@ const EN_TOPICS: HelpTopic[] = [
     title: 'Sharing and iPad / Android',
     sections: [
       {
-        heading: 'Share package (.elbook)',
+        heading: 'Share this book… (.elbook)',
         paragraphs: [
-          'Save the book to your library, then click Share package. Entrelignes writes one .elbook file containing the book, its translations and the prepared audio as MP3. You can send it by email, AirDrop or a USB drive. Nothing is uploaded to a server.',
+          'Save the book to your library, then choose Share this book… from the book menu. A small dialog lets you tick which languages to include, and whether to include the audio (with an approximate size) and reading notes. Unticked languages are left out of the exported copy only; the book in your library is never changed. Entrelignes then writes one .elbook file containing the text, translations, prepared audio as MP3 and notes. You can send it by email, AirDrop or a USB drive. Nothing is uploaded to a server.',
+        ],
+      },
+      {
+        heading: 'Share or export?',
+        paragraphs: [
+          'Share this book… creates one .elbook file with text, translations, audio and notes for Entrelignes or its iPad reader.',
+          'Export as audiobook or document… creates MP3, M4B, subtitles, HTML or Markdown for other apps. In that window, Original names the book’s real language and the translation choices list every language the book has.',
         ],
       },
       {
@@ -517,7 +525,7 @@ const FR_TOPICS: HelpTopic[] = [
       {
         heading: 'Vos propres fichiers',
         paragraphs: [
-          'Cliquez sur Ouvrir un fichier local pour choisir un fichier .txt, .html, .xhtml, .zip ou .epub. L’encodage (UTF-8 et Shift_JIS) est détecté automatiquement. Les EPUB protégés par DRM ne sont pas pris en charge.',
+          'Dans l’écran Bibliothèque, cliquez sur Ajouter un livre… et choisissez un fichier .elbook, .avbook, .epub, .txt, .html, .htm, .xhtml ou .zip, ou déposez-le sur la fenêtre Bibliothèque. Entrelignes repère s’il s’agit d’un paquet de livre préparé ou d’un document texte/EPUB et l’ouvre comme il faut. L’encodage (UTF-8 et Shift_JIS) est détecté automatiquement. Les EPUB protégés par DRM ne sont pas pris en charge.',
         ],
       },
       {
@@ -574,9 +582,10 @@ const FR_TOPICS: HelpTopic[] = [
         ],
       },
       {
-        heading: 'Deux langues à la fois',
+        heading: 'Autant de langues que vous voulez',
         paragraphs: [
-          'Dans les réglages d’affichage, choisissez une première langue de traduction et une seconde langue facultative. Les deux s’affichent sous chaque ligne. Ajoutez chaque langue dans Réglages du livre et traduisez-la ; les deux traductions sont stockées séparément.',
+          'Dans Réglages du livre, ajoutez autant de langues de traduction que vous le souhaitez ; les cases à cocher excluent la langue du livre. Chaque langue est traduite et enregistrée séparément, ligne par ligne, sans limite.',
+          'Dans le panneau d’affichage Aa, activez ou masquez chaque langue de traduction et utilisez les flèches haut et bas pour choisir leur ordre sous chaque ligne. Ajouter une langue… y ouvre Réglages du livre. PLaMo est à son meilleur entre le japonais et l’anglais ; pour une autre paire, comparez un chapitre avec Gemini.',
         ],
       },
       {
@@ -607,9 +616,9 @@ const FR_TOPICS: HelpTopic[] = [
         ],
       },
       {
-        heading: 'Lecture à voix haute : original / traduction',
+        heading: 'Lecture à voix haute : original ou n’importe quelle traduction',
         paragraphs: [
-          'Le sélecteur « Lecture à voix haute » de la barre d’outils détermine le texte lu par le narrateur : l’original ou sa traduction. L’affichage à l’écran ne change pas. Traduisez d’abord le livre pour entendre la traduction.',
+          'Le sélecteur « Lecture à voix haute » de la barre d’outils propose le texte original et chaque langue de traduction du livre. Au-delà de trois choix, il devient une liste compacte. Il détermine le texte lu par le narrateur sans changer l’affichage à l’écran ; la voix suit la langue choisie. Traduisez d’abord le livre pour entendre une traduction.',
         ],
       },
       {
@@ -714,9 +723,16 @@ const FR_TOPICS: HelpTopic[] = [
     title: 'Partage et iPad / Android',
     sections: [
       {
-        heading: 'Forfait de partage (.elbook)',
+        heading: 'Partager ce livre… (.elbook)',
         paragraphs: [
-          'Enregistrez le livre dans votre bibliothèque, puis cliquez sur Partager le forfait. Entrelignes crée un fichier .elbook contenant le livre, ses traductions et l’audio préparé en MP3. Vous pouvez l’envoyer par e-mail, AirDrop ou clé USB. Rien n’est envoyé sur un serveur.',
+          'Enregistrez le livre dans votre bibliothèque, puis choisissez Partager ce livre… dans le menu du livre. Une petite fenêtre permet de cocher les langues à inclure, ainsi que l’audio (avec une taille approximative) et les notes de lecture. Les langues non cochées sont omises uniquement de la copie exportée ; le livre de votre bibliothèque n’est jamais modifié. Entrelignes crée ensuite un fichier .elbook contenant le texte, les traductions, l’audio préparé en MP3 et les notes. Vous pouvez l’envoyer par e-mail, AirDrop ou clé USB. Rien n’est envoyé sur un serveur.',
+        ],
+      },
+      {
+        heading: 'Partager ou exporter ?',
+        paragraphs: [
+          'Partager ce livre… crée un seul fichier .elbook avec le texte, les traductions, l’audio et les notes pour Entrelignes ou son lecteur iPad.',
+          'Exporter comme livre audio ou document… crée des MP3, M4B, sous-titres, HTML ou Markdown pour d’autres applications. Dans cette fenêtre, Original indique la vraie langue du livre et les choix de traduction listent toutes les langues du livre.',
         ],
       },
       {
@@ -914,7 +930,7 @@ const JA_TOPICS: HelpTopic[] = [
       {
         heading: '手元のファイル',
         paragraphs: [
-          '「ローカルファイルを開く」から .txt / .html / .xhtml / .zip / .epub を選べます。文字コード（UTF-8・Shift_JIS）は自動判定します。DRM付きの EPUB は開けません。',
+          '「ライブラリ」画面で「本を追加…」をクリックし、.elbook / .avbook / .epub / .txt / .html / .htm / .xhtml / .zip ファイルを選ぶか、ライブラリ画面にドロップします。準備済みの本のパッケージか、テキスト/EPUB の文書かを自動で判別して開きます。文字コード（UTF-8・Shift_JIS）は自動判定します。DRM付きの EPUB は開けません。',
         ],
       },
       {
@@ -971,9 +987,10 @@ const JA_TOPICS: HelpTopic[] = [
         ],
       },
       {
-        heading: '2つの言語を同時に',
+        heading: '言語はいくつでも',
         paragraphs: [
-          '表示設定で1つ目の翻訳言語と、任意の2つ目の言語を選べます。どちらも各行の下に表示されます。「本の設定」で各言語を追加して翻訳すると、2つの翻訳は別々に保存されます。',
+          '「本の設定」では、翻訳言語をいくつでも追加できます（チェックボックスに本の言語は出ません）。各言語は行ごとに別々に翻訳・保存され、言語数の上限はありません。',
+          'Aa の表示パネルでは、各翻訳言語の表示・非表示を切り替え、上下の矢印で各行の下に表示する順番を並べ替えられます。「言語を追加…」からは「本の設定」が開きます。PLaMo は日本語と英語の間の翻訳がいちばん得意です。ほかの言語ペアは、1章だけでも Gemini と比べてみてください。',
         ],
       },
       {
@@ -1004,9 +1021,9 @@ const JA_TOPICS: HelpTopic[] = [
         ],
       },
       {
-        heading: '読み上げ: 原文 / 翻訳',
+        heading: '読み上げ: 原文 / 翻訳言語',
         paragraphs: [
-          'ツールバーの「読み上げ」で、ナレーターが読むテキスト（原文か翻訳か）を選びます。画面の表示は変わりません。翻訳を聞くには、先に本を翻訳してください。',
+          'ツールバーの「読み上げ」には、原文と本が持つすべての翻訳言語が並びます。選択肢が3つより多いときは、コンパクトな選択メニューに変わります。ナレーターが読むテキストを選ぶだけで、画面の表示は変わりません。声は選んだ言語に合わせて切り替わります。翻訳を聞くには、先に本を翻訳してください。',
         ],
       },
       {
@@ -1109,9 +1126,16 @@ const JA_TOPICS: HelpTopic[] = [
     title: '共有と iPad / Android',
     sections: [
       {
-        heading: '共有パッケージ（.elbook）',
+        heading: 'この本を共有…（.elbook）',
         paragraphs: [
-          '本をライブラリに保存してから「共有パッケージ」を押すと、本・翻訳・準備済み音声（MP3）をまとめた .elbook ファイルが1つ作られます。メール、AirDrop、USBメモリで渡せます。サーバーには何もアップロードしません。',
+          '本をライブラリに保存してから、本のメニューの「この本を共有…」を押します。小さなダイアログで、含める言語、音声を含めるか（おおよそのサイズ表示）、読書ノートを含めるかを選べます。チェックを外した言語は書き出すコピーから除かれるだけで、ライブラリの本は変更されません。Entrelignes は本文・翻訳・準備済み音声（MP3）・ノートをまとめた .elbook ファイルを1つ作ります。メール、AirDrop、USBメモリで渡せます。サーバーには何もアップロードしません。',
+        ],
+      },
+      {
+        heading: '共有と書き出しの違い',
+        paragraphs: [
+          '「この本を共有…」は、Entrelignes や iPad 用リーダーで読めるよう、本文・翻訳・音声・ノートをまとめた .elbook ファイルを1つ作ります。',
+          '「音声ブックや文書として書き出し…」は、ほかのアプリ向けに MP3・M4B・字幕・HTML・Markdown を作ります。この画面では「原文」に本の実際の言語が表示され、翻訳の選択肢には本が持つすべての言語が並びます。',
         ],
       },
       {

@@ -18,11 +18,13 @@ import { isUiLocale, MENU_MESSAGES, type UiLocale } from '../src/shared/locales'
 import { isQwenModelId, QWEN_MODEL_DEFAULT } from '../src/shared/qwenModels';
 import { BUILTIN_DEMO_TEXT } from '../src/shared/samples';
 import type {
+  AddBookResult,
   AozoraBrowseAuthorsQuery,
   AozoraBrowseWorksQuery,
   AozoraDocument,
   AozoraSearchQuery,
   AozoraWorksByAuthorQuery,
+  BookAudioItem,
   BookPackageExportRequest,
   ExportAudiobookRequest,
   ExportBookRequest,
@@ -77,7 +79,12 @@ import {
   getAudioCacheStats,
 } from './services/audioCacheService';
 import { exportBookFile } from './services/bookExporter';
-import { exportBookPackage, importBookPackage } from './services/bookPackageService';
+import {
+  estimatePackageAudioSize,
+  exportBookPackage,
+  importBookPackage,
+} from './services/bookPackageService';
+import { ADD_BOOK_EXTENSIONS, classifyBookFile } from './services/bookFileClassifier';
 import { migrateLegacyUserData } from './services/legacyMigration';
 import { listSystemFonts } from './services/fontService';
 import {
@@ -237,6 +244,30 @@ let currentZoomPercent = 100;
 let currentLocale: UiLocale = 'ja';
 let showSamples = true;
 let currentTheme: ThemeId = 'night';
+let rendererReady = false;
+const pendingOpenBookFiles: string[] = [];
+
+function deliverOpenBookFile(filePath: string) {
+  if (
+    rendererReady &&
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    !mainWindow.webContents.isLoading()
+  ) {
+    mainWindow.webContents.send('app:openBookFile', filePath);
+  } else {
+    pendingOpenBookFiles.push(filePath);
+  }
+}
+
+function flushPendingOpenBookFiles() {
+  if (!rendererReady || !mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoading()) {
+    return;
+  }
+  for (const filePath of pendingOpenBookFiles.splice(0)) {
+    mainWindow.webContents.send('app:openBookFile', filePath);
+  }
+}
 
 function isThemeId(value: unknown): value is ThemeId {
   return value === 'night' || value === 'paper' || value === 'sepia';
@@ -460,6 +491,7 @@ function normalizeSearchText(text: string): string {
 function createWindow() {
   // 新しいウィンドウは新しいセッション: 前のウィンドウの終了まわりの状態を引き継がない
   // （macOS ではウィンドウを作り直すため、isForceClosing が残ると未保存ガードが無効化されたままになる）
+  rendererReady = false;
   isForceClosing = false;
   saveBeforeClosePending = false;
   hasUnsavedChanges = false;
@@ -548,6 +580,10 @@ function createWindow() {
       void shell.openExternal(url);
     }
     return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('did-start-loading', () => {
+    rendererReady = false;
   });
 
   if (isDev) {
@@ -1276,6 +1312,55 @@ function registerIpcHandlers() {
     await shell.openPath(resolved);
   });
 
+  const addBookFromPath = async (filePath: string): Promise<AddBookResult> => {
+    const kind = await classifyBookFile(filePath);
+    if (kind === 'package') {
+      const books = await libraryRouter.list();
+      const result = await importBookPackage({
+        filePath,
+        libraryDir: getLibraryDir(),
+        cacheDir: path.join(getUserData(), 'audio-cache'),
+        existingIds: books.map((book) => book.id),
+        save: (project) => libraryRouter.save(project),
+        notesDirFor: (id) => resolveBookNotesDir(id),
+      });
+      return { kind: 'package', result };
+    }
+    const document = await loadLocalAozoraFile(filePath);
+    return { kind: 'document', document };
+  };
+
+  ipcMain.handle('book:add', async () => {
+    const result = await dialog.showOpenDialog({
+      title: '本を追加',
+      properties: ['openFile'],
+      filters: [
+        {
+          name: 'テキスト・EPUB・共有パッケージ',
+          extensions: [...ADD_BOOK_EXTENSIONS],
+        },
+        { name: 'すべてのファイル', extensions: ['*'] },
+      ],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return addBookFromPath(result.filePaths[0]);
+  });
+
+  ipcMain.handle('book:addByPath', async (_event, filePath: string) => {
+    if (typeof filePath !== 'string' || !filePath.trim()) {
+      throw new Error('ファイルパスが指定されていません。');
+    }
+    return addBookFromPath(filePath);
+  });
+
+  ipcMain.handle('package:estimateAudio', async (_event, audio: unknown) => {
+    if (!Array.isArray(audio)) return { bytes: 0, files: 0 };
+    return estimatePackageAudioSize({
+      cacheDir: path.join(getUserData(), 'audio-cache'),
+      audio: audio as BookAudioItem[],
+    });
+  });
+
   ipcMain.handle('package:export', async (_event, req: BookPackageExportRequest) => {
     const rawTitle = req?.project?.document?.title ?? 'book';
     const safeTitle =
@@ -1295,11 +1380,13 @@ function registerIpcHandlers() {
       : undefined;
     return exportBookPackage({
       project: req.project,
-      audio: req.audio,
+      audio: req.includeAudio === false ? [] : req.audio,
       voice: req.voice,
       cacheDir: path.join(getUserData(), 'audio-cache'),
       outPath: result.filePath,
       appVersion: app.getVersion(),
+      ...(req.languages ? { languages: req.languages } : {}),
+      ...(req.includeNotes !== undefined ? { includeNotes: req.includeNotes } : {}),
       ...(notesDir ? { notesDir } : {}),
     });
   });
@@ -1460,6 +1547,11 @@ function registerIpcHandlers() {
 
   ipcMain.handle('sudachi:cancelDownload', async () => {
     cancelSudachiDownload();
+  });
+
+  ipcMain.on('app:rendererReady', () => {
+    rendererReady = true;
+    flushPendingOpenBookFiles();
   });
 
   ipcMain.on('app:unsavedState', (_event, payload: { hasUnsaved: boolean; title?: string }) => {
@@ -1805,6 +1897,13 @@ app.on('second-instance', () => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
+  }
+});
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  if (typeof filePath === 'string' && filePath) {
+    deliverOpenBookFile(filePath);
   }
 });
 

@@ -42,7 +42,7 @@ import type {
   MorphemeEngineSetting,
   MorphemeEnginesStatus,
   SaveAiSettingsRequest,
-  SpeechSource,
+  SpeechLang,
   SuggestedReadingEntry,
   TtsEngineStatus,
   TtsVoiceOption,
@@ -99,8 +99,7 @@ export interface SettingsPanelsProps {
   onCancelAiTask: () => Promise<void>;
   hasDocument: boolean;
   currentDocumentTitle?: string;
-  speechSource: SpeechSource;
-  translationLang2?: string;
+  speechLang: SpeechLang;
   onMorphemeEngineChanged?: () => void;
   /** 本文の右クリック「読み辞書に登録」で選ばれた語（読み辞書の入力欄に入れる） */
   dictPrefill?: { text: string; reading?: string; nonce: number } | null;
@@ -147,8 +146,7 @@ export const SettingsPanels: React.FC<SettingsPanelsProps> = ({
   onCancelAiTask,
   hasDocument,
   currentDocumentTitle,
-  speechSource,
-  translationLang2,
+  speechLang,
   onMorphemeEngineChanged,
   dictPrefill,
   onDictPrefillConsumed,
@@ -644,9 +642,8 @@ export const SettingsPanels: React.FC<SettingsPanelsProps> = ({
             onAutoAssignVoices={onAutoAssignVoices}
             onRunAutoCast={onRunAutoCast}
             engine={voiceSettings.engine}
-            speechSource={speechSource}
+            speechLang={speechLang}
             translationLang={translationLang}
-            translationLang2={translationLang2}
             onTranslationLangChange={onTranslationLangChange}
             onRunTranslate={onRunTranslate}
             aiRunning={aiRunning}

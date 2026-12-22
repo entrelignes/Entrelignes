@@ -38,6 +38,8 @@ export type ReadingDisplayMode = 'plain' | 'furigana' | 'romaji-ruby' | 'romaji-
 export type WritingMode = 'horizontal' | 'vertical';
 export type ThemeId = 'night' | 'paper' | 'sepia';
 export type SpeechSource = 'original' | 'translation' | 'translation2';
+/** Language read aloud; null means the original book text. */
+export type SpeechLang = string | null;
 
 export interface MorphemeToken {
   surface: string;
@@ -71,6 +73,10 @@ export interface DisplaySettings {
   translationLang: string;
   /** Second translation language shown under the first ('' or absent = none) */
   translationLang2?: string;
+  /** Ordered translation languages shown in the reader. Absent = derive from translationLang/2. */
+  shownTranslations?: string[];
+  /** Language read aloud; null/absent = original book text. */
+  speechLang?: SpeechLang;
   showSamples?: boolean;
   theme?: ThemeId;
   sidebarCollapsed?: boolean;
@@ -723,6 +729,15 @@ export interface BookPackageExportRequest {
   project: SavedBookProject;
   audio: BookAudioItem[];
   voice: ManifestVoice;
+  /** Translation languages to include in the exported copy; omitted = all. */
+  languages?: string[];
+  includeAudio?: boolean;
+  includeNotes?: boolean;
+}
+
+export interface BookAudioEstimate {
+  bytes: number;
+  files: number;
 }
 
 export interface LibraryCopyBookAudio {
@@ -748,6 +763,10 @@ export interface BookPackageImportResult {
   audioFiles: number;
   renamed: boolean;
 }
+
+export type AddBookResult =
+  | { kind: 'document'; document: AozoraDocument }
+  | { kind: 'package'; result: BookPackageImportResult };
 
 export interface AppUpdateInfo {
   hasUpdate: boolean;
@@ -932,6 +951,12 @@ export interface AozoraApi {
   ) => Promise<LibraryCopyResult>;
   exportBookPackage: (req: BookPackageExportRequest) => Promise<BookPackageExportResult | null>;
   importBookPackage: () => Promise<BookPackageImportResult | null>;
+  addBook: () => Promise<AddBookResult | null>;
+  addBookByPath: (filePath: string) => Promise<AddBookResult>;
+  estimateBookPackageAudio: (audio: BookAudioItem[]) => Promise<BookAudioEstimate>;
+  getPathForFile: (file: File) => string;
+  onOpenBookFile: (listener: (filePath: string) => void) => () => void;
+  notifyRendererReady: () => void;
   readBookNotes: (bookId: string) => Promise<Record<string, string>>;
   writeBookNote: (bookId: string, lang: string, text: string) => Promise<void>;
   analyzeMorphemesBatch: (texts: string[]) => Promise<Record<string, MorphemeToken[]>>;

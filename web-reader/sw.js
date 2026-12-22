@@ -1,4 +1,4 @@
-const CACHE_NAME = 'avreader-v7';
+const CACHE_NAME = 'avreader-v8';
 const APP_SHELL = [
   './',
   './index.html',

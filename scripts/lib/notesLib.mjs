@@ -873,7 +873,7 @@ export function usageText() {
   entrelignes-notes --list                    list books and which notes exist
 
 Options:
-  --langs es,fr,ja          default: book language + translation languages, max 3
+  --langs es,fr,ja          default: book language + translation languages, max 3 (up to 6 with --langs)
   --engine claude | ollama:<model>          default claude
   --ollama-url http://127.0.0.1:11434
   --library <folder>        default: libraryFolder in app-settings.json

@@ -9,7 +9,11 @@ import type {
   SynthesizeRequest,
 } from '../../src/shared/types';
 import { createSilenceWavBuffer, parseWavHeader } from './audiobookExporter';
-import { exportBookPackage, importBookPackage } from './bookPackageService';
+import {
+  exportBookPackage,
+  filterProjectForPackage,
+  importBookPackage,
+} from './bookPackageService';
 import { MAX_NOTE_BYTES, readNotes, writeNote } from './bookNotesService';
 import { speechCacheKey } from './speechCache';
 
@@ -106,6 +110,68 @@ afterEach(async () => {
 });
 
 describe('bookPackageService', () => {
+  it('filters translations, manifest languages and notes for an export copy only', async () => {
+    const cacheDir = await makeTempDir('book-package-cache-');
+    const outDir = await makeTempDir('book-package-out-');
+    const project = makeProject();
+    project.document.lines[0].translations = { en: 'First line', fr: 'Première ligne' };
+    project.document.activeTranslationInfo = {
+      en: { engine: 'gemini', model: 'test', createdAt: '2026-01-01T00:00:00.000Z' },
+      fr: { engine: 'gemini', model: 'test', createdAt: '2026-01-01T00:00:00.000Z' },
+    };
+    const originalSnapshot = JSON.stringify(project);
+    const outPath = path.join(outDir, 'filtered.elbook');
+
+    const filtered = filterProjectForPackage(project, ['en']);
+    expect(filtered.document.lines[0].translations).toEqual({ en: 'First line' });
+    expect(filtered.document.lines[0].displayText).toBe('一行目');
+    expect(filtered.document.activeTranslationInfo).toEqual({
+      en: { engine: 'gemini', model: 'test', createdAt: '2026-01-01T00:00:00.000Z' },
+    });
+
+    await exportBookPackage({
+      project,
+      audio: [],
+      voice,
+      cacheDir,
+      outPath,
+      appVersion: '1.2.3',
+      languages: ['en'],
+      notes: { en: 'English notes', fr: 'Notes françaises', ja: '日本語メモ' },
+    });
+
+    const zip = new AdmZip(outPath);
+    const manifest = JSON.parse(zip.getEntry('manifest.json')!.getData().toString('utf8'));
+    expect(manifest.translatedLangs).toEqual(['en']);
+    const bookJson = JSON.parse(zip.getEntry('book.json')!.getData().toString('utf8'));
+    expect(bookJson.document.lines[0].translations).toEqual({ en: 'First line' });
+    expect(bookJson.document.activeTranslationInfo).toEqual(filtered.document.activeTranslationInfo);
+    expect(zip.getEntry('notes/en.md')).toBeTruthy();
+    expect(zip.getEntry('notes/ja.md')).toBeTruthy();
+    expect(zip.getEntry('notes/fr.md')).toBeFalsy();
+    expect(JSON.stringify(project)).toBe(originalSnapshot);
+
+    const noNotesPath = path.join(outDir, 'no-notes.elbook');
+    await exportBookPackage({
+      project,
+      audio: [],
+      voice,
+      cacheDir,
+      outPath: noNotesPath,
+      appVersion: '1.2.3',
+      languages: [],
+      includeNotes: false,
+      notes: { en: 'English notes', ja: '日本語メモ' },
+    });
+    const noNotesZip = new AdmZip(noNotesPath);
+    expect(noNotesZip.getEntry('notes/en.md')).toBeFalsy();
+    expect(noNotesZip.getEntry('notes/ja.md')).toBeFalsy();
+    const emptyManifest = JSON.parse(
+      noNotesZip.getEntry('manifest.json')!.getData().toString('utf8'),
+    );
+    expect(emptyManifest.translatedLangs).toEqual([]);
+  });
+
   it('exports a package and imports it back with audio and id handling', async () => {
     const cacheDir = await makeTempDir('book-package-cache-');
     const outDir = await makeTempDir('book-package-out-');

@@ -35,6 +35,8 @@ import type {
   TtsVoiceOption,
   TtsVoiceSettings,
 } from '@shared/types';
+import { bookLanguage } from '@shared/bookLanguage';
+import { availableTranslations } from '@shared/shownTranslations';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
 
@@ -93,6 +95,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const { locale, t } = useI18n();
   // 新しい文言は日本語と英語のみ。それ以外の言語では英語で表示する
   const tl = (ja: string, en: string) => (locale === 'ja' ? ja : en);
+  const translationLangs = availableTranslations(document);
+  const bookLang = bookLanguage(document);
+  const displayLanguage = (code: string): string => {
+    try {
+      const name = new Intl.DisplayNames([locale], { type: 'language' }).of(code);
+      if (name && name !== code) return name.charAt(0).toUpperCase() + name.slice(1);
+    } catch {
+      // fall through
+    }
+    return code.toUpperCase();
+  };
+  const bookLangName = displayLanguage(bookLang);
+  const [targetLang, setTargetLang] = useState(translationLang);
   const [exportTab, setExportTab] = usePersistedState<'audio' | 'book'>('aozora-voice:export-tab', 'audio', oneOf('audio', 'book'));
   const [outputDir, setOutputDir] = usePersistedState('aozora-voice:export-output-dir', '');
   const [format, setFormat] = usePersistedState<AudiobookFormat>('aozora-voice:export-format', 'm4b', oneOf('mp3', 'm4b', 'flac', 'wav'));
@@ -137,6 +152,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [batchRunning, setBatchRunning] = useState(false);
   const batchCancelRef = useRef(false);
 
+  useEffect(() => {
+    setTargetLang((prev) => {
+      if (translationLangs.includes(prev)) return prev;
+      return translationLangs[0] ?? translationLang;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [document.id, translationLangs.join('|')]);
+
   // 別の作品に切り替えたら、章の選択を「すべて書き出す」に戻す
   useEffect(() => {
     setExcludedChapters(new Set());
@@ -166,6 +189,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   }, [open]);
 
   if (!open) return null;
+
+  const targetLangName = displayLanguage(targetLang);
+  const effectiveSpeechSource =
+    speechSource === 'translation' && translationLangs.includes(targetLang)
+      ? 'translation'
+      : 'original';
 
   // 書き出せる章の一覧（導入部分は index 0）
   const chapterOptions: Array<{ index: number; title: string }> = [
@@ -248,7 +277,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         outputDir: targetDir,
         format,
         chapterIndices: allChaptersSelected ? undefined : selectedChapterIndices,
-        speechSource,
+        speechSource: effectiveSpeechSource,
         splitByChapter: splitByChapter && canSplitByChapter,
         normalizeLoudness,
         exportSrt,
@@ -256,7 +285,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         // 入力欄の範囲（10〜60文字）を超えた値は範囲内に収める
         srtMaxCharsPerLine: Math.min(60, Math.max(10, Math.round(srtMaxCharsPerLine) || 24)),
         srtMode,
-        translationLang,
+        translationLang: targetLang,
         exportCredits,
         srtApplyFont,
         bodyFontFamily: resolveBodyPrimaryFontName(displaySettings),
@@ -289,7 +318,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         outputDir: targetDir,
         format: bookFormat,
         contentMode: bookContentMode,
-        translationLang,
+        translationLang: targetLang,
         includeColophon,
         rubyMode: bookFormat === 'html' ? bookRubyMode : 'none',
         bodyFontFamily: resolveBodyCssFontFamily(displaySettings),
@@ -394,14 +423,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             dictionary: jobDictionary,
             outputDir: targetDir,
             format,
-            speechSource,
+            speechSource: effectiveSpeechSource,
             splitByChapter: splitByChapter && canSplitByChapter,
             normalizeLoudness,
             exportSrt,
             srtIncludeSpeaker,
             srtMaxCharsPerLine: Math.min(60, Math.max(10, Math.round(srtMaxCharsPerLine) || 24)),
             srtMode,
-            translationLang,
+            translationLang: targetLang,
             exportCredits,
             srtApplyFont,
             bodyFontFamily: resolveBodyPrimaryFontName(displaySettings),
@@ -569,14 +598,32 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     onChange={(e) => setBookContentMode(e.target.value as BookExportContentMode)}
                     className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
                   >
-                    <option value="bilingual">
-                      {t('export.bookModeBilingual', { lang: translationLang.toUpperCase() })}
+                    <option value="bilingual" disabled={translationLangs.length === 0}>
+                      {t('export.bookModeBilingual', {
+                        original: bookLangName,
+                        lang: targetLangName,
+                      })}
                     </option>
-                    <option value="translation">
-                      {t('export.bookModeTranslation', { lang: translationLang.toUpperCase() })}
+                    <option value="translation" disabled={translationLangs.length === 0}>
+                      {t('export.bookModeTranslation', { lang: targetLangName })}
                     </option>
-                    <option value="original">{t('export.bookModeOriginal')}</option>
+                    <option value="original">{t('export.bookModeOriginal', { lang: bookLangName })}</option>
                   </select>
+                  {bookContentMode !== 'original' && translationLangs.length > 0 && (
+                    <select
+                      value={targetLang}
+                      disabled={exporting}
+                      aria-label={t('export.translationLanguage')}
+                      onChange={(e) => setTargetLang(e.target.value)}
+                      className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
+                    >
+                      {translationLangs.map((lang) => (
+                        <option key={lang} value={lang}>
+                          {displayLanguage(lang)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 {bookFormat === 'html' && bookContentMode !== 'translation' && (
@@ -717,15 +764,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <div className="flex items-center gap-2">
                 <span className="text-slate-400">{t('export.speechText')}</span>
                 <select
-                  value={speechSource}
+                  value={effectiveSpeechSource === 'original' ? 'original' : targetLang}
                   disabled={exporting}
-                  onChange={(e) => setSpeechSource(e.target.value as 'original' | 'translation')}
+                  onChange={(e) => {
+                    if (e.target.value === 'original') {
+                      setSpeechSource('original');
+                    } else {
+                      setSpeechSource('translation');
+                      setTargetLang(e.target.value);
+                    }
+                  }}
                   className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
                 >
-                  <option value="original">{t('export.speechOriginal')}</option>
-                  <option value="translation">
-                    {t('export.speechTranslation', { lang: translationLang.toUpperCase() })}
+                  <option value="original">
+                    {t('export.speechOriginal', { lang: bookLangName })}
                   </option>
+                  {translationLangs.map((lang) => (
+                    <option key={lang} value={lang}>
+                      {t('export.speechTranslation', { lang: displayLanguage(lang) })}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -1002,14 +1060,34 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     onChange={(e) => setSrtMode(e.target.value as SubtitleMode)}
                     className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
                   >
-                    <option value="original">{t('export.srtOriginal')}</option>
-                    <option value="translation">
-                      {t('export.srtTranslation', { lang: translationLang.toUpperCase() })}
+                    <option value="original">
+                      {t('export.srtOriginal', { lang: bookLangName })}
                     </option>
-                    <option value="bilingual">
-                      {t('export.srtBilingual', { lang: translationLang.toUpperCase() })}
+                    <option value="translation" disabled={translationLangs.length === 0}>
+                      {t('export.srtTranslation', { lang: targetLangName })}
+                    </option>
+                    <option value="bilingual" disabled={translationLangs.length === 0}>
+                      {t('export.srtBilingual', {
+                        original: bookLangName,
+                        lang: targetLangName,
+                      })}
                     </option>
                   </select>
+                  {srtMode !== 'original' && translationLangs.length > 0 && (
+                    <select
+                      value={targetLang}
+                      disabled={exporting}
+                      aria-label={t('export.translationLanguage')}
+                      onChange={(e) => setTargetLang(e.target.value)}
+                      className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
+                    >
+                      {translationLangs.map((lang) => (
+                        <option key={lang} value={lang}>
+                          {displayLanguage(lang)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">

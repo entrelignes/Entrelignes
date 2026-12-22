@@ -13,6 +13,13 @@ files:
   - package.json
 
 asar: true
+fileAssociations:
+  - ext: elbook
+    name: Entrelignes Book
+    role: Viewer
+  - ext: avbook
+    name: Entrelignes Book (legacy)
+    role: Viewer
 asarUnpack:
   - node_modules/ffmpeg-static/**
   - node_modules/kuromoji/dict/**

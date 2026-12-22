@@ -30,12 +30,29 @@ export interface SpeechRequestContext {
 }
 
 export function speechTranslationLang(
-  speechSource: 'original' | 'translation' | 'translation2',
+  speechSource: 'original' | 'translation' | 'translation2' | (string & {}),
   translationLang: string,
   translationLang2?: string,
 ): string {
+  if (speechSource === 'original' || !speechSource) return '';
+  if (speechSource === 'translation') return translationLang;
   if (speechSource === 'translation2') return translationLang2 || translationLang;
-  return translationLang;
+  return speechSource;
+}
+
+/** Turn a stored speech source (old or new) into the language to read, or null for the original. */
+export function migrateSpeechSource(
+  source: unknown,
+  translationLang: string,
+  translationLang2?: string,
+): string | null {
+  if (source === null || source === undefined || source === '' || source === 'original') {
+    return null;
+  }
+  if (source === 'translation') return translationLang || null;
+  if (source === 'translation2') return translationLang2 || translationLang || null;
+  if (typeof source === 'string') return source;
+  return null;
 }
 
 export function buildSpeechRequest(

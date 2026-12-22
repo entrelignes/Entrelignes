@@ -11,7 +11,6 @@ import {
   Search,
   Settings,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import type {
@@ -67,8 +66,8 @@ interface LibraryHomeProps {
   onDeleteLibraryBook: (id: string) => void;
   onLoadUrl: (url: string) => void;
   onLoadDemo: () => void;
-  onOpenFile: () => void;
-  onImportPackage: () => void;
+  onAddBook: () => void;
+  onOpenDroppedFile: (filePath: string) => void;
   onOpenAozoraBrowser: () => void;
   onOpenSettings: () => void;
   onOpenLibrarySettings: () => void;
@@ -91,8 +90,8 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
   onDeleteLibraryBook,
   onLoadUrl,
   onLoadDemo,
-  onOpenFile,
-  onImportPackage,
+  onAddBook,
+  onOpenDroppedFile,
   onOpenAozoraBrowser,
   onOpenSettings,
   onOpenLibrarySettings,
@@ -125,6 +124,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
   const [menuBookId, setMenuBookId] = useState<string | null>(null);
   const [urlDialogOpen, setUrlDialogOpen] = useState(false);
   const [urlInput, setUrlInput] = useState('');
+  const [dragOver, setDragOver] = useState(false);
 
   useEffect(() => {
     void window.aozoraApi
@@ -297,30 +297,47 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
   };
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-slate-950 text-slate-100">
+    <main
+      className={`relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-slate-950 text-slate-100 ${
+        dragOver ? 'ring-2 ring-inset ring-indigo-400' : ''
+      }`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (!file) return;
+        const filePath = window.aozoraApi.getPathForFile?.(file);
+        if (filePath) onOpenDroppedFile(filePath);
+        else onAddBook();
+      }}
+    >
       <div className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col px-6 pb-10 sm:px-10">
         <header className="flex min-h-[60px] flex-wrap items-center justify-between gap-3 py-4">
-          <div className="font-serif text-2xl font-semibold tracking-tight text-slate-50">
-            Entrelignes
+          <div>
+            <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+              Entrelignes
+            </div>
+            <h1 className="font-serif text-2xl font-semibold tracking-tight text-slate-50">
+              {t('home.libraryTitle')}
+            </h1>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               disabled={loadingDoc}
-              onClick={onOpenFile}
+              onClick={onAddBook}
+              title={t('home.addBookTip')}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 disabled:opacity-50"
             >
               <FolderOpen className="h-3.5 w-3.5 text-indigo-400" />
-              {t('home.openFile')}
-            </button>
-            <button
-              type="button"
-              disabled={loadingDoc}
-              onClick={onImportPackage}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 disabled:opacity-50"
-            >
-              <Upload className="h-3.5 w-3.5 text-indigo-400" />
-              {t('home.importBook')}
+              {t('home.addBook')}
             </button>
             <button
               type="button"
@@ -526,7 +543,11 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                         {translated.length > 0 && (
                           <div className="mt-1 text-[11px] font-medium text-indigo-300/90">
                             {(book.language || 'ja').toUpperCase()} →{' '}
-                            {translated.map((lang) => lang.toUpperCase()).join(', ')}
+                            {translated
+                              .slice(0, 3)
+                              .map((lang) => lang.toUpperCase())
+                              .join(', ')}
+                            {translated.length > 3 ? ` +${translated.length - 3}` : ''}
                           </div>
                         )}
                         <div className="mt-2 flex items-center gap-2">

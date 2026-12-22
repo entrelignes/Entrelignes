@@ -94,6 +94,7 @@ describe('argument parsing', () => {
     expect(() => parseArgs(['--unknown'])).toThrow(/Unknown option/);
     expect(() => parseArgs(['one', 'two'])).toThrow(/extra argument/);
     expect(() => parseLangs('')).toThrow(/Empty/);
+    expect(() => parseLangs('es,fr,ja,de,en,it,pt')).toThrow(/maximum 6/);
   });
 
   it('selects default languages, book language first and max three', () => {
@@ -107,6 +108,19 @@ describe('argument parsing', () => {
         translatedLangs: ['en'],
       }),
     ).toEqual(['ja', 'fr']);
+  });
+
+  it('allows --langs to select up to six languages', () => {
+    const six = ['es', 'fr', 'ja', 'de', 'en', 'it'];
+    expect(parseLangs(six.join(','))).toEqual(six);
+    expect(
+      selectTargetLanguages({
+        explicitLangs: six,
+        bookLang: 'es',
+        translatedLangs: ['fr'],
+      }),
+    ).toEqual(six);
+    expect(() => parseLangs([...six, 'pt'].join(','))).toThrow(/maximum 6/);
   });
 });
 
