@@ -317,7 +317,7 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'welcome.intro': 'Trouvez un livre, préparez sa traduction et son audio, puis lisez ou écoutez.',
   'welcome.purposeTitle': 'Lisez les livres que vous aimez, dans leur langue',
   'welcome.purposeP1': 'Vous connaissez un peu une langue, mais ses romans restent hors de portée. C’est frustrant, car la littérature est l’un des meilleurs moyens d’entrer vraiment dans une langue.',
-  'welcome.purposeP2': 'Entrelignes comble cet écart. Il affiche tout texte (roman, conte, article) dans sa langue d’origine, avec une traduction sous chaque ligne, une voix qui le lit à haute voix et le sens d’un mot quand vous le pointez.',
+  'welcome.purposeP2': 'Entrelignes comble cet écart. Il affiche tout texte (roman, conte, article) dans sa langue d’origine, avec une traduction sous chaque ligne, une voix qui le lit et le sens d’un mot quand vous le pointez.',
   'welcome.purposeBullet1': 'Trouver un livre, ou ouvrir le vôtre',
   'welcome.purposeBullet2': 'Le préparer : traduction et voix',
   'welcome.purposeBullet3': 'Lire, écouter, répéter',

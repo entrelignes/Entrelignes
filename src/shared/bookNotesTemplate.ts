@@ -41,7 +41,7 @@ export const NOTES_SECTION_HEADINGS: Record<NotesTemplateLanguage, SectionHeadin
   es: {
     aboutAuthor: 'Sobre el autor',
     bookInItsTime: 'El libro en su época',
-    goodToKnow: 'Bueno saber',
+    goodToKnow: 'Conviene saber',
     mainCharacters: 'Personajes principales',
     howItBegins: 'Cómo empieza (sin spoilers)',
     sources: 'Fuentes',

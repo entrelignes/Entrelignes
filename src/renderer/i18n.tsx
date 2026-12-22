@@ -444,7 +444,7 @@ export const JA_MESSAGES = {
   'welcome.intro': '本を探して、翻訳と音声を用意し、読んだり聞いたりできるアプリです。',
   'welcome.purposeTitle': '好きな本を、その本の言語で読む',
   'welcome.purposeP1': '少しだけ知っている言語でも、その言葉の小説はまだ遠い存在です。文学は言葉を深く知るための最良の道のひとつなのに、もどかしいですよね。',
-  'welcome.purposeP2': 'Entrelignes がその距離を縮めます。小説・昔話・記事などの文章を原文のまま表示し、一行ごとの下に翻訳、読み上げる声、指した単語の意味を添えます。',
+  'welcome.purposeP2': 'Entrelignes がその距離を縮めます。小説・昔話・記事などを原文のまま表示し、各行の下に翻訳を添え、声で読み上げます。単語を指すと意味も表示されます。',
   'welcome.purposeBullet1': '本を探す、または手元の本を開く',
   'welcome.purposeBullet2': '翻訳と声を用意する',
   'welcome.purposeBullet3': '読んで、聞いて、くり返す',

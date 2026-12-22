@@ -39,7 +39,7 @@ export const NOTES_SECTION_HEADINGS = {
   es: {
     aboutAuthor: 'Sobre el autor',
     bookInItsTime: 'El libro en su época',
-    goodToKnow: 'Bueno saber',
+    goodToKnow: 'Conviene saber',
     mainCharacters: 'Personajes principales',
     howItBegins: 'Cómo empieza (sin spoilers)',
     sources: 'Fuentes',
@@ -554,67 +554,128 @@ async function fetchJsonWithTimeout(url, fetchImpl, timeoutMs = 15000) {
   }
 }
 
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Same person: the page title has exactly the author's name parts ("Wilde, Oscar, 1854-1900" = "Oscar Wilde"). */
+export function isAuthorPageTitle(pageTitle, author) {
+  const parts = (value) =>
+    normalizeForMatch(String(value ?? '').replace(/\([^)]*\)/g, ' ').replace(/[\d,;.\u2013-]+/g, ' '))
+      .split(/\s+/)
+      .filter(Boolean)
+      .sort()
+      .join('');
+  const wanted = parts(author);
+  return wanted !== '' && parts(pageTitle) === wanted;
+}
+
+/** The work's page: its title contains the book title, and its text names the author. */
+export function isWorkPage(page, { title, author }) {
+  const work = normalizeForMatch(title);
+  if (!page || !work || !normalizeForMatch(page.title).includes(work)) return false;
+  const squash = (value) => normalizeForMatch(value).replace(/\s+/g, '');
+  const surname = squash(authorSurname(author));
+  return surname !== '' && squash(page.extract).includes(surname);
+}
+
+function wikipediaLangLinksUrl(lang, title) {
+  const params = new URLSearchParams({
+    action: 'query',
+    prop: 'langlinks',
+    lllimit: '500',
+    redirects: '1',
+    format: 'json',
+    titles: title,
+  });
+  return `https://${lang}.wikipedia.org/w/api.php?${params}`;
+}
+
+/**
+ * Find the page of the work and of the author once (book language, else English), checking them
+ * strictly, then follow Wikipedia's own links between languages. Searching each language separately
+ * brought back namesakes and prizes named after the author.
+ */
 export async function lookupWikipediaSources({
   title,
   author,
   langs,
   fetchImpl = globalThis.fetch,
   warn = () => undefined,
+  pauseMs = 300,
 }) {
-  const sources = [];
-  const seenUrls = new Set();
   const uniqueLangs = [];
   for (const lang of [normalizeLanguageTag(langs?.bookLang), ...(langs?.targetLangs ?? []), 'en']) {
     const normalized = normalizeLanguageTag(lang);
     if (normalized && !uniqueLangs.includes(normalized)) uniqueLangs.push(normalized);
   }
-  for (const lang of uniqueLangs) {
-    if (sources.length >= MAX_WIKI_PAGES) break;
-    const queries = [
-      { kind: 'work', query: `${title} ${author}`.trim() },
-      { kind: 'author', query: String(author ?? '').trim() },
-    ];
-    for (const { kind, query } of queries) {
-      if (sources.length >= MAX_WIKI_PAGES) break;
-      if (!query) continue;
-      let titles = [];
+  const searchLangs = [...new Set([uniqueLangs[0], 'en'].filter(Boolean))];
+
+  const getJson = async (url, what) => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (pauseMs > 0) await wait(pauseMs);
       try {
-        const searchJson = await fetchJsonWithTimeout(
-          wikipediaSearchUrl(lang, query),
-          fetchImpl,
-        );
-        titles = parseWikipediaSearchResponse(searchJson);
+        return await fetchJsonWithTimeout(url, fetchImpl);
       } catch (err) {
-        warn(`Wikipedia search failed (${lang}, "${query}"): ${err instanceof Error ? err.message : String(err)}`);
-        continue;
-      }
-      const ordered = selectWikipediaTitles(titles, { title, author, kind });
-      const candidates = ordered.length > 0 ? ordered : titles;
-      for (const candidate of candidates.slice(0, 2)) {
-        if (sources.length >= MAX_WIKI_PAGES) break;
-        const url = wikipediaPageUrl(lang, candidate);
-        if (seenUrls.has(url)) continue;
-        let page;
-        try {
-          const extractJson = await fetchJsonWithTimeout(
-            wikipediaExtractUrl(lang, candidate),
-            fetchImpl,
-          );
-          page = parseWikipediaExtractResponse(extractJson, candidate);
-        } catch (err) {
-          warn(`Wikipedia extract failed (${lang}, "${candidate}"): ${err instanceof Error ? err.message : String(err)}`);
+        const message = err instanceof Error ? err.message : String(err);
+        if (/HTTP (429|503)/.test(message) && attempt < 2) {
+          if (pauseMs > 0) await wait(pauseMs * 10 * (attempt + 1));
           continue;
         }
-        if (!page || !isPlausibleWikipediaPage(page, { title, author })) continue;
-        const extract = page.extract.slice(0, MAX_WIKI_EXTRACT_CHARS);
-        if (!extract.trim()) continue;
-        seenUrls.add(url);
-        sources.push({ lang, title: page.title, url, extract, kind });
-        break;
+        warn(`Wikipedia ${what} failed: ${message}`);
+        return null;
       }
     }
+    return null;
+  };
+  const getPage = async (lang, pageTitle) => {
+    const json = await getJson(wikipediaExtractUrl(lang, pageTitle), `page (${lang}, "${pageTitle}")`);
+    const page = json ? parseWikipediaExtractResponse(json, pageTitle) : null;
+    return page && page.extract.trim() ? page : null;
+  };
+
+  const sources = [];
+  const add = (lang, page, kind) => {
+    const url = wikipediaPageUrl(lang, page.title);
+    if (sources.length >= MAX_WIKI_PAGES || sources.some((source) => source.url === url)) return;
+    sources.push({ lang, title: page.title, url, extract: page.extract.slice(0, MAX_WIKI_EXTRACT_CHARS), kind });
+  };
+
+  for (const kind of ['work', 'author']) {
+    const query = kind === 'work' ? `${title} ${author}`.trim() : String(author ?? '').trim();
+    const accepts = (page) =>
+      kind === 'work' ? isWorkPage(page, { title, author }) : isAuthorPageTitle(page.title, author);
+    if (!query || !String(author ?? '').trim()) continue;
+    let found = null;
+    for (const lang of searchLangs) {
+      const json = await getJson(wikipediaSearchUrl(lang, query), `search (${lang}, "${query}")`);
+      const titles = json ? parseWikipediaSearchResponse(json) : [];
+      for (const candidate of titles.slice(0, 5)) {
+        if (kind === 'author' && !isAuthorPageTitle(candidate, author)) continue;
+        if (kind === 'work' && !normalizeForMatch(candidate).includes(normalizeForMatch(title))) continue;
+        const page = await getPage(lang, candidate);
+        if (page && accepts(page)) {
+          found = { lang, page };
+          break;
+        }
+      }
+      if (found) break;
+    }
+    if (!found) continue;
+    add(found.lang, found.page, kind);
+    const others = uniqueLangs.filter((lang) => lang !== found.lang);
+    if (others.length === 0) continue;
+    const linksJson = await getJson(
+      wikipediaLangLinksUrl(found.lang, found.page.title),
+      `language links ("${found.page.title}")`,
+    );
+    const links = Object.values(linksJson?.query?.pages ?? {}).flatMap((page) => page?.langlinks ?? []);
+    for (const lang of others) {
+      const link = links.find((item) => item?.lang === lang);
+      if (!link || typeof link['*'] !== 'string') continue;
+      const page = await getPage(lang, link['*']);
+      if (page) add(lang, page, kind);
+    }
   }
-  return sources.slice(0, MAX_WIKI_PAGES);
+  return sources;
 }
 
 export function cleanAiAnswer(raw) {

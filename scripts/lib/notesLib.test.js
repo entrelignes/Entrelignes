@@ -18,7 +18,10 @@ import {
   finalizeNotes,
   getNotesContentHeadings,
   getNotesSectionHeadings,
+  isAuthorPageTitle,
   isPlausibleWikipediaPage,
+  isWorkPage,
+  lookupWikipediaSources,
   notesLanguageName,
   parseArgs,
   parseLangs,
@@ -273,6 +276,57 @@ describe('Wikipedia lookup', () => {
       { ...ref, kind: 'work' },
     );
     expect(ordered[0]).toBe('Platero and I');
+  });
+});
+
+describe('finding the right Wikipedia pages', () => {
+  const ref = { title: 'Platero y yo', author: 'Juan Ramón Jiménez' };
+
+  it('rejects namesakes and things named after the author', () => {
+    expect(isAuthorPageTitle('Juan Ramón Jiménez', ref.author)).toBe(true);
+    expect(isAuthorPageTitle('Juan Jiménez', ref.author)).toBe(false);
+    expect(isAuthorPageTitle('Premio Hispanoamericano de poesía Juan Ramón Jiménez', ref.author)).toBe(false);
+    expect(isAuthorPageTitle('Oscar Wilde', 'Wilde, Oscar, 1854-1900')).toBe(true);
+    expect(isAuthorPageTitle('宮沢賢治', '宮沢 賢治')).toBe(true);
+    expect(isWorkPage({ title: 'Platero y yo', extract: 'Obra de Juan Ramón Jiménez.' }, ref)).toBe(true);
+    expect(isWorkPage({ title: 'Platero y yo (película)', extract: 'Una película.' }, ref)).toBe(false);
+  });
+
+  it('follows language links and retries when Wikipedia is busy', async () => {
+    let busy = true;
+    const reply = (body, status = 200) => ({ ok: status === 200, status, json: async () => body });
+    const fetchImpl = async (url) => {
+      const u = new URL(url);
+      const lang = u.hostname.split('.')[0];
+      const q = u.searchParams;
+      if (q.get('list') === 'search') {
+        if (busy) {
+          busy = false;
+          return reply({}, 429);
+        }
+        return reply({
+          query: { search: [{ title: 'Premio Juan Ramón Jiménez' }, { title: 'Platero y yo' }, { title: 'Juan Ramón Jiménez' }] },
+        });
+      }
+      if (q.get('prop') === 'langlinks') {
+        const isWork = q.get('titles') === 'Platero y yo';
+        return reply({ query: { pages: { 1: { langlinks: [{ lang: 'fr', '*': isWork ? 'Platero et moi' : 'Juan Ramón Jiménez' }] } } } });
+      }
+      const title = q.get('titles');
+      return reply({ query: { pages: { 1: { title, extract: `${lang}: ${title}, Jiménez.` } } } });
+    };
+    const sources = await lookupWikipediaSources({
+      ...ref,
+      langs: { bookLang: 'es', targetLangs: ['es', 'fr'] },
+      fetchImpl,
+      pauseMs: 0,
+    });
+    expect(sources.map((x) => `${x.lang}:${x.title}`)).toEqual([
+      'es:Platero y yo',
+      'fr:Platero et moi',
+      'es:Juan Ramón Jiménez',
+      'fr:Juan Ramón Jiménez',
+    ]);
   });
 });
 
