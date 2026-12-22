@@ -416,6 +416,8 @@ export interface SynthesizeRequest {
   volumeScale: number;
   styleWeight?: number;
   qwenModel?: QwenModelId;
+  /** "Prepare audio": make an existing recording again when it is far too long for its text. */
+  recheck?: boolean;
 }
 
 export interface SynthesizeResponse {

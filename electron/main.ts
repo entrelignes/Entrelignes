@@ -176,7 +176,7 @@ import {
   installPlamoModel,
 } from './services/localToolsInstaller';
 import { listPlamoModels } from './services/plamoService';
-import { speechCacheKey, synthesizeWithDiskCache } from './services/speechCache';
+import { hasUsableSpeech, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
 import { listDictionaries, lookupWord, setDictionaryDirs } from './services/wordDictService';
 
@@ -956,17 +956,7 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('speechCache:has', async (_event, req: SynthesizeRequest) => {
-    const cachedPath = path.join(
-      getUserData(),
-      'audio-cache',
-      `${speechCacheKey(req)}.wav`,
-    );
-    try {
-      const stat = await fs.promises.stat(cachedPath);
-      return stat.isFile();
-    } catch {
-      return false;
-    }
+    return hasUsableSpeech(req, path.join(getUserData(), 'audio-cache'));
   });
 
   ipcMain.handle('speechCache:deleteKeys', async (_event, keys: string[]) => {

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SynthesizeRequest } from '../../src/shared/types';
 import { createSilenceWavBuffer } from './audiobookExporter';
-import { speechCacheKey, synthesizeWithDiskCache } from './speechCache';
+import { hasUsableSpeech, speechCacheKey, synthesizeWithDiskCache } from './speechCache';
+import { isReplacedByRetake, longestNormalSeconds } from './speechQuality';
 
 const tempDirs: string[] = [];
 
@@ -113,5 +114,72 @@ describe('synthesizeWithDiskCache', () => {
     expect(calls).toBe(1);
     expect(a.audioBase64).toBe(wav.toString('base64'));
     expect(b.audioBase64).toBe(wav.toString('base64'));
+  });
+});
+
+describe('recordings far too long for their text', () => {
+  const req = (over: Partial<SynthesizeRequest> = {}): SynthesizeRequest => ({
+    engine: 'qwen-local', language: 'fr', text: 'Chacun prend sa lunette.', voiceId: 'qwen::ryan',
+    speedScale: 1, pitchScale: 0, intonationScale: 1, volumeScale: 1, ...over,
+  });
+  const take = (seconds: number) => ({
+    audioBase64: createSilenceWavBuffer(seconds * 1000, 24000, 1, 16).toString('base64'),
+    mimeType: 'audio/wav' as const,
+  });
+  const seconds = (r: { audioBase64: string }) => (Buffer.from(r.audioBase64, 'base64').length - 44) / 48000;
+  const cacheIn = async () => path.join(await makeTempDir(), 'audio-cache');
+
+  it('accepts normal lengths and rejects the real faulty one', () => {
+    expect(longestNormalSeconds('Chacun prend sa lunette.', 'fr')).toBeGreaterThan(3);
+    expect(longestNormalSeconds('Chacun prend sa lunette.', 'fr')).toBeLessThan(10);
+  });
+
+  it('makes a faulty recording again and keeps the good take', async () => {
+    const synth = vi.fn().mockResolvedValueOnce(take(60)).mockResolvedValueOnce(take(2));
+    const res = await synthesizeWithDiskCache(req(), await cacheIn(), synth);
+    expect(synth).toHaveBeenCalledTimes(2);
+    expect(seconds(res)).toBeCloseTo(2, 1);
+  });
+
+  it('stops after three takes, keeps the shortest and does not try again later', async () => {
+    const dir = await cacheIn();
+    const synth = vi.fn().mockResolvedValueOnce(take(60)).mockResolvedValueOnce(take(30)).mockResolvedValue(take(40));
+    expect(seconds(await synthesizeWithDiskCache(req(), dir, synth))).toBeCloseTo(30, 1);
+    expect(synth).toHaveBeenCalledTimes(3);
+    expect(await hasUsableSpeech(req(), dir)).toBe(true);
+  });
+
+  it('repairs an old recording only when preparing, never while listening', async () => {
+    const dir = await cacheIn();
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, `${speechCacheKey(req())}.wav`), Buffer.from(take(60).audioBase64, 'base64'));
+    expect(await hasUsableSpeech(req(), dir)).toBe(false);
+    const synth = vi.fn().mockResolvedValue(take(2));
+    expect(seconds(await synthesizeWithDiskCache(req(), dir, synth))).toBeCloseTo(60, 1);
+    expect(synth).not.toHaveBeenCalled();
+    expect(seconds(await synthesizeWithDiskCache(req({ recheck: true }), dir, synth))).toBeCloseTo(2, 1);
+    expect(await hasUsableSpeech(req(), dir)).toBe(true);
+    expect(speechCacheKey(req({ recheck: true }))).toBe(speechCacheKey(req()));
+  });
+
+  it('keeps the old recording when the voice is not available', async () => {
+    const dir = await cacheIn();
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, `${speechCacheKey(req())}.wav`), Buffer.from(take(60).audioBase64, 'base64'));
+    const synth = vi.fn().mockRejectedValue(new Error('offline'));
+    expect(seconds(await synthesizeWithDiskCache(req({ recheck: true }), dir, synth))).toBeCloseTo(60, 1);
+  });
+
+  it('leaves the other voices alone', async () => {
+    const synth = vi.fn().mockResolvedValue(take(60));
+    await synthesizeWithDiskCache(req({ engine: 'edge-tts' }), await cacheIn(), synth);
+    expect(synth).toHaveBeenCalledTimes(1);
+  });
+
+  it('exchanges retakes between Macs only when clearly shorter', () => {
+    expect(isReplacedByRetake(146, 2)).toBe(true);
+    expect(isReplacedByRetake(2, 146)).toBe(false);
+    expect(isReplacedByRetake(5, 4.9)).toBe(false);
+    expect(isReplacedByRetake(null, 3)).toBe(false);
   });
 });

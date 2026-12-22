@@ -1970,7 +1970,9 @@ export default function App() {
               cached += 1;
               seenKeys.add(key);
             } else {
-              const promise = window.aozoraApi.synthesizeSpeech(req).then(() => undefined);
+              const promise = window.aozoraApi
+                .synthesizeSpeech({ ...req, recheck: true })
+                .then(() => undefined);
               synthesisPromises.set(key, promise);
               try {
                 await promise;

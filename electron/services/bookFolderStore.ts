@@ -6,6 +6,7 @@ import type {
   ManifestVoice,
   SavedBookProject,
 } from '../../src/shared/types';
+import { isReplacedByRetake, mp3FileSeconds, wavFileSeconds } from './speechQuality';
 import { lookupCatalogRomaji } from './aozoraCatalogService';
 import {
   buildLibrarySummary,
@@ -500,7 +501,13 @@ async function exportAudioUnlocked(
     seenKeys.add(key);
 
     const mp3Path = path.join(audioDir, `${key}.mp3`);
-    if (await fileExists(mp3Path)) {
+    const cachedWavPath = path.join(opts.cacheDir, `${key}.wav`);
+    // A faulty recording that was made again here replaces the one in the shared folder.
+    const outdated = isReplacedByRetake(
+      await mp3FileSeconds(mp3Path),
+      await wavFileSeconds(cachedWavPath),
+    );
+    if (!outdated && (await fileExists(mp3Path))) {
       if (!entryKeys.has(key)) {
         entries.push({ lineIndex: item.lineIndex, key, file: `${AUDIO_DIR_NAME}/${key}.mp3` });
         entryKeys.add(key);
@@ -585,7 +592,16 @@ export async function importAudioFromBookFolder(
     done += 1;
 
     const wavPath = path.join(opts.cacheDir, `${item.key}.wav`);
-    if (await fileExists(wavPath)) {
+    const sharedMp3 =
+      typeof item.file === 'string' && isSafeZipEntryName(item.file)
+        ? path.resolve(folder, ...item.file.split('/'))
+        : null;
+    // The other Mac may have made a faulty recording again: take its version.
+    const outdated =
+      sharedMp3 !== null &&
+      sharedMp3.startsWith(folderResolved + path.sep) &&
+      isReplacedByRetake(await wavFileSeconds(wavPath), await mp3FileSeconds(sharedMp3));
+    if (!outdated && (await fileExists(wavPath))) {
       cached += 1;
       opts.onProgress?.({ done, total: audio.length, key: item.key });
       continue;
