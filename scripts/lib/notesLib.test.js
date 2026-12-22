@@ -338,6 +338,10 @@ describe('answer cleaning, validation and final note', () => {
     return headings.map((heading) => `## ${heading}\n\n${longText}`).join('\n\n');
   }
 
+  it('accepts French headings written with straight apostrophes', () => {
+    expect(validateNotesAnswer(answerWithHeadings('fr', 5).replace(/\u2019/g, "'"), 'fr').ok).toBe(true);
+  });
+
   it('strips a markdown fence and any preamble before the first heading', () => {
     const raw = `Here you go:\n\n\`\`\`markdown\n## About the author\n\nText.\n\`\`\`\n`;
     expect(cleanAiAnswer(raw)).toBe('## About the author\n\nText.');

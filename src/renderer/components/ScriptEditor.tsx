@@ -693,7 +693,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
   useEffect(() => {
     const id = document?.id;
-    if (!id || !notesOpen) return;
+    // Load even while the panel is closed: the dot on the button tells that the book has notes.
+    if (!id) return;
     let cancelled = false;
     const load = async () => {
       setNotesLoading(true);
