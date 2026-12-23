@@ -3969,10 +3969,18 @@ export default function App() {
           if (!ok) return;
           const project = buildCurrentProject();
           if (!project) return;
-          const ids = await window.aozoraApi.saveLibraryParts(
-            project,
-            buildSplitProjects(project, parts),
-          );
+          const volumes = buildSplitProjects(project, parts);
+          const ids = await window.aozoraApi.saveLibraryParts(project, volumes);
+          // Recordings already made here also go to the shared folder, for the other Macs.
+          volumes.slice(0, ids.length).forEach((volume, i) => {
+            const saved = {
+              ...volume,
+              id: ids[i],
+              document: { ...volume.document, id: ids[i] },
+            };
+            const { audio, voice } = buildAudioPayloadForProject(saved);
+            void window.aozoraApi.syncLibraryAudio(saved, audio, voice).catch(() => {});
+          });
           setSplitDialog(null);
           stopPlayback();
           setView('library');

@@ -375,7 +375,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
 
   const nextAuthor = storedAuthor(authorDraft);
   const currentAuthor = isUnknownAuthor(doc.author) ? UNKNOWN_AUTHOR : doc.author;
-  const titleChanged = titleDraft !== doc.title;
+  const titleChanged = titleDraft.trim() !== doc.title;
   const authorChanged = nextAuthor !== currentAuthor;
   const detailsDirty = titleChanged || authorChanged;
   const canSaveDetails = detailsDirty && titleDraft.trim() !== '' && !busy;
@@ -385,7 +385,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     void runBusy(async () => {
       const nextDoc: AozoraDocument = {
         ...doc,
-        title: titleDraft,
+        title: titleDraft.trim(),
         author: nextAuthor,
       };
       if (titleChanged) delete nextDoc.titleRomaji;
