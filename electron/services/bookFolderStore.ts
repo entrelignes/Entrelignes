@@ -2,8 +2,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
   LibraryBookSummary,
+  BookRefresh,
   ManifestVoice,
   SavedBookProject,
+  SavedBookResult,
 } from '../../src/shared/types';
 import type { ReadingPosition } from '../../src/shared/bookmarks';
 import { isReplacedByRetake, mp3FileSeconds, wavFileSeconds } from './speechQuality';
@@ -28,6 +30,16 @@ import {
   type PackageManifest,
 } from './bookPackageService';
 import { speechCacheKey } from './speechCache';
+import { sameBookContent } from '../../src/shared/bookMerge';
+import {
+  BookHistory,
+  combine,
+  extendHistory,
+  fingerprint,
+  newRevision,
+  type AskConflict,
+  type DiskBook,
+} from './bookHistory';
 import { getMachineName as resolveMachineName } from './machineName';
 
 export { sanitizeMachineName, resetMachineNameCache } from './machineName';
@@ -292,6 +304,184 @@ async function writePositionFile(
   );
 }
 
+const HISTORY_DIR_NAME = 'book-history';
+
+function historyFor(userDataDir: string, id: string): BookHistory {
+  return new BookHistory(path.join(userDataDir, HISTORY_DIR_NAME, sanitizeId(id)));
+}
+
+async function readDiskBook(file: string, history: BookHistory): Promise<DiskBook | null> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(file, 'utf-8');
+  } catch {
+    return null;
+  }
+  const project = parseBookProject(raw);
+  return project ? history.identify(raw, project) : null;
+}
+
+/** Writes book.json as a new revision and remembers it. */
+async function writeRevision(
+  folder: string,
+  history: BookHistory,
+  project: SavedBookProject,
+  ancestors: string[],
+): Promise<string> {
+  const { lastLineIndex: _position, ...rest } = project;
+  const book = { ...rest, revision: newRevision(), history: ancestors };
+  const raw = JSON.stringify(book, null, 2);
+  await writeFileAtomic(path.join(folder, 'book.json'), raw);
+  await history.remember(book.revision, fingerprint(raw), book, true);
+  return book.revision;
+}
+
+/** When both Macs changed the same lines, the version that was not chosen is kept aside. */
+async function keepLostVersion(folderRoot: string, project: SavedBookProject): Promise<void> {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  await writeFileAtomic(
+    path.join(
+      folderRoot,
+      TRASH_DIR_NAME,
+      'changed-on-two-macs',
+      `${sanitizeTitleForFolder(project.document.title)} — ${stamp}.json`,
+    ),
+    JSON.stringify(project, null, 2),
+  );
+}
+
+async function reconcile(
+  folderRoot: string,
+  history: BookHistory,
+  mine: SavedBookProject,
+  mineRev: string,
+  disk: DiskBook,
+  ask?: AskConflict,
+): Promise<{ merged: SavedBookProject; ancestors: string[] }> {
+  const { base } = await history.commonStart(mineRev, disk);
+  const { merged, lost } = await combine(base, mine, disk.project, ask);
+  if (lost) await keepLostVersion(folderRoot, lost);
+  const mineCopy = await history.copy(mineRev);
+  return {
+    merged,
+    ancestors: extendHistory(mineCopy?.history, disk.ancestors, mineRev, disk.rev),
+  };
+}
+
+/** iCloud ("book 2.json") and Syncthing put a second file beside book.json when both Macs saved. */
+async function listConflictCopies(folder: string): Promise<string[]> {
+  try {
+    return (await fs.readdir(folder))
+      .filter((name) => /^book(?: \d+|\.sync-conflict-.*)\.json$/.test(name))
+      .map((name) => path.join(folder, name));
+  } catch {
+    return [];
+  }
+}
+
+/** Opening a book: puts back what this Mac saved if the other one wrote over it. */
+async function openBookFile(
+  folderRoot: string,
+  folder: string,
+  id: string,
+  userDataDir: string,
+  ask?: AskConflict,
+): Promise<SavedBookProject | null> {
+  const history = historyFor(userDataDir, id);
+  let disk = await readDiskBook(path.join(folder, 'book.json'), history);
+  if (!disk) return null;
+
+  const settle = async (mine: SavedBookProject, mineRev: string): Promise<void> => {
+    const current = disk as DiskBook;
+    const { base, diskIsOlder } = await history.commonStart(mineRev, current);
+    // An older version on purpose (restored from a backup), or nothing in common: leave it.
+    if (!base || diskIsOlder) return;
+    const { merged, ancestors } = await reconcile(
+      folderRoot,
+      history,
+      mine,
+      mineRev,
+      current,
+      ask,
+    );
+    if (sameBookContent(merged, current.project)) return;
+    await writeRevision(folder, history, merged, ancestors);
+    disk = await readDiskBook(path.join(folder, 'book.json'), history);
+  };
+
+  const lastSaved = await history.lastSaved();
+  if (
+    lastSaved &&
+    disk.project.revision &&
+    lastSaved !== disk.rev &&
+    !disk.ancestors.includes(lastSaved)
+  ) {
+    const mine = await history.copy(lastSaved);
+    if (mine) await settle(mine, lastSaved);
+  }
+  for (const file of await listConflictCopies(folder)) {
+    const copy = await readDiskBook(file, history);
+    if (!copy || copy.project.id !== disk.project.id || !copy.project.revision) continue;
+    if (copy.rev !== disk.rev && !disk.ancestors.includes(copy.rev)) {
+      await history.remember(copy.rev, copy.hash, copy.project, false);
+      await settle(copy.project, copy.rev);
+    }
+    const aside = path.join(folderRoot, TRASH_DIR_NAME, 'changed-on-two-macs');
+    await fs.mkdir(aside, { recursive: true });
+    await fs.rename(file, path.join(aside, `${path.basename(folder)} — ${path.basename(file)}`));
+  }
+  await history.remember(disk.rev, disk.hash, disk.project, false);
+  return { ...disk.project, revision: disk.rev };
+}
+
+const seenFiles = new Map<string, { stamp: string; rev: string }>();
+
+/** Quick check, made every few seconds while a book is open. */
+export async function isBookChangedInFolder(
+  folderRoot: string,
+  id: string,
+  revision: string,
+  userDataDir: string,
+): Promise<boolean> {
+  const folder = await findBookFolder(folderRoot, id);
+  if (!folder) return false;
+  const file = path.join(folder, 'book.json');
+  try {
+    const stat = await fs.stat(file);
+    const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+    const seen = seenFiles.get(file);
+    if (seen?.stamp === stamp) return seen.rev !== revision;
+    const disk = await readDiskBook(file, historyFor(userDataDir, id));
+    if (!disk) return false;
+    seenFiles.set(file, { stamp, rev: disk.rev });
+    return disk.rev !== revision;
+  } catch {
+    return false;
+  }
+}
+
+/** Looks whether another Mac changed the open book. Never writes in the shared folder. */
+export async function refreshBookFromFolder(
+  folderRoot: string,
+  project: SavedBookProject,
+  opts: { userDataDir: string; ask?: AskConflict },
+): Promise<BookRefresh | null> {
+  const mineRev = project.revision;
+  if (!mineRev) return null;
+  return serializeFolderWrite(async () => {
+    const folder = await findBookFolder(folderRoot, project.id);
+    if (!folder) return null;
+    const history = historyFor(opts.userDataDir, project.id);
+    const disk = await readDiskBook(path.join(folder, 'book.json'), history);
+    if (!disk || disk.rev === mineRev) return null;
+    const { diskIsOlder } = await history.commonStart(mineRev, disk);
+    if (diskIsOlder) return null;
+    const { merged } = await reconcile(folderRoot, history, project, mineRev, disk, opts.ask);
+    await history.remember(disk.rev, disk.hash, disk.project, false);
+    return { revision: disk.rev, merged, needsSave: !sameBookContent(merged, disk.project) };
+  });
+}
+
 async function saveBookToFolderUnlocked(
   folderRoot: string,
   project: SavedBookProject,
@@ -300,10 +490,25 @@ async function saveBookToFolderUnlocked(
     voice?: ManifestVoice;
     appVersion?: string;
     userDataDir?: string;
+    ask?: AskConflict;
   },
-): Promise<LibraryBookSummary> {
-  const normalized = await normalizeSavedBookProject(project, opts?.catalogCacheDir);
+): Promise<SavedBookResult> {
+  let normalized = await normalizeSavedBookProject(project, opts?.catalogCacheDir);
   const folder = await ensureBookFolder(folderRoot, normalized);
+  const history = opts?.userDataDir ? historyFor(opts.userDataDir, normalized.id) : null;
+  let ancestors: string[] = [];
+  let changedElsewhere = false;
+  if (history) {
+    const mineRev = project.revision;
+    const disk = await readDiskBook(path.join(folder, 'book.json'), history);
+    ancestors = extendHistory(disk?.ancestors, mineRev, disk?.rev);
+    if (disk && mineRev && disk.rev !== mineRev) {
+      const result = await reconcile(folderRoot, history, normalized, mineRev, disk, opts?.ask);
+      normalized = { ...result.merged, savedAt: normalized.savedAt };
+      ancestors = result.ancestors;
+      changedElsewhere = true;
+    }
+  }
   const existingManifest = await readManifest(folder);
   const voice = opts?.voice ?? existingManifest?.voice ?? defaultVoiceFromProject(normalized);
   const audio = existingManifest?.audio ?? [];
@@ -316,10 +521,15 @@ async function saveBookToFolderUnlocked(
   });
 
   const { lastLineIndex, ...bookWithoutPosition } = normalized;
-  await writeFileAtomic(
-    path.join(folder, 'book.json'),
-    JSON.stringify(bookWithoutPosition, null, 2),
-  );
+  let revision: string | undefined;
+  if (history) {
+    revision = await writeRevision(folder, history, normalized, ancestors);
+  } else {
+    await writeFileAtomic(
+      path.join(folder, 'book.json'),
+      JSON.stringify(bookWithoutPosition, null, 2),
+    );
+  }
   await writeFileAtomic(
     path.join(folder, 'manifest.json'),
     JSON.stringify(manifest, null, 2),
@@ -339,7 +549,11 @@ async function saveBookToFolderUnlocked(
     }
   }
   setCachedBookFolder(folderRoot, normalized.id, folder);
-  return buildLibrarySummary({ ...normalized, lastLineIndex });
+  return {
+    ...buildLibrarySummary({ ...normalized, lastLineIndex }),
+    ...(revision ? { revision } : {}),
+    ...(changedElsewhere ? { merged: normalized } : {}),
+  };
 }
 
 export async function saveBookToFolder(
@@ -350,8 +564,9 @@ export async function saveBookToFolder(
     voice?: ManifestVoice;
     appVersion?: string;
     userDataDir?: string;
+    ask?: AskConflict;
   },
-): Promise<LibraryBookSummary> {
+): Promise<SavedBookResult> {
   return serializeFolderWrite(() => saveBookToFolderUnlocked(folderRoot, project, opts));
 }
 
@@ -394,10 +609,21 @@ export async function listBooksInFolder(
 export async function loadBookFromFolder(
   folderRoot: string,
   id: string,
+  opts?: { userDataDir?: string; ask?: AskConflict },
 ): Promise<SavedBookProject> {
   const folder = await findBookFolder(folderRoot, id);
   if (!folder) {
     throw new Error('ライブラリの本が見つかりません。');
+  }
+  if (opts?.userDataDir) {
+    const userDataDir = opts.userDataDir;
+    const opened = await serializeFolderWrite(() =>
+      openBookFile(folderRoot, folder, id, userDataDir, opts.ask),
+    );
+    if (opened) {
+      const position = await readNewestPosition(folder);
+      return position !== undefined ? { ...opened, lastLineIndex: position } : opened;
+    }
   }
   let raw: string;
   try {
@@ -635,7 +861,17 @@ export async function importAudioFromBookFolder(
   const manifest = await readManifest(folder);
   if (!manifest) return { imported: 0, cached: 0, missing: 0 };
   const folderResolved = path.resolve(folder);
-  const audio = Array.isArray(manifest.audio) ? manifest.audio : [];
+  const listed = Array.isArray(manifest.audio) ? manifest.audio : [];
+  // Two Macs preparing audio can overwrite each other's list: the recordings themselves are there.
+  const listedKeys = new Set(listed.map((item) => item?.key));
+  const unlisted = (await fs.readdir(path.join(folder, AUDIO_DIR_NAME)).catch(() => []))
+    .filter((name) => /^[0-9a-f]{32}\.mp3$/.test(name) && !listedKeys.has(name.slice(0, -4)))
+    .map((name) => ({
+      lineIndex: -1,
+      key: name.slice(0, -4),
+      file: `${AUDIO_DIR_NAME}/${name}`,
+    }));
+  const audio = [...listed, ...unlisted];
   const seenKeys = new Set<string>();
   let imported = 0;
   let cached = 0;

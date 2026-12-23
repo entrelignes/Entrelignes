@@ -378,6 +378,8 @@ export async function exportBookPackage(opts: {
 
     const bookForPackage = { ...project };
     delete bookForPackage.lastLineIndex;
+    delete bookForPackage.revision;
+    delete bookForPackage.history;
     zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
     zip.addFile('book.json', Buffer.from(JSON.stringify(bookForPackage, null, 2), 'utf8'));
 
@@ -532,6 +534,8 @@ export async function importBookPackage(opts: {
     ? { ...project, id, document: nextDocument }
     : { ...project, document: nextDocument };
   delete nextProject.lastLineIndex;
+  delete nextProject.revision;
+  delete nextProject.history;
   await save(nextProject);
 
   const noteEntries: Array<{ lang: string; text: string }> = [];

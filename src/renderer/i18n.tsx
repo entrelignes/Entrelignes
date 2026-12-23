@@ -787,6 +787,7 @@ export const JA_MESSAGES = {
   'editor.goToLinePlaceholder': '行番号',
   'editor.furtherPosition': '前回は {line} 行目（{machine}）まで読んでいました',
   'editor.goThere': 'そこへ移動',
+  'notice.bookRefreshed': 'もう一方の Mac で行われた変更を取り込みました。',
   'editor.wereAtLine': '先ほどは {line} 行目を読んでいました',
   'wizard.keepsTranslated': 'すでに翻訳済みの行はそのまま残し、足りない行だけを翻訳します。翻訳し直すには「本の設定」を使ってください。',
   'editor.dismiss': '閉じる',
@@ -1619,6 +1620,7 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'editor.goToLinePlaceholder': 'Line number',
   'editor.furtherPosition': 'You were further: line {line} ({machine})',
   'editor.goThere': 'Go there',
+  'notice.bookRefreshed': 'Updated with the changes made on your other Mac.',
   'editor.wereAtLine': 'You were at line {line}',
   'wizard.keepsTranslated':
     'Lines that are already translated are kept; only missing lines are translated. To redo a translation, use Book settings.',

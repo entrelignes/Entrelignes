@@ -94,6 +94,7 @@ import {
 import { normalizeTheme } from './themes';
 import { findFurtherPosition } from '@shared/bookmarks';
 import { isPlaybackSpeed, voiceSettingsForBook } from '@shared/bookVoice';
+import { mergeProjects, sameContent } from '@shared/bookMerge';
 import { archiveReplacedTranslations } from '@shared/bookVersions';
 import {
   lookupLearnerReading,
@@ -918,6 +919,8 @@ export default function App() {
 
   // 最新の状態を非同期再生ループから参照するための Ref
   const documentRef = useRef<AozoraDocument | null>(null);
+  /** The version of the shared book file that the open book was made from. */
+  const bookRevisionRef = useRef<{ id: string; revision?: string } | null>(null);
   const [playbackSpeed, setPlaybackSpeed] = usePersistedState<number>(
     'entrelignes:playback-speed',
     1,
@@ -1210,6 +1213,9 @@ export default function App() {
       dialogueVoiceId: settings.dialogueVoiceId,
       speedScale: settings.speedScale,
     };
+    if (bookRevisionRef.current?.id === doc.id && bookRevisionRef.current.revision) {
+      project.revision = bookRevisionRef.current.revision;
+    }
     const readingPosition = bookmarkIndexRef.current ?? playingIndexRef.current;
     if (
       readingPositionChangedRef.current &&
@@ -1221,42 +1227,129 @@ export default function App() {
     return project;
   }, []);
 
-  const saveCurrentToLibrary = useCallback(
-    async (options?: { silent?: boolean }): Promise<boolean> => {
-      const doc = documentRef.current;
-      if (!doc) return true;
-      setSavingLibrary(true);
-      setErrorMessage(null);
-      try {
-        const settings = voiceSettingsRef.current;
-        const project = buildCurrentProject();
-        if (!project) return true;
-        const { audio, voice } = buildAudioPayloadForProject(project);
-        await window.aozoraApi.saveLibraryBook(project, audio, voice);
-        saveLastOpenedBook({ kind: 'library', id: project.id });
-        // 保存している間に編集が入っていたら、その編集はまだ保存されていないので「未保存」のままにする
-        const unchangedDuringSave =
-          documentRef.current === doc &&
-          charactersRef.current === project.characters &&
-          bookDictionaryRef.current === project.dictionary &&
-          voiceSettingsRef.current.characterVoiceMap === settings.characterVoiceMap;
-        if (unchangedDuringSave) setHasUnsavedChanges(false);
-        await refreshLibrary();
-        if (!options?.silent) {
-          setInfoMessage({ key: 'notice.savedLibrary', params: { title: doc.title } });
-        }
-        return true;
-      } catch (err) {
-        setErrorMessage(
-          err instanceof Error ? err.message : { key: 'notice.saveFailed' },
-        );
-        return false;
-      } finally {
-        setSavingLibrary(false);
+  /** Takes over what the other Mac changed, without losing what was done here meanwhile. */
+  const applyMergedBook = useCallback(
+    (sent: SavedBookProject, merged: SavedBookProject): boolean => {
+      const current = buildCurrentProject();
+      if (!current || current.id !== sent.id) return false;
+      const next = mergeProjects(sent, current, merged, 'mine').merged;
+      const changed = next.document !== documentRef.current;
+      if (changed) {
+        documentRef.current = next.document;
+        setDocument(next.document);
       }
+      if (!sameContent(next.characters, charactersRef.current)) {
+        charactersRef.current = next.characters;
+        setCharacters(next.characters);
+      }
+      if (!sameContent(next.dictionary, bookDictionaryRef.current)) {
+        bookDictionaryRef.current = next.dictionary;
+        setBookDictionary(next.dictionary);
+      }
+      if (
+        next.engine !== current.engine ||
+        next.voiceId !== current.voiceId ||
+        (next.dialogueVoiceId ?? null) !== (current.dialogueVoiceId ?? null)
+      ) {
+        applyBookVoice(next);
+      }
+      return changed;
     },
-    [buildAudioPayloadForProject, buildCurrentProject, refreshLibrary],
+    [applyBookVoice, buildCurrentProject],
   );
+
+  /** Saves and refreshes of the open book go one after the other, each from the last version. */
+  const bookFileChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const inBookFileOrder = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const result = bookFileChainRef.current.then(task, task);
+    bookFileChainRef.current = result.catch(() => undefined);
+    return result;
+  }, []);
+
+  const saveCurrentToLibrary = useCallback(
+    (options?: { silent?: boolean }): Promise<boolean> =>
+      inBookFileOrder(async () => {
+        const doc = documentRef.current;
+        if (!doc) return true;
+        setSavingLibrary(true);
+        setErrorMessage(null);
+        try {
+          const settings = voiceSettingsRef.current;
+          const project = buildCurrentProject();
+          if (!project) return true;
+          const { audio, voice } = buildAudioPayloadForProject(project);
+          const result = await window.aozoraApi.saveLibraryBook(project, audio, voice);
+          saveLastOpenedBook({ kind: 'library', id: project.id });
+          // 保存している間に編集が入っていたら、その編集はまだ保存されていないので「未保存」のままにする
+          const unchangedDuringSave =
+            documentRef.current === doc &&
+            charactersRef.current === project.characters &&
+            bookDictionaryRef.current === project.dictionary &&
+            voiceSettingsRef.current.characterVoiceMap === settings.characterVoiceMap;
+          if (documentRef.current?.id === project.id) {
+            if (result.merged) applyMergedBook(project, result.merged);
+            bookRevisionRef.current = { id: project.id, revision: result.revision };
+          }
+          if (unchangedDuringSave) setHasUnsavedChanges(false);
+          await refreshLibrary();
+          if (!options?.silent) {
+            setInfoMessage({ key: 'notice.savedLibrary', params: { title: doc.title } });
+          }
+          return true;
+        } catch (err) {
+          setErrorMessage(err instanceof Error ? err.message : { key: 'notice.saveFailed' });
+          return false;
+        } finally {
+          setSavingLibrary(false);
+        }
+      }),
+    [
+      applyMergedBook,
+      buildAudioPayloadForProject,
+      buildCurrentProject,
+      inBookFileOrder,
+      refreshLibrary,
+    ],
+  );
+
+  // While a book is open, take over the changes that another Mac makes to it.
+  useEffect(() => {
+    const id = document?.id;
+    if (view !== 'reader' || !id) return;
+    let alive = true;
+    let checking = false;
+    const check = async () => {
+      const known = bookRevisionRef.current;
+      if (checking || !known?.revision || known.id !== id) return;
+      checking = true;
+      try {
+        if (!(await window.aozoraApi.isLibraryBookChanged(id, known.revision))) return;
+        await inBookFileOrder(async () => {
+          const project = buildCurrentProject();
+          if (!alive || !project?.revision || project.id !== id) return;
+          const refresh = await window.aozoraApi.refreshLibraryBook(project);
+          if (!refresh || documentRef.current?.id !== id) return;
+          const changed = applyMergedBook(project, refresh.merged);
+          bookRevisionRef.current = { id, revision: refresh.revision };
+          if (refresh.needsSave) setHasUnsavedChanges(true);
+          if (changed) setInfoMessage({ key: 'notice.bookRefreshed' });
+        });
+      } catch {
+        // The next check tries again; saving combines the versions anyway.
+      } finally {
+        checking = false;
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), 15_000);
+    const onFocus = () => void check();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [view, document?.id, applyMergedBook, buildCurrentProject, inBookFileOrder]);
 
   const triggerAutosave = useCallback((): Promise<void> => {
     if (autosaveRunningRef.current) {
@@ -1681,6 +1774,7 @@ export default function App() {
               .listLibraryPositions(lastBook.id)
               .catch(() => [] as ReadingPosition[]);
             if (restoreSeq !== loadSeqRef.current) return;
+            bookRevisionRef.current = { id: project.id, revision: project.revision };
             setDocument(project.document);
             // しおりは再生のたびに更新される最新の位置。プロジェクト内の
             // lastLineIndex は保存時点の位置なので、しおりを優先する
@@ -3419,6 +3513,7 @@ export default function App() {
 
   const resetForNewDocument = (doc: AozoraDocument, markUnsaved = false) => {
     clearAudioCache();
+    bookRevisionRef.current = null;
     documentRef.current = doc;
     setDocument(doc);
     const loadedBookDict = loadBookDictionaryForDoc(doc);
@@ -3732,6 +3827,7 @@ export default function App() {
           .catch(() => [] as ReadingPosition[]);
         if (seq !== loadSeqRef.current) return;
         clearAudioCache();
+        bookRevisionRef.current = { id: project.id, revision: project.revision };
         setDocument(project.document);
         const newestPosition = positions[0];
         const lastRead = newestPosition?.lastLineIndex ?? project.lastLineIndex;

@@ -652,6 +652,7 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'editor.goToLinePlaceholder': 'Numéro de ligne',
   'editor.furtherPosition': 'Vous étiez plus loin : ligne {line} ({machine})',
   'editor.goThere': 'Y aller',
+  'notice.bookRefreshed': 'Mis à jour avec les changements faits sur votre autre Mac.',
   'editor.wereAtLine': 'Vous étiez à la ligne {line}',
   'wizard.engineSuggested': 'Proposé pour ces langues ; vous pouvez en changer.',
   'wizard.keepsTranslated':

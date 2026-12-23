@@ -749,6 +749,23 @@ export interface SavedBookProject {
   speedScale?: number;
   /** しおり（前回再生していた行インデックス） */
   lastLineIndex?: number;
+  /** Which version of the shared file this is; on saving, the version it was made from. */
+  revision?: string;
+  /** Earlier versions this one comes from, oldest first. Used to combine the work of two Macs. */
+  history?: string[];
+}
+
+export interface SavedBookResult extends LibraryBookSummary {
+  revision?: string;
+  /** Present when the other Mac had changed the book: both versions combined. */
+  merged?: SavedBookProject;
+}
+
+export interface BookRefresh {
+  revision: string;
+  merged: SavedBookProject;
+  /** The combined version holds something that is not in the shared file yet. */
+  needsSave: boolean;
 }
 
 export interface LibraryBookSummary {
@@ -985,7 +1002,11 @@ export interface AozoraApi {
     project: SavedBookProject,
     audio?: BookAudioItem[],
     voice?: ManifestVoice,
-  ) => Promise<LibraryBookSummary>;
+  ) => Promise<SavedBookResult>;
+  /** Quick check: did another Mac change the open book since this revision? */
+  isLibraryBookChanged: (id: string, revision: string) => Promise<boolean>;
+  /** Changes made to the open book by another Mac, combined with this one; null = none. */
+  refreshLibraryBook: (project: SavedBookProject) => Promise<BookRefresh | null>;
   loadLibraryBook: (id: string) => Promise<SavedBookProject>;
   deleteLibraryBook: (id: string) => Promise<void>;
   /** 保存済みの本の再生位置だけを更新する（閉じても続きから読めるように） */

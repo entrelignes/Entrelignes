@@ -118,6 +118,7 @@ import {
   saveImportedBookmarks,
 } from './services/bookmarkStore';
 import { getMachineName } from './services/machineName';
+import type { AskConflict } from './services/bookHistory';
 import { loadAppSettings, setLibraryFolder as saveLibraryFolderSetting } from './services/appSettings';
 import {
   copyBooksToFolder,
@@ -128,6 +129,8 @@ import {
   listBooksInFolder,
   listPositionsInFolder,
   loadBookFromFolder,
+  isBookChangedInFolder,
+  refreshBookFromFolder,
   saveBookToFolder,
   updatePositionInFolder,
   type CopyBooksAudioByBook,
@@ -1174,6 +1177,70 @@ function registerIpcHandlers() {
     await writeNote(await resolveBookNotesDir(bookId), lang, text);
   });
 
+  // Both Macs changed the same lines: the only case in which the reader has to choose.
+  const askWhichVersion: AskConflict = async (conflicts, project) => {
+    const count = conflicts.lines.length;
+    const text = {
+      ja: [
+        '「{title}」は2台の Mac で同時に変更されました。',
+        count > 0
+          ? '{count} 行が両方で別々に変更されています。それ以外の変更はすべて統合しました。どちらを残しますか？'
+          : '声や辞書などの設定が両方で変更されています。それ以外の変更はすべて統合しました。どちらを残しますか？',
+        'もう一方はライブラリフォルダの .trash に保存されます。',
+        'この Mac の版',
+        'もう一方の Mac の版',
+      ],
+      fr: [
+        '« {title} » a été modifié sur deux Mac en même temps.',
+        count > 0
+          ? '{count} ligne(s) ont été modifiées différemment des deux côtés. Tout le reste a été réuni. Quelle version de ces lignes garder ?'
+          : 'Un réglage du livre (voix, dictionnaire…) a été modifié différemment des deux côtés. Tout le reste a été réuni. Lequel garder ?',
+        'L’autre version est conservée dans le dossier .trash de la bibliothèque.',
+        'Celle de ce Mac',
+        'Celle de l’autre Mac',
+      ],
+    }[currentLocale as 'ja' | 'fr'] ?? [
+      '“{title}” was changed on two Macs at the same time.',
+      count > 0
+        ? '{count} line(s) were changed differently on both. Everything else has been combined. Which version of these lines do you want to keep?'
+        : 'A setting of the book (voice, dictionary…) was changed differently on both. Everything else has been combined. Which one do you want to keep?',
+      'The other version is kept in the .trash folder of the library.',
+      'This Mac’s',
+      'The other Mac’s',
+    ];
+    const options = {
+      type: 'question' as const,
+      message: text[0].replace('{title}', project.document.title),
+      detail: `${text[1].replace('{count}', String(count))}\n\n${text[2]}`,
+      buttons: [text[3], text[4]],
+      defaultId: 0,
+      cancelId: 0,
+      // Nobody there (book prepared overnight): go on with this Mac's; the other is kept aside.
+      signal: AbortSignal.timeout(5 * 60_000),
+    };
+    const answer = mainWindow
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options);
+    diagLog(
+      `book changed on two Macs: ${count} lines, ${conflicts.other.join('+') || 'no setting'}, kept ${answer.response === 1 ? 'the other' : 'this Mac'}`,
+    );
+    return answer.response === 1 ? 'theirs' : 'mine';
+  };
+
+  let lastAudioRefresh = 0;
+  const importSharedAudio = (folder: string, id: string) => {
+    void importAudioFromBookFolder(folder, id, {
+      cacheDir: getAudioCacheDir(),
+      onProgress: (progress) => {
+        if (progress.done === progress.total || progress.done % 50 === 0) {
+          diagLog(`library audio import ${progress.done}/${progress.total}`);
+        }
+      },
+    }).catch((err) => {
+      diagLog(`library audio import failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  };
+
   const libraryRouter = {
     list: async () => {
       const folder = await getLibraryFolder();
@@ -1197,6 +1264,7 @@ function registerIpcHandlers() {
           voice: manifestVoice,
           appVersion: app.getVersion(),
           userDataDir: getUserData(),
+          ask: askWhichVersion,
         });
         try {
           const bookFolder = await findBookFolder(folder, project.id);
@@ -1226,17 +1294,12 @@ function registerIpcHandlers() {
     load: async (id: string) => {
       const folder = await getLibraryFolder();
       if (folder) {
-        const project = await loadBookFromFolder(folder, id);
-        void importAudioFromBookFolder(folder, id, {
-          cacheDir: getAudioCacheDir(),
-          onProgress: (progress) => {
-            if (progress.done === progress.total || progress.done % 50 === 0) {
-              diagLog(`library audio import ${progress.done}/${progress.total}`);
-            }
-          },
-        }).catch((err) => {
-          diagLog(`library audio import failed: ${err instanceof Error ? err.message : String(err)}`);
+        const project = await loadBookFromFolder(folder, id, {
+          userDataDir: getUserData(),
+          ask: askWhichVersion,
         });
+        lastAudioRefresh = Date.now();
+        importSharedAudio(folder, id);
         return project;
       }
       return loadLibraryBook(getLibraryDir(), id);
@@ -1305,6 +1368,26 @@ function registerIpcHandlers() {
       return libraryRouter.save(project, audio, voice);
     },
   );
+
+  ipcMain.handle('library:isChanged', async (_event, id: unknown, revision: unknown) => {
+    const folder = await getLibraryFolder();
+    if (!folder || typeof id !== 'string' || typeof revision !== 'string') return false;
+    // Recordings made by the other Mac while the book is open here.
+    if (Date.now() - lastAudioRefresh > 3 * 60_000) {
+      lastAudioRefresh = Date.now();
+      importSharedAudio(folder, id);
+    }
+    return isBookChangedInFolder(folder, id, revision, getUserData());
+  });
+
+  ipcMain.handle('library:refresh', async (_event, project: SavedBookProject) => {
+    const folder = await getLibraryFolder();
+    if (!folder || !project?.id || !project.document) return null;
+    return refreshBookFromFolder(folder, project, {
+      userDataDir: getUserData(),
+      ask: askWhichVersion,
+    });
+  });
 
   ipcMain.handle('library:load', async (_event, id: string) => {
     return libraryRouter.load(id);
