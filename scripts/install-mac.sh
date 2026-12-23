@@ -7,7 +7,7 @@ set -e
 cd "${0:A:h}/.."
 APP="Entrelignes.app"
 LOG="${TMPDIR:-/tmp}/entrelignes-build.log"
-export NODE_ENV=development CSC_IDENTITY_AUTO_DISCOVERY=false
+export CSC_IDENTITY_AUTO_DISCOVERY=false
 
 [[ "$(uname -m)" == "arm64" ]] || { echo "This app needs an Apple Silicon Mac."; exit 1; }
 command -v node >/dev/null || { echo "Node.js is missing. Install it with: brew install node"; exit 1; }
@@ -29,7 +29,7 @@ fi
 [[ -x node_modules/ffmpeg-static/ffmpeg ]] || (cd node_modules/ffmpeg-static && node install.js)
 
 echo "Building…"
-npm run dist:dir > "$LOG" 2>&1 || { echo "Build failed, see $LOG"; exit 1; }
+NODE_ENV=production npm run dist:dir > "$LOG" 2>&1 || { echo "Build failed, see $LOG"; exit 1; }
 
 running() { pgrep -f "^/Applications/$APP/Contents/MacOS" >/dev/null; }
 osascript -e 'tell application id "net.benoitcollins.entrelignes" to quit' >/dev/null 2>&1 || true

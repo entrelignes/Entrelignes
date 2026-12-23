@@ -574,9 +574,16 @@ function loadDisplaySettings(): DisplaySettings {
   }
 }
 
-const DEFAULT_VOICE_SETTINGS: TtsVoiceSettings = {
+/** What books carry when nobody chose a voice for them (the first default, needs VOICEVOX). */
+const UNCHOSEN_BOOK_VOICE: Pick<TtsVoiceSettings, 'engine' | 'voiceId'> = {
   engine: 'voicevox',
   voiceId: '3',
+};
+
+/** Works on a new Mac with nothing installed; the voice then follows the language of the book. */
+const DEFAULT_VOICE_SETTINGS: TtsVoiceSettings = {
+  engine: 'edge-tts',
+  voiceId: 'ja-JP-NanamiNeural',
   dialogueVoiceId: null,
   characterVoiceMap: {},
   speedScale: 1.0,
@@ -1119,7 +1126,7 @@ export default function App() {
           prev,
           project,
           (engine) => VALID_ENGINE_IDS.has(engine),
-          DEFAULT_VOICE_SETTINGS,
+          UNCHOSEN_BOOK_VOICE,
         ),
       );
       const engine = voiceSettingsRef.current.engine;

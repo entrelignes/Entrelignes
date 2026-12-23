@@ -1,0 +1,56 @@
+ENTRELIGNES - private test version
+==================================
+For Macs with an Apple chip (M1 or later). Please do not pass it on yet.
+
+1. Drag Entrelignes onto the Applications folder.
+2. Open it from Applications. macOS says "Entrelignes" Not Opened.
+   Click Done (not Move to Trash).
+3. Apple menu > System Settings > Privacy & Security. Scroll down to
+   Security and click Open Anyway, then confirm with your password.
+   This is needed once. The warning appears because the app is not
+   registered with Apple's paid developer programme.
+4. A short guide opens. Every step can be skipped.
+   With 8 GB of memory, choose the online voices and do not download
+   the large models.
+
+To remove it: drag Entrelignes from Applications to the Trash.
+Something wrong or unclear? Tell Benoit what you were doing, your Mac
+model and its memory (Apple menu > About This Mac).
+
+
+FRANÇAIS
+--------
+Version d'essai privée, pour les Mac à puce Apple (M1 ou plus récente).
+Merci de ne pas la transmettre pour l'instant.
+
+1. Faites glisser Entrelignes sur le dossier Applications.
+2. Ouvrez-la depuis Applications. macOS affiche : Élément « Entrelignes »
+   non ouvert. Cliquez sur Terminé (et non sur Placer dans la corbeille).
+3. Menu Pomme > Réglages Système > Confidentialité et sécurité. Descendez
+   jusqu'à Sécurité, cliquez sur Ouvrir quand même, puis confirmez avec
+   votre mot de passe. À faire une seule fois.
+4. Un court guide s'ouvre. Chaque étape peut être passée.
+   Avec 8 Go de mémoire, choisissez les voix en ligne et ne téléchargez
+   pas les grands modèles.
+
+Un problème ? Dites à Benoit ce que vous faisiez, ainsi que le modèle et
+la mémoire de votre Mac (menu Pomme > À propos de ce Mac).
+
+
+日本語
+------
+非公開の試用版です。Appleチップ（M1以降）のMac用です。
+今はまだ、ほかの人に渡さないでください。
+
+1. Entrelignesを「アプリケーション」フォルダへドラッグします。
+2. 「アプリケーション」から開きます。「“Entrelignes”は開いていません」と
+   表示されたら、「完了」を押します（「ゴミ箱に入れる」ではありません）。
+3. アップルメニュー >「システム設定」>「プライバシーとセキュリティ」を開き、
+   「セキュリティ」まで下がって「このまま開く」を押し、パスワードで確認します。
+   この操作は一度だけです。
+4. 短いガイドが開きます。どの手順も飛ばせます。
+   メモリが8 GBの場合は、オンライン音声を選び、大きなモデルは
+   ダウンロードしないでください。
+
+問題があれば、何をしていたときか、Macの機種とメモリ（アップルメニュー >
+「このMacについて」）をBenoitに知らせてください。
