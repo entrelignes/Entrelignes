@@ -99,6 +99,8 @@ export interface DisplaySettings {
   lineNumbers?: LineNumbersMode;
   /** ホバー読みの吹き出しに学習者辞書の意味も表示する（未設定なら表示する） */
   showHoverGloss?: boolean;
+  /** Language of the word meanings in books that are not Japanese ('' or absent = as the translation). */
+  hoverGlossLang?: string;
   displayToolbarCollapsed?: boolean;
   /** フローティング操作ウィンドウの位置（px。未設定なら右下に表示） */
   floatingControlsX?: number;
@@ -936,6 +938,8 @@ export interface WordLookupResult {
   gloss: string;
   rows: Array<[string, string]>;
   alsoLemmas?: string[];
+  /** Other words with this same spelling: "trompe" is a noun and a form of "tromper". */
+  also?: Array<{ lemma: string; gloss: string; rows: Array<[string, string]> }>;
 }
 
 export interface AozoraApi {
@@ -1089,7 +1093,11 @@ export interface AozoraApi {
   downloadSudachiFullDict: () => Promise<SudachiStatus>;
   cancelSudachiDownload: () => Promise<void>;
   onSudachiProgress: (listener: (progress: SudachiDownloadProgress) => void) => () => void;
-  lookupWord: (src: string, word: string) => Promise<WordLookupResult | null>;
+  lookupWord: (
+    src: string,
+    word: string,
+    glossPref?: string[],
+  ) => Promise<WordLookupResult | null>;
   listWordDictionaries: () => Promise<WordDictionaryInfo[]>;
 }
 

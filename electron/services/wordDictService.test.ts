@@ -180,4 +180,53 @@ describe('wordDictService', () => {
     expect(res?.lemma).toBe('aller');
     expect(res?.alsoLemmas).toEqual(['missing', 'aller2']);
   });
+
+  it('explains in the preferred language, and falls back word by word', async () => {
+    writeDict('fr-ja', {
+      v: 1,
+      src: 'fr',
+      gloss: 'ja',
+      formsFrom: 'en',
+      entries: { cheval: [['noun', '馬']] },
+    });
+    setDictionaryDirs([dir]);
+    expect(await lookupWord('fr', 'chevaux', ['ja', 'en'])).toMatchObject({
+      lemma: 'cheval',
+      viaForm: 'chevaux',
+      gloss: 'ja',
+      rows: [['noun', '馬']],
+    });
+    expect((await lookupWord('fr', 'chevaux', ['en', 'ja']))?.rows).toEqual([['noun', 'horse']]);
+    expect(await lookupWord('fr', 'belle', ['ja', 'en'])).toMatchObject({
+      lemma: 'beau',
+      gloss: 'en',
+    });
+    expect(await lookupWord('fr', 'zzzz', ['ja', 'en'])).toBeNull();
+  });
+
+  it('shows a noun and the verb that share a spelling', async () => {
+    writeDict('fr-en', {
+      v: 1,
+      src: 'fr',
+      gloss: 'en',
+      entries: { trompe: [['noun', 'trunk']], tromper: [['verb', 'to deceive']] },
+      forms: { trompe: ['tromper'] },
+    });
+    writeDict('fr-ja', {
+      v: 1,
+      src: 'fr',
+      gloss: 'ja',
+      formsFrom: 'en',
+      entries: { trompe: [['noun', '象の鼻']], tromper: [['verb', 'だます']] },
+    });
+    setDictionaryDirs([dir]);
+    expect(await lookupWord('fr', 'trompe', ['ja', 'en'])).toMatchObject({
+      lemma: 'trompe',
+      rows: [['noun', '象の鼻']],
+      also: [{ lemma: 'tromper', gloss: 'ja', rows: [['verb', 'だます']] }],
+    });
+    expect((await lookupWord('fr', 'trompe', ['en']))?.also?.[0].rows).toEqual([
+      ['verb', 'to deceive'],
+    ]);
+  });
 });

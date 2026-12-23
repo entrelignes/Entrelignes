@@ -314,7 +314,8 @@ const api: AozoraApi = {
   },
   downloadSudachiFullDict: () => ipcRenderer.invoke('sudachi:downloadFull'),
   cancelSudachiDownload: () => ipcRenderer.invoke('sudachi:cancelDownload'),
-  lookupWord: (src: string, word: string) => ipcRenderer.invoke('dict:lookup', src, word),
+  lookupWord: (src: string, word: string, glossPref?: string[]) =>
+    ipcRenderer.invoke('dict:lookup', src, word, glossPref),
   listWordDictionaries: () => ipcRenderer.invoke('dict:list'),
   onSudachiProgress: (listener) => {
     const handler = (

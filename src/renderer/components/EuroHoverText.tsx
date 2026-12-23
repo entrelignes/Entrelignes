@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { posLabel } from '@shared/hoverGloss';
 import type { WordLookupResult } from '@shared/types';
 import { useI18n } from '../i18n';
 import { SpeakWordContext } from '../speakWordContext';
@@ -7,7 +8,38 @@ import { useHoverTip } from '../useHoverTip';
 
 const lookupCache = new Map<string, WordLookupResult | null>();
 
-const EuroHoverWord: React.FC<{ word: string; lang: string }> = ({ word, lang }) => {
+const WordRows: React.FC<{ rows: Array<[string, string]>; gloss: string }> = ({ rows, gloss }) =>
+  rows.length === 0 ? null : (
+    <>
+      {rows.map(([pos, meaning], idx) => {
+        const label = posLabel(pos, gloss);
+        return (
+          <span key={idx} style={{ display: 'block' }}>
+            {label && (
+              <span
+                style={{
+                  fontVariant: 'small-caps',
+                  fontSize: '0.85em',
+                  color: 'rgb(148 163 184)',
+                  marginRight: '0.3em',
+                }}
+              >
+                {label}
+              </span>
+            )}
+            {label ? '· ' : ''}
+            {meaning}
+          </span>
+        );
+      })}
+    </>
+  );
+
+const EuroHoverWord: React.FC<{ word: string; lang: string; glossPref: string }> = ({
+  word,
+  lang,
+  glossPref,
+}) => {
   const { locale } = useI18n();
   const speakWord = useContext(SpeakWordContext);
   const { wordRef, tipRef, tipPos, openTip, cancelClose, scheduleClose } = useHoverTip();
@@ -27,7 +59,7 @@ const EuroHoverWord: React.FC<{ word: string; lang: string }> = ({ word, lang })
     hoverRef.current = true;
     cancelClose();
     clearTimer();
-    const key = `${lang}:${word}`;
+    const key = `${lang}:${glossPref}:${word}`;
     timerRef.current = window.setTimeout(() => {
       timerRef.current = undefined;
       void (async () => {
@@ -36,7 +68,7 @@ const EuroHoverWord: React.FC<{ word: string; lang: string }> = ({ word, lang })
           res = lookupCache.get(key) ?? null;
         } else {
           try {
-            res = await window.aozoraApi.lookupWord(lang, word);
+            res = await window.aozoraApi.lookupWord(lang, word, glossPref.split(','));
           } catch {
             res = null;
           }
@@ -131,24 +163,15 @@ const EuroHoverWord: React.FC<{ word: string; lang: string }> = ({ word, lang })
                 </button>
               )}
             </span>
-            {result.rows.length > 0 && (
+            {(result.rows.length > 0 || result.also) && (
               <span className="aozora-hover-tip-gloss">
-                {result.rows.map(([pos, gloss], idx) => (
-                  <span key={idx} style={{ display: 'block' }}>
-                    {pos && (
-                      <span
-                        style={{
-                          fontVariant: 'small-caps',
-                          fontSize: '0.85em',
-                          color: 'rgb(148 163 184)',
-                          marginRight: '0.3em',
-                        }}
-                      >
-                        {pos}
-                      </span>
-                    )}
-                    {pos ? '· ' : ''}
-                    {gloss}
+                <WordRows rows={result.rows} gloss={result.gloss} />
+                {result.also?.map((other) => (
+                  <span key={other.lemma} style={{ display: 'block', marginTop: '0.4em' }}>
+                    <span style={{ display: 'block', fontWeight: 600, color: 'var(--text)' }}>
+                      {other.lemma}
+                    </span>
+                    <WordRows rows={other.rows} gloss={other.gloss} />
                   </span>
                 ))}
               </span>
@@ -160,13 +183,18 @@ const EuroHoverWord: React.FC<{ word: string; lang: string }> = ({ word, lang })
   );
 };
 
-export const EuroHoverText: React.FC<{ text: string; lang: string }> = ({ text, lang }) => {
+export const EuroHoverText: React.FC<{
+  text: string;
+  lang: string;
+  /** Languages for the meanings, best first, separated by commas. */
+  glossPref: string;
+}> = ({ text, lang, glossPref }) => {
   const parts = text.split(/([\p{L}\p{M}][\p{L}\p{M}'’-]*)/u);
   return (
     <>
       {parts.map((part, idx) =>
         idx % 2 === 1 ? (
-          <EuroHoverWord key={`${idx}-${part}`} word={part} lang={lang} />
+          <EuroHoverWord key={`${idx}-${part}`} word={part} lang={lang} glossPref={glossPref} />
         ) : (
           <React.Fragment key={`${idx}-t`}>{part}</React.Fragment>
         ),

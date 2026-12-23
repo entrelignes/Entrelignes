@@ -1795,9 +1795,12 @@ function registerIpcHandlers() {
     });
   });
 
-  ipcMain.handle('dict:lookup', async (_event, src: string, word: string) => {
+  ipcMain.handle('dict:lookup', async (_event, src: string, word: string, glossPref: unknown) => {
     if (typeof src !== 'string' || typeof word !== 'string') return null;
-    return lookupWord(src, word);
+    const pref = Array.isArray(glossPref)
+      ? glossPref.filter((lang): lang is string => typeof lang === 'string').slice(0, 20)
+      : undefined;
+    return lookupWord(src, word, pref);
   });
 
   ipcMain.handle('dict:list', async () => {

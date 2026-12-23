@@ -7,6 +7,8 @@ interface DictionaryData {
   v?: number;
   src?: string;
   gloss?: string;
+  /** Same words as this other dictionary of the language, which holds the inflected forms. */
+  formsFrom?: string;
   entries?: Record<string, Array<[string, string]>>;
   forms?: Record<string, string[]>;
 }
@@ -15,8 +17,9 @@ interface DiscoveredDictionary extends WordDictionaryInfo {
   filePath: string;
 }
 
-const MAX_CACHED_DICTIONARIES = 3;
+const MAX_CACHED_DICTIONARIES = 4;
 const MAX_ROWS = 3;
+const MAX_ALSO = 2;
 const DEFAULT_GLOSS_PREF = ['ja', 'en', 'fr'];
 const ELISION_PREFIXES = [
   "lorsqu'",
@@ -179,6 +182,32 @@ function directResult(
   return result;
 }
 
+/** Words of which this headword is also an inflected form. */
+function otherLemmas(dict: DictionaryData, headword: string): string[] {
+  const lemmas = Object.prototype.hasOwnProperty.call(dict.forms ?? {}, headword)
+    ? dict.forms?.[headword]
+    : undefined;
+  if (!Array.isArray(lemmas)) return [];
+  return lemmas.filter(
+    (lemma) => typeof lemma === 'string' && lemma !== headword && hasEntries(dict, lemma),
+  );
+}
+
+/** Adds the meanings of the other words, in the first of these dictionaries that has them. */
+function withOtherWords(result: WordLookupResult, dicts: DictionaryData[]): WordLookupResult {
+  const also: NonNullable<WordLookupResult['also']> = [];
+  for (const lemma of result.alsoLemmas ?? []) {
+    const dict = dicts.find((d) => hasEntries(d, lemma));
+    if (!dict || also.length >= MAX_ALSO) continue;
+    also.push({
+      lemma,
+      gloss: dict.gloss ?? '',
+      rows: (dict.entries?.[lemma] ?? []).slice(0, MAX_ROWS),
+    });
+  }
+  return also.length > 0 ? { ...result, also } : result;
+}
+
 function englishLemmaCandidates(word: string): string[] {
   const wl = word.toLowerCase();
   const out: string[] = [];
@@ -231,9 +260,9 @@ function lookupInDictionary(
       const onlyNames =
         Array.isArray(rows) && rows.length > 0 && rows.every((row) => Array.isArray(row) && row[0] === 'name');
       if (onlyNames && lower !== candidate && hasEntries(dict, lower)) {
-        return directResult(dict, lower, query);
+        return directResult(dict, lower, query, { alsoLemmas: otherLemmas(dict, lower) });
       }
-      return directResult(dict, candidate, query);
+      return directResult(dict, candidate, query, { alsoLemmas: otherLemmas(dict, candidate) });
     }
     const lemmas = dict.forms?.[candidate];
     if (Array.isArray(lemmas)) {
@@ -294,9 +323,28 @@ export async function lookupWord(
   };
   available.sort((a, b) => rank(a.gloss) - rank(b.gloss));
 
-  const dictInfo = available[0];
-  const dict = await loadDictionary(dictInfo.filePath);
-  if (!dict) return null;
-
-  return lookupInDictionary(dict, src, word, normalized);
+  // The preferred language first; a word missing there is still explained in another one.
+  for (const info of available) {
+    const dict = await loadDictionary(info.filePath);
+    if (!dict) continue;
+    if (!dict.formsFrom) {
+      const found = lookupInDictionary(dict, src, word, normalized);
+      if (found) return withOtherWords(found, [dict]);
+      continue;
+    }
+    const baseInfo = available.find((d) => d.gloss === dict.formsFrom && d !== info);
+    const base = baseInfo ? await loadDictionary(baseInfo.filePath) : null;
+    const found = base ? lookupInDictionary(base, src, word, normalized) : null;
+    if (found && hasEntries(dict, found.lemma)) {
+      return withOtherWords(
+        {
+          ...found,
+          gloss: dict.gloss ?? info.gloss,
+          rows: (dict.entries?.[found.lemma] ?? []).slice(0, MAX_ROWS),
+        },
+        base ? [dict, base] : [dict],
+      );
+    }
+  }
+  return null;
 }

@@ -295,7 +295,7 @@ const EN_TOPICS: HelpTopic[] = [
         heading: 'Languages',
         paragraphs: [
           'Japanese books use a built-in learner dictionary with English meanings, JLPT level (N5–N1), pitch accent and grammar glosses for particles and auxiliaries. Inflected words show their dictionary form.',
-          'English books use the EJDict English→Japanese dictionary. French, German and Spanish books use Wiktionary-derived dictionaries (French/German/Spanish→English). More dictionaries may be added later.',
+          'English books use the EJDict English→Japanese dictionary. French, German and Spanish books are explained in English or in Japanese: the meanings follow the first translation shown, or the language you choose under Aa → Word meanings. The English meanings come from Wiktionary; the Japanese ones were translated from them by AI, so expect an occasional mistake. A word without a Japanese meaning is shown in English.',
         ],
       },
       {
@@ -769,7 +769,7 @@ const FR_TOPICS: HelpTopic[] = [
         heading: 'Langues',
         paragraphs: [
           'Les livres japonais utilisent un dictionnaire d’apprenant intégré avec sens en anglais, niveau JLPT (N5–N1), accent de hauteur et explications grammaticales des particules et auxiliaires. Les mots fléchis affichent leur forme dictionnaire.',
-          'Les livres anglais utilisent le dictionnaire anglais→japonais EJDict. Les livres français, allemands et espagnols utilisent des dictionnaires dérivés de Wiktionary (français/allemand/espagnol→anglais). D’autres dictionnaires pourront s’ajouter.',
+          'Les livres anglais utilisent le dictionnaire anglais→japonais EJDict. Les mots des livres français, allemands et espagnols sont expliqués en anglais ou en japonais : le sens suit la première traduction affichée, ou la langue choisie dans Aa → Sens des mots. Les sens anglais viennent de Wiktionary ; les sens japonais en ont été traduits par une IA et peuvent contenir des erreurs. Un mot sans sens japonais est expliqué en anglais.',
         ],
       },
       {
@@ -1243,7 +1243,7 @@ const JA_TOPICS: HelpTopic[] = [
         heading: '対応言語',
         paragraphs: [
           '日本語の本は、内蔵の学習者辞書で英語の意味、JLPT レベル（N5〜N1）、ピッチアクセント、助詞・助動詞の文法説明を表示します。活用した語は辞書形も表示します。',
-          '英語の本は EJDict の英和辞書、フランス語・ドイツ語・スペイン語の本は Wiktionary 由来の辞書（各言語→英語）を使います。辞書は今後追加される可能性があります。',
+          '英語の本は EJDict の英和辞書、フランス語・ドイツ語・スペイン語の本では、語の意味を英語か日本語で表示します。最初に表示している訳の言語に合わせますが、「Aa」の「語の意味」で選ぶこともできます。英語の意味は Wiktionary 由来、日本語の意味はそれを AI で訳したものなので、まれに誤りがあります。日本語の意味がない語は英語で表示します。',
         ],
       },
       {

@@ -112,6 +112,7 @@ import { BookNotesPanel } from './BookNotesPanel';
 import { BookmarksPanel } from './BookmarksPanel';
 import { scrollToRow } from '../scrollToRow';
 import { displayedAuthor } from '../authorDisplay';
+import { hoverGlossPreference } from '@shared/hoverGloss';
 
 export interface PrepareAudioState {
   running: boolean;
@@ -335,6 +336,19 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     () => availableTranslations(document),
     [document?.lines],
   );
+  const [glossLangs, setGlossLangs] = useState<string[]>([]);
+  useEffect(() => {
+    let current = true;
+    void window.aozoraApi
+      .listWordDictionaries()
+      .then((list) => {
+        if (current) setGlossLangs(list.filter((d) => d.src === bookLang).map((d) => d.gloss));
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [bookLang]);
   const shownLangs = React.useMemo(
     () => resolveShown(displaySettings, availableLangs),
     [displaySettings, availableLangs],
@@ -3240,6 +3254,37 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       </div>
                     </div>
 
+                    {!japaneseBook &&
+                      displaySettings.showHoverGloss !== false &&
+                      glossLangs.length > 1 && (
+                        <label className="flex items-center gap-2 pt-1 text-[11px]">
+                          <span className="w-20 shrink-0 text-[var(--text-secondary)]">
+                            {t('editor.hoverGlossLang')}
+                          </span>
+                          <select
+                            value={
+                              glossLangs.includes(displaySettings.hoverGlossLang ?? '')
+                                ? displaySettings.hoverGlossLang
+                                : ''
+                            }
+                            onChange={(e) =>
+                              onDisplaySettingsChange({
+                                ...displaySettings,
+                                hoverGlossLang: e.target.value,
+                              })
+                            }
+                            className="theme-field min-w-0 flex-1 rounded-lg px-2 py-1"
+                          >
+                            <option value="">{t('editor.hoverGlossLang.auto')}</option>
+                            {glossLangs.map((lang) => (
+                              <option key={lang} value={lang}>
+                                {displayLanguageName(lang, locale)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+
                     {japaneseBook && (
                       <div className="space-y-1.5 pt-1">
                         <select
@@ -4639,7 +4684,15 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
                 }`}
               >
                 {!japaneseBook && displaySettings.showHoverGloss !== false ? (
-                  <EuroHoverText text={line.displayText} lang={bookLang} />
+                  <EuroHoverText
+                    text={line.displayText}
+                    lang={bookLang}
+                    glossPref={hoverGlossPreference(
+                      displaySettings.hoverGlossLang,
+                      shownLangs,
+                      locale,
+                    ).join(',')}
+                  />
                 ) : displaySettings.showHoverReading && effectiveTokens ? (
                   <RubyTokens
                     tokens={effectiveTokens}

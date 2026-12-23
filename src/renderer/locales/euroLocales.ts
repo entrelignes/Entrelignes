@@ -644,6 +644,8 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'editor.speed': 'Vitesse',
   'editor.volume': 'Volume',
   'editor.chapter': 'Chapitre',
+  'editor.hoverGlossLang': 'Sens des mots',
+  'editor.hoverGlossLang.auto': 'Comme la traduction',
   'editor.lineNumbers': 'Numéros de ligne',
   'editor.lineNumbers.hover': 'Au survol',
   'editor.lineNumbers.always': 'Toujours',
