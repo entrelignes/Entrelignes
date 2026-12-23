@@ -39,6 +39,7 @@ import { bookLanguage } from '@shared/bookLanguage';
 import { availableTranslations } from '@shared/shownTranslations';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
+import { displayedAuthor } from '../authorDisplay';
 
 interface ExportModalProps {
   open: boolean;
@@ -483,7 +484,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <div>
               <h3 className="text-sm font-bold text-slate-100">{t('export.title')}</h3>
               <p className="text-[11px] text-slate-400">
-                {document.title}（{document.author}） /{' '}
+                {document.title}（{displayedAuthor(document.author, t)}） /{' '}
                 {t('editor.totalLines', { count: document.lines.length })}
               </p>
             </div>
@@ -920,7 +921,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           className="accent-emerald-500"
                         />
                         <span className="truncate">
-                          {book.title}（{book.author}）
+                          {book.title}（{displayedAuthor(book.author, t)}）
                           {book.id === document.id && (
                             <span className="ml-1 text-[10px] text-indigo-300">
                               {tl('開いている作品', 'open now')}

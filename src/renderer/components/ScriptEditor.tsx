@@ -111,6 +111,7 @@ import { ThemeSwatches } from './ThemeSwatches';
 import { BookNotesPanel } from './BookNotesPanel';
 import { BookmarksPanel } from './BookmarksPanel';
 import { scrollToRow } from '../scrollToRow';
+import { displayedAuthor } from '../authorDisplay';
 
 export interface PrepareAudioState {
   running: boolean;
@@ -188,6 +189,7 @@ interface ScriptEditorProps {
   onCancelPrepareAudio: () => void;
   onOpenBookWizard: () => void;
   onOpenBookSettings: () => void;
+  onOpenSplitBook: () => void;
   onExportPackage: () => void;
   onRemoveFromLibrary: () => void;
   hasUnsavedChanges: boolean;
@@ -308,6 +310,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onCancelPrepareAudio,
   onOpenBookWizard,
   onOpenBookSettings,
+  onOpenSplitBook,
   onExportPackage,
   onRemoveFromLibrary,
   hasUnsavedChanges,
@@ -1463,7 +1466,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           <div className="w-full min-w-0 text-center">
             <div className="truncate text-sm font-bold text-slate-100">{document.title}</div>
             <div className="mt-0.5 truncate text-xs text-slate-400">
-              {document.author}
+              {displayedAuthor(document.author, t)}
               {' / '}
               {t('editor.playingProgress', {
                 current: (playingIndex ?? bookmarkIndex ?? 0) + 1,
@@ -1761,7 +1764,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   : document.title}
               </h2>
               <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs text-slate-300">
-                {document.author}
+                {displayedAuthor(document.author, t)}
               </span>
             </div>
           {!displaySettings.displayToolbarCollapsed && (
@@ -2573,7 +2576,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               <h1 className="text-2xl font-bold tracking-widest text-indigo-200">
                 {document.title}
               </h1>
-              <p className="mt-6 text-base text-slate-400">{document.author}</p>
+              <p className="mt-6 text-base text-slate-400">
+                {displayedAuthor(document.author, t)}
+              </p>
             </div>
 
             {/* 本文（縦書き） */}
@@ -2870,7 +2875,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                   : document.title}
               </h2>
               <div className="flex items-center justify-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                <span className="max-w-[140px] truncate">{document.author}</span>
+                <span className="max-w-[140px] truncate">
+                  {displayedAuthor(document.author, t)}
+                </span>
                 {document.chapters.length > 0 && (
                   <>
                     <span>·</span>
@@ -3462,6 +3469,21 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                     <SlidersHorizontal className="h-3.5 w-3.5" />
                     {t('editor.bookSettings')}
                   </button>
+                  {document.lines.length > 1000 && (
+                    <button
+                      type="button"
+                      disabled={bookJobRunning}
+                      title={bookJobRunning ? t('job.alreadyPreparing') : undefined}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        if (!bookJobRunning) onOpenSplitBook();
+                      }}
+                      className="theme-popover-item flex w-full items-center gap-2 px-2.5 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      {t('editor.splitVolumes')}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -3795,7 +3817,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                 <h1 className="text-2xl font-bold tracking-widest text-[var(--text)]">
                   {document.title}
                 </h1>
-                <p className="mt-6 text-base text-[var(--text-secondary)]">{document.author}</p>
+                <p className="mt-6 text-base text-[var(--text-secondary)]">
+                  {displayedAuthor(document.author, t)}
+                </p>
               </div>
               <div className="space-x-reverse" style={{ fontSize: `${fontPx.body}px` }}>
                 {document.lines.map((line) => {

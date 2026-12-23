@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { displayedAuthor } from '../authorDisplay';
 import {
   aozoraStarterUrl,
   findAozoraStarterItem,
@@ -63,7 +64,7 @@ export const StarterBooksRow: React.FC<StarterBooksRowProps> = ({
             type="button"
             disabled={loadingDoc || busyId !== null}
             onClick={() => void handleSelect(book)}
-            title={`${book.title} — ${book.author}`}
+            title={`${book.title} — ${displayedAuthor(book.author, t)}`}
             className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[10px] font-medium text-[var(--text)] transition hover:border-[var(--accent)] hover:bg-[var(--hover-bg)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busyId === book.id && <Loader2 className="h-3 w-3 animate-spin text-[var(--accent)]" />}

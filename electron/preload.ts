@@ -125,6 +125,8 @@ const api: AozoraApi = {
     audio?: import('../src/shared/types').BookAudioItem[],
     voice?: import('../src/shared/types').ManifestVoice,
   ) => ipcRenderer.invoke('library:save', project, audio, voice),
+  saveLibraryParts: (project: SavedBookProject, parts: SavedBookProject[]) =>
+    ipcRenderer.invoke('library:saveParts', project, parts),
   isLibraryBookChanged: (id: string, revision: string) =>
     ipcRenderer.invoke('library:isChanged', id, revision),
   refreshLibraryBook: (project: SavedBookProject) =>

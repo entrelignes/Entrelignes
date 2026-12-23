@@ -64,6 +64,7 @@ import { HelpModal } from './components/HelpModal';
 import { LibraryHome } from './components/LibraryHome';
 import { ScriptEditor, type PrepareAudioState } from './components/ScriptEditor';
 import { SharePackageModal } from './components/SharePackageModal';
+import { SplitBookModal } from './components/SplitBookModal';
 import { SettingsModal, type SettingsSection } from './components/SettingsModal';
 import { UnsavedConfirmModal } from './components/UnsavedConfirmModal';
 import { VocabModal } from './components/VocabModal';
@@ -96,6 +97,7 @@ import { findFurtherPosition } from '@shared/bookmarks';
 import { isPlaybackSpeed, voiceSettingsForBook } from '@shared/bookVoice';
 import { mergeProjects, sameContent } from '@shared/bookMerge';
 import { archiveReplacedTranslations } from '@shared/bookVersions';
+import { LONG_BOOK_LINES, splitBook } from '@shared/splitBook';
 import {
   lookupLearnerReading,
   lookupLearnerWord,
@@ -149,6 +151,22 @@ function withShownTranslations(settings: DisplaySettings, shown: string[]): Disp
     translationLang2: shown[1] ?? '',
     showTranslation: settings.showTranslation || shown.length > 0,
   };
+}
+
+function buildSplitProjects(project: SavedBookProject, parts: number): SavedBookProject[] {
+  const savedAt = new Date().toISOString();
+  return splitBook(project.document, parts).map((document) => ({
+    id: document.id,
+    savedAt,
+    document,
+    characters: project.characters.map((character) => ({ ...character })),
+    characterVoiceMap: { ...project.characterVoiceMap },
+    dictionary: project.dictionary.map((entry) => ({ ...entry })),
+    engine: project.engine,
+    voiceId: project.voiceId,
+    dialogueVoiceId: project.dialogueVoiceId,
+    speedScale: project.speedScale,
+  }));
 }
 
 /** Languages the reader chose to show, book by book. */
@@ -665,6 +683,12 @@ export default function App() {
     bookmarkCount: number;
   } | null>(null);
   const [shareAudioEstimate, setShareAudioEstimate] = useState<BookAudioEstimate | null>(null);
+  const [splitDialog, setSplitDialog] = useState<{
+    mode: 'new' | 'library';
+    title: string;
+    lineCount: number;
+  } | null>(null);
+  const [splitBusy, setSplitBusy] = useState(false);
   const openBookFileRef = useRef<(filePath: string) => void>(() => {});
   const [browserModalOpen, setBrowserModalOpen] = useState(false);
   const [helpModalOpen, setHelpModalOpen] = useState(false);
@@ -3511,6 +3535,16 @@ export default function App() {
     }
   };
 
+  const openWizardForBook = () => {
+    try {
+      if (localStorage.getItem(WIZARD_SKIP_KEY) !== '1') {
+        setWizardOpen(true);
+      }
+    } catch {
+      setWizardOpen(true);
+    }
+  };
+
   const resetForNewDocument = (doc: AozoraDocument, markUnsaved = false) => {
     clearAudioCache();
     bookRevisionRef.current = null;
@@ -3530,18 +3564,20 @@ export default function App() {
     setCharacters([]);
     setSuggestedReadings([]);
     setVoiceSettings((prev) => ({ ...prev, characterVoiceMap: {} }));
-    setHasUnsavedChanges(markUnsaved);
+    const isLong = doc.lines.length > LONG_BOOK_LINES;
+    setHasUnsavedChanges(isLong ? false : markUnsaved);
     setView('reader');
     setBookSettingsOpen(false);
+    setWizardOpen(false);
+    setSplitBusy(false);
+    if (isLong) {
+      setSplitDialog({ mode: 'new', title: doc.title, lineCount: doc.lines.length });
+      return;
+    }
+    setSplitDialog(null);
     // 新しく読み込んだ本は、まずライブラリへ保存しておく
     void saveCurrentToLibrary({ silent: true });
-    try {
-      if (localStorage.getItem(WIZARD_SKIP_KEY) !== '1') {
-        setWizardOpen(true);
-      }
-    } catch {
-      setWizardOpen(true);
-    }
+    openWizardForBook();
   };
 
   const handleWizardLanguageChange = (lang: string) => {
@@ -3797,6 +3833,97 @@ export default function App() {
     });
   };
 
+  const openLibraryBookFromStore = async (
+    id: string,
+    notice?: NoticePayload,
+    openAtLine?: number,
+  ): Promise<boolean> => {
+    const seq = ++loadSeqRef.current;
+    stopPlayback();
+    setLoadingDoc(true);
+    setErrorMessage(null);
+    try {
+      const project = await window.aozoraApi.loadLibraryBook(id);
+      const positions = await window.aozoraApi
+        .listLibraryPositions(id)
+        .catch(() => [] as ReadingPosition[]);
+      if (seq !== loadSeqRef.current) return false;
+      clearAudioCache();
+      bookRevisionRef.current = { id: project.id, revision: project.revision };
+      documentRef.current = project.document;
+      setDocument(project.document);
+      const newestPosition = positions[0];
+      const lastRead = newestPosition?.lastLineIndex ?? project.lastLineIndex;
+      const rawBm =
+        typeof openAtLine === 'number'
+          ? openAtLine
+          : newestPosition
+            ? newestPosition.lastLineIndex
+            : loadBookmarkForDoc(project.document) ??
+              (typeof project.lastLineIndex === 'number' ? project.lastLineIndex : null);
+      const validBm =
+        rawBm !== null && rawBm >= 0 && project.document.lines.length > 0
+          ? Math.min(Math.trunc(rawBm), project.document.lines.length - 1)
+          : null;
+      readingPositionChangedRef.current = typeof openAtLine === 'number';
+      bookmarkIndexRef.current = validBm;
+      setBookmarkIndex(validBm);
+      setLibraryPositions(positions);
+      setFurtherPosition(
+        typeof openAtLine === 'number'
+          ? typeof lastRead === 'number' && lastRead > openAtLine + 10
+            ? {
+                machine: '',
+                lastLineIndex: lastRead,
+                updatedAt: new Date().toISOString(),
+                isThisMac: true,
+              }
+            : null
+          : findFurtherPosition(positions),
+      );
+      if (typeof openAtLine === 'number' && validBm !== null) {
+        saveBookmarkForDoc(project.document, validBm);
+        setPendingLineRequest({
+          bookId: project.id,
+          lineIndex: validBm,
+          nonce: ++pendingLineNonceRef.current,
+        });
+      } else {
+        setPendingLineRequest(null);
+      }
+      setCharacters(project.characters ?? []);
+      charactersRef.current = project.characters ?? [];
+      setSuggestedReadings([]);
+      const localBookDict = loadBookDictionaryForDoc(project.document);
+      const savedProjectDict = sanitizeDictionaryArray(project.dictionary);
+      const mergedDict =
+        savedProjectDict.length > 0
+          ? mergeTwoLayerDictionaries(localBookDict, savedProjectDict)
+          : localBookDict;
+      setBookDictionary(mergedDict);
+      bookDictionaryRef.current = mergedDict;
+      applyBookVoice(project);
+      setHasUnsavedChanges(false);
+      setView('reader');
+      saveLastOpenedBook({ kind: 'library', id: project.id });
+      setInfoMessage(
+        notice ?? {
+          key: 'notice.openedLibrary',
+          params: { title: project.document.title },
+        },
+      );
+      return true;
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return false;
+      setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
+      return false;
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoadingDoc(false);
+      }
+    }
+  };
+
   const handleOpenLibraryBook = (
     id: string,
     notice?: NoticePayload,
@@ -3816,86 +3943,63 @@ export default function App() {
       return;
     }
     guardUnsaved(async () => {
-      const seq = ++loadSeqRef.current;
-      stopPlayback();
-      setLoadingDoc(true);
-      setErrorMessage(null);
-      try {
-        const project = await window.aozoraApi.loadLibraryBook(id);
-        const positions = await window.aozoraApi
-          .listLibraryPositions(id)
-          .catch(() => [] as ReadingPosition[]);
-        if (seq !== loadSeqRef.current) return;
-        clearAudioCache();
-        bookRevisionRef.current = { id: project.id, revision: project.revision };
-        setDocument(project.document);
-        const newestPosition = positions[0];
-        const lastRead = newestPosition?.lastLineIndex ?? project.lastLineIndex;
-        const rawBm =
-          typeof openAtLine === 'number'
-            ? openAtLine
-            : newestPosition
-              ? newestPosition.lastLineIndex
-              : loadBookmarkForDoc(project.document) ??
-                (typeof project.lastLineIndex === 'number' ? project.lastLineIndex : null);
-        const validBm =
-          rawBm !== null && rawBm >= 0 && project.document.lines.length > 0
-            ? Math.min(Math.trunc(rawBm), project.document.lines.length - 1)
-            : null;
-        readingPositionChangedRef.current = typeof openAtLine === 'number';
-        bookmarkIndexRef.current = validBm;
-        setBookmarkIndex(validBm);
-        setLibraryPositions(positions);
-        setFurtherPosition(
-          typeof openAtLine === 'number'
-            ? typeof lastRead === 'number' && lastRead > openAtLine + 10
-              ? {
-                  machine: '',
-                  lastLineIndex: lastRead,
-                  updatedAt: new Date().toISOString(),
-                  isThisMac: true,
-                }
-              : null
-            : findFurtherPosition(positions),
-        );
-        if (typeof openAtLine === 'number' && validBm !== null) {
-          saveBookmarkForDoc(project.document, validBm);
-          setPendingLineRequest({
-            bookId: project.id,
-            lineIndex: validBm,
-            nonce: ++pendingLineNonceRef.current,
-          });
-        } else {
-          setPendingLineRequest(null);
-        }
-        setCharacters(project.characters ?? []);
-        setSuggestedReadings([]);
-        const localBookDict = loadBookDictionaryForDoc(project.document);
-        const savedProjectDict = sanitizeDictionaryArray(project.dictionary);
-        setBookDictionary(
-          savedProjectDict.length > 0
-            ? mergeTwoLayerDictionaries(localBookDict, savedProjectDict)
-            : localBookDict,
-        );
-        applyBookVoice(project);
-        setHasUnsavedChanges(false);
-        setView('reader');
-        saveLastOpenedBook({ kind: 'library', id: project.id });
-        setInfoMessage(
-          notice ?? {
-            key: 'notice.openedLibrary',
-            params: { title: project.document.title },
-          },
-        );
-      } catch (err) {
-        if (seq !== loadSeqRef.current) return;
-        setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
-      } finally {
-        if (seq === loadSeqRef.current) {
-          setLoadingDoc(false);
-        }
-      }
+      await openLibraryBookFromStore(id, notice, openAtLine);
     });
+  };
+
+  const handleSplitKeepWhole = () => {
+    if (splitBusy) return;
+    setSplitDialog(null);
+    void (async () => {
+      const ok = await saveCurrentToLibrary({ silent: true });
+      if (!ok) return;
+      openWizardForBook();
+    })();
+  };
+
+  const handleSplitConfirm = (parts: number) => {
+    const dialog = splitDialog;
+    if (!dialog || splitBusy) return;
+    setSplitBusy(true);
+    setErrorMessage(null);
+    void (async () => {
+      try {
+        if (dialog.mode === 'library') {
+          const ok = await saveCurrentToLibrary({ silent: true });
+          if (!ok) return;
+          const project = buildCurrentProject();
+          if (!project) return;
+          const ids = await window.aozoraApi.saveLibraryParts(
+            project,
+            buildSplitProjects(project, parts),
+          );
+          setSplitDialog(null);
+          stopPlayback();
+          setView('library');
+          await refreshLibrary();
+          setInfoMessage({ key: 'notice.splitVolumes', params: { count: ids.length } });
+        } else {
+          const project = buildCurrentProject();
+          if (!project) return;
+          const ids = await window.aozoraApi.saveLibraryParts(
+            project,
+            buildSplitProjects(project, parts),
+          );
+          if (ids.length === 0) return;
+          setSplitDialog(null);
+          const opened = await openLibraryBookFromStore(ids[0], {
+            key: 'notice.splitVolumes',
+            params: { count: ids.length },
+          });
+          if (opened) openWizardForBook();
+        }
+      } catch (err) {
+        setSplitDialog(null);
+        setErrorMessage(cleanIpcErrorMessage(err));
+      } finally {
+        setSplitBusy(false);
+      }
+    })();
   };
 
   const handleDeleteLibraryBook = async (id: string) => {
@@ -4611,6 +4715,13 @@ export default function App() {
           onCancelPrepareAudio={handleCancelPrepareAudio}
           onOpenBookWizard={() => setWizardOpen(true)}
           onOpenBookSettings={() => setBookSettingsOpen(true)}
+          onOpenSplitBook={() =>
+            setSplitDialog({
+              mode: 'library',
+              title: document.title,
+              lineCount: document.lines.length,
+            })
+          }
           onExportPackage={() => void handleExportPackage()}
           onRemoveFromLibrary={handleRemoveCurrentFromLibrary}
           hasUnsavedChanges={hasUnsavedChanges}
@@ -4798,6 +4909,22 @@ export default function App() {
         bookmarkCount={shareDialog?.bookmarkCount ?? 0}
         onClose={() => setShareDialog(null)}
         onConfirm={(opts) => void handleConfirmSharePackage(opts)}
+      />
+
+      <SplitBookModal
+        open={splitDialog !== null}
+        mode={splitDialog?.mode ?? 'library'}
+        title={splitDialog?.title ?? ''}
+        lineCount={splitDialog?.lineCount ?? 0}
+        busy={splitBusy}
+        onClose={() => {
+          if (splitDialog?.mode === 'new') {
+            handleSplitKeepWhole();
+          } else {
+            setSplitDialog(null);
+          }
+        }}
+        onSplit={handleSplitConfirm}
       />
 
       <BookWizard

@@ -12,6 +12,7 @@ import {
 import { buildNotesPrompt, buildNotesTemplate } from '@shared/bookNotesTemplate';
 import { useI18n } from '../i18n';
 import { MiniMarkdown } from './MiniMarkdown';
+import { displayedAuthor } from '../authorDisplay';
 
 export interface BookNotesPanelProps {
   bookId: string;
@@ -213,7 +214,7 @@ export const BookNotesPanel: React.FC<BookNotesPanelProps> = ({
   const copyPrompt = async () => {
     const prompt = buildNotesPrompt({
       title,
-      author,
+      author: displayedAuthor(author, t),
       language: bookLang,
       targetLanguage: activeLang || bookLang,
     });

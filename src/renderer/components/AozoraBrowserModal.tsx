@@ -27,6 +27,7 @@ import type {
 import { computeVocabLevel } from '@shared/vocabLevel';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
+import { displayedAuthor } from '../authorDisplay';
 
 interface AozoraBrowserModalProps {
   open: boolean;
@@ -763,7 +764,9 @@ export const AozoraBrowserModal: React.FC<AozoraBrowserModalProps> = ({
                             }`}
                           >
                             <div className="min-w-0">
-                              <div className="truncate font-semibold">{a.author}</div>
+                              <div className="truncate font-semibold">
+                                {displayedAuthor(a.author, t)}
+                              </div>
                               {showRomaji && a.authorRomaji ? (
                                 <div className="truncate text-[10px] text-indigo-300/90">
                                   {a.authorRomaji}
@@ -925,7 +928,7 @@ export const AozoraBrowserModal: React.FC<AozoraBrowserModalProps> = ({
                               </div>
                             )}
                             <div className="mt-0.5 text-xs text-slate-400">
-                              {item.author}
+                              {displayedAuthor(item.author, t)}
                               {showRomaji && item.authorRomaji ? ` (${item.authorRomaji})` : ''}
                             </div>
                           </div>

@@ -67,6 +67,7 @@ import { loadAozoraFromUrl, loadLocalAozoraFile, setBulkCacheDir } from './servi
 import { parsePastedText } from './services/webPageLoader';
 import {
   bookImagesDirFor,
+  copyBookImages,
   deleteStoredBookImages,
   folderBookImagesDir,
   isValidBookImageFile,
@@ -1366,6 +1367,64 @@ function registerIpcHandlers() {
     'library:save',
     async (_event, project: SavedBookProject, audio?: unknown, voice?: unknown) => {
       return libraryRouter.save(project, audio, voice);
+    },
+  );
+
+  ipcMain.handle(
+    'library:saveParts',
+    async (_event, project: SavedBookProject, parts: SavedBookProject[]) => {
+      if (!project || typeof project !== 'object' || !Array.isArray(parts) || parts.length === 0) {
+        return [];
+      }
+      const existingIds = new Set((await libraryRouter.list()).map((book) => book.id));
+      let suffix = 0;
+      if (parts.some((part) => existingIds.has(part.id))) {
+        suffix = 2;
+        while (parts.some((part) => existingIds.has(`${part.id}-${suffix}`))) {
+          suffix += 1;
+        }
+      }
+      const finalParts = parts.map((part) => {
+        if (!suffix) return part;
+        const id = `${part.id}-${suffix}`;
+        return { ...part, id, document: { ...part.document, id } };
+      });
+
+      const originalId = project.id || project.document?.id;
+      const imageSources: string[] = [];
+      imageSources.push(bookImagesDirFor(getUserData(), originalId));
+      const folder = await getLibraryFolder();
+      if (folder) {
+        const bookFolder = await findBookFolder(folder, originalId);
+        if (bookFolder) imageSources.push(folderBookImagesDir(bookFolder));
+      }
+      let notes: Record<string, string> = {};
+      try {
+        notes = await readNotes(await resolveBookNotesDir(originalId));
+      } catch {
+        notes = {};
+      }
+
+      const savedIds: string[] = [];
+      for (let i = 0; i < finalParts.length; i += 1) {
+        const part = finalParts[i];
+        const files = (part.document?.images ?? []).map((image) => image.file);
+        if (files.length > 0) {
+          const targetDir = bookImagesDirFor(getUserData(), part.id);
+          for (const sourceDir of imageSources) {
+            await copyBookImages(sourceDir, targetDir, files);
+          }
+        }
+        await libraryRouter.save(part);
+        if (i === 0 && Object.keys(notes).length > 0) {
+          const notesDir = await resolveBookNotesDir(part.id);
+          for (const [lang, text] of Object.entries(notes)) {
+            await writeNote(notesDir, lang, text);
+          }
+        }
+        savedIds.push(part.id);
+      }
+      return savedIds;
     },
   );
 

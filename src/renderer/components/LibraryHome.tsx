@@ -26,6 +26,7 @@ import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
 import type { FindBookFocusRequest } from '../searchFocus';
 import { StarterBooksRow } from './StarterBooksRow';
+import { displayedAuthor } from '../authorDisplay';
 
 const HOME_LANGUAGES = ['', 'en', 'fr', 'de', 'es', 'it', 'pt', 'ja'] as const;
 type HomeLanguage = (typeof HOME_LANGUAGES)[number];
@@ -546,7 +547,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                           {result.title}
                         </div>
                         <div className="truncate text-xs text-slate-400">
-                          {result.author || '—'}
+                          {result.author ? displayedAuthor(result.author, t) : '—'}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           {result.languages.map((lang) => (
@@ -619,7 +620,9 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                         <div className="line-clamp-2 font-serif text-base font-semibold leading-snug text-slate-50">
                           {book.title}
                         </div>
-                        <div className="mt-0.5 truncate text-xs text-slate-400">{book.author}</div>
+                        <div className="mt-0.5 truncate text-xs text-slate-400">
+                          {displayedAuthor(book.author, t)}
+                        </div>
                         {translated.length > 0 && (
                           <div className="mt-1 text-[11px] font-medium text-indigo-300/90">
                             {(book.language || 'ja').toUpperCase()} →{' '}
@@ -754,7 +757,9 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                         </p>
                       ) : (
                         group.author && (
-                          <p className="mt-0.5 text-[11px] text-slate-500">{group.author}</p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {displayedAuthor(group.author, t)}
+                          </p>
                         )
                       )}
                       <div className="mt-2 space-y-1">

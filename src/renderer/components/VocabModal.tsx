@@ -5,6 +5,7 @@ import { lookupLearnerWord } from '@shared/learnerDict';
 import { PitchAccentView } from './PitchAccentView';
 import { useI18n } from '../i18n';
 import { usePersistedState } from '../persistedState';
+import { displayedAuthor } from '../authorDisplay';
 
 interface VocabModalProps {
   open: boolean;
@@ -203,7 +204,7 @@ export const VocabModal: React.FC<VocabModalProps> = ({
                 )}
                 <p className="text-[10px] text-slate-500">
                   {entry.bookTitle}
-                  {entry.bookAuthor ? `（${entry.bookAuthor}）` : ''}
+                  {entry.bookAuthor ? `（${displayedAuthor(entry.bookAuthor, t)}）` : ''}
                 </p>
               </div>
             ))

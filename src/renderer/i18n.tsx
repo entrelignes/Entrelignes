@@ -830,6 +830,24 @@ export const JA_MESSAGES = {
   'notes.saveFailed': '保存できませんでした',
   'notes.loading': '読み込み中…',
   'notes.language': 'ノートの言語',
+  'home.unknownAuthor': '著者不明',
+  'bookSettings.titleAndAuthor': '書名と著者',
+  'bookSettings.bookTitle': '書名',
+  'bookSettings.author': '著者',
+  'bookSettings.save': '保存',
+  'editor.splitVolumes': '巻に分割…',
+  'split.title': '巻に分割',
+  'split.longBook': 'この本はとても長いです：{count} 行。',
+  'split.explanation':
+    'とても長い本は、開くのも使うのも遅くなります。とくにメモリ 8 GB の Mac や iPad では顕著です。Entrelignes は、できるだけ章の区切りで本をいくつかの巻に分割できます。',
+  'split.libraryNote':
+    '翻訳と準備済みの音声はそのまま残ります。元の完全な本もライブラリに残ります（ライブラリから削除できます）。',
+  'split.numberOfVolumes': '巻数',
+  'split.aboutLinesEach': '各約 {count} 行',
+  'split.splitButton': '{count} 冊に分割',
+  'split.keepOnePiece': '1 冊のままにする',
+  'split.cancel': 'キャンセル',
+  'notice.splitVolumes': '{count} 冊に分割しました。ライブラリにあります。',
 } as const;
 
 export type MessageKey = keyof typeof JA_MESSAGES;
@@ -1664,6 +1682,24 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'notes.saveFailed': 'Could not save',
   'notes.loading': 'Loading…',
   'notes.language': 'Notes language',
+  'home.unknownAuthor': 'Unknown author',
+  'bookSettings.titleAndAuthor': 'Title and author',
+  'bookSettings.bookTitle': 'Title',
+  'bookSettings.author': 'Author',
+  'bookSettings.save': 'Save',
+  'editor.splitVolumes': 'Split into volumes…',
+  'split.title': 'Split into volumes',
+  'split.longBook': 'This book is very long: {count} lines.',
+  'split.explanation':
+    'Very long books are slow to open and to use, above all on a Mac with 8 GB of memory or on an iPad. Entrelignes can split it into several volumes, cut between chapters where possible.',
+  'split.libraryNote':
+    'Translations and prepared audio are kept. The complete book stays in your library; you can delete it there.',
+  'split.numberOfVolumes': 'Number of volumes',
+  'split.aboutLinesEach': 'about {count} lines each',
+  'split.splitButton': 'Split into {count} volumes',
+  'split.keepOnePiece': 'Keep in one piece',
+  'split.cancel': 'Cancel',
+  'notice.splitVolumes': 'Split into {count} volumes. They are in your library.',
 };
 
 export const ALL_MESSAGES: Record<UiLocale, Record<MessageKey, string>> = {

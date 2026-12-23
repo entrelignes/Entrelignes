@@ -3,6 +3,7 @@ import { Database, Loader2, RefreshCw, Search } from 'lucide-react';
 import type { AozoraCatalogItem, AozoraCatalogStatus } from '@shared/types';
 import { useI18n } from '../i18n';
 import { usePersistedState } from '../persistedState';
+import { displayedAuthor } from '../authorDisplay';
 import type { FindBookFocusRequest } from '../searchFocus';
 
 interface AozoraCatalogSearchProps {
@@ -210,7 +211,7 @@ export const AozoraCatalogSearch: React.FC<AozoraCatalogSearchProps> = ({
                   </div>
                   <div className="mt-0.5 flex items-center justify-between text-[11px] text-slate-400">
                     <span className="truncate">
-                      {item.author}
+                      {displayedAuthor(item.author, t)}
                       {showRomaji && item.authorRomaji ? ` (${item.authorRomaji})` : ''}
                     </span>
                     <span className="shrink-0 text-[10px] text-indigo-400">

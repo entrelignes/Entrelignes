@@ -155,6 +155,13 @@ const EN_TOPICS: HelpTopic[] = [
         ],
       },
       {
+        heading: 'Very long books, title and author',
+        paragraphs: [
+          'When a book has more than 6,000 lines, Entrelignes offers to split it into volumes, cutting between chapters where possible. A saved book of more than 1,000 lines can also be split from the book menu (⚙) with Split into volumes…; the complete book stays in your library. Translations and prepared audio are kept, and reading notes go to the first volume.',
+          'To change the title or author, open Book settings: the Title and author section at the top lets you edit and save both.',
+        ],
+      },
+      {
         heading: 'Translating and preparing audio',
         paragraphs: [
           'Translation sends the book’s lines to the selected engine. Progress is shown and can be cancelled; already translated lines are kept. Audio preparation synthesises every line and stores it in a local cache, so playback is instant and works offline afterwards.',
@@ -627,6 +634,13 @@ const FR_TOPICS: HelpTopic[] = [
         ],
       },
       {
+        heading: 'Livres très longs, titre et auteur',
+        paragraphs: [
+          'Quand un livre dépasse 6 000 lignes, Entrelignes propose de le diviser en volumes, en coupant entre les chapitres quand c’est possible. Un livre enregistré de plus de 1 000 lignes peut aussi être divisé depuis le menu du livre (⚙) avec Diviser en volumes… ; le livre complet reste dans votre bibliothèque. Les traductions et l’audio préparé sont conservés, et la fiche de lecture va dans le premier volume.',
+          'Pour modifier le titre ou l’auteur, ouvrez Réglages du livre : la section Titre et auteur en haut permet de les modifier et de les enregistrer.',
+        ],
+      },
+      {
         heading: 'Traduction et préparation audio',
         paragraphs: [
           'La traduction envoie les lignes du livre au moteur choisi. La progression s’affiche et peut être annulée ; les lignes déjà traduites sont conservées. La préparation audio synthétise chaque ligne dans un cache local : la lecture est ensuite instantanée et fonctionne hors ligne.',
@@ -1091,6 +1105,13 @@ const JA_TOPICS: HelpTopic[] = [
         heading: '本の設定',
         paragraphs: [
           '編集画面のツールバーから、いつでも「本の設定」を開けます。翻訳言語の追加・削除、別のエンジンや声でのやり直し、前の版を残す、今すぐ全音声を準備する、などができます。',
+        ],
+      },
+      {
+        heading: 'とても長い本、書名と著者',
+        paragraphs: [
+          '本が 6,000 行を超えると、Entrelignes はいくつかの巻に分割するか提案します。できるだけ章の区切りで切ります。1,000 行を超える保存済みの本も、本のメニュー（⚙）の「巻に分割…」から分割できます。元の完全な本はライブラリに残ります。翻訳と準備済みの音声は残り、読書ノートは最初の巻に入ります。',
+          '書名や著者を変えるには「本の設定」を開き、一番上の「書名と著者」で編集して保存します。',
         ],
       },
       {

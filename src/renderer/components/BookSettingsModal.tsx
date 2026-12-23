@@ -34,6 +34,12 @@ import type {
   TtsVoiceSettings,
 } from '@shared/types';
 import { useI18n } from '../i18n';
+import {
+  UNKNOWN_AUTHOR,
+  editableAuthor,
+  isUnknownAuthor,
+  storedAuthor,
+} from '../authorDisplay';
 import type { PrepareAudioState } from './ScriptEditor';
 import {
   buildSpeechRequest,
@@ -138,6 +144,8 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [prepared, setPrepared] = useState({ ready: 0, total: 0, loading: false });
   const [countRefresh, setCountRefresh] = useState(0);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [authorDraft, setAuthorDraft] = useState('');
 
   const displayLanguage = (code: string): string => {
     try {
@@ -231,6 +239,12 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     setAddLangs([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, doc?.id]);
+
+  useEffect(() => {
+    if (!open || !doc) return;
+    setTitleDraft(doc.title);
+    setAuthorDraft(editableAuthor(doc.author));
+  }, [open, doc?.id, doc?.title, doc?.author]);
 
   useEffect(() => {
     if (!open) return;
@@ -357,6 +371,27 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
     } finally {
       setBusy(false);
     }
+  };
+
+  const nextAuthor = storedAuthor(authorDraft);
+  const currentAuthor = isUnknownAuthor(doc.author) ? UNKNOWN_AUTHOR : doc.author;
+  const titleChanged = titleDraft !== doc.title;
+  const authorChanged = nextAuthor !== currentAuthor;
+  const detailsDirty = titleChanged || authorChanged;
+  const canSaveDetails = detailsDirty && titleDraft.trim() !== '' && !busy;
+
+  const handleSaveDetails = () => {
+    if (!canSaveDetails) return;
+    void runBusy(async () => {
+      const nextDoc: AozoraDocument = {
+        ...doc,
+        title: titleDraft,
+        author: nextAuthor,
+      };
+      if (titleChanged) delete nextDoc.titleRomaji;
+      if (authorChanged) delete nextDoc.authorRomaji;
+      await onChange({ document: nextDoc });
+    });
   };
 
   const translationArchivedLabel = (lang: string): string => {
@@ -572,6 +607,46 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5 text-xs">
+          <section className="space-y-3 border-b border-slate-800 pb-5">
+            <h3 className="text-sm font-bold text-slate-100">
+              {t('bookSettings.titleAndAuthor')}
+            </h3>
+            <div className="space-y-2">
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {t('bookSettings.bookTitle')}
+                </span>
+                <input
+                  type="text"
+                  value={titleDraft}
+                  disabled={busy}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {t('bookSettings.author')}
+                </span>
+                <input
+                  type="text"
+                  value={authorDraft}
+                  disabled={busy}
+                  onChange={(e) => setAuthorDraft(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              disabled={!canSaveDetails}
+              onClick={handleSaveDetails}
+              className="rounded-lg bg-sky-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
+            >
+              {t('bookSettings.save')}
+            </button>
+          </section>
+
           <section className="space-y-3">
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-100">
               <Languages className="h-4 w-4 text-indigo-400" />

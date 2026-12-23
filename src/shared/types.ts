@@ -1003,6 +1003,11 @@ export interface AozoraApi {
     audio?: BookAudioItem[],
     voice?: ManifestVoice,
   ) => Promise<SavedBookResult>;
+  /** Saves the volumes of a split book and returns their final ids. */
+  saveLibraryParts: (
+    project: SavedBookProject,
+    parts: SavedBookProject[],
+  ) => Promise<string[]>;
   /** Quick check: did another Mac change the open book since this revision? */
   isLibraryBookChanged: (id: string, revision: string) => Promise<boolean>;
   /** Changes made to the open book by another Mac, combined with this one; null = none. */
