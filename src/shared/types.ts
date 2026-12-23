@@ -1098,6 +1098,7 @@ export interface AozoraApi {
     word: string,
     glossPref?: string[],
   ) => Promise<WordLookupResult | null>;
+  loadWordGlosses: (src: string, gloss: string) => Promise<Record<string, string>>;
   listWordDictionaries: () => Promise<WordDictionaryInfo[]>;
 }
 

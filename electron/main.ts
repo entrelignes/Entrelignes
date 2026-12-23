@@ -196,7 +196,7 @@ import {
 import { listPlamoModels } from './services/plamoService';
 import { hasUsableSpeech, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
-import { listDictionaries, lookupWord, setDictionaryDirs } from './services/wordDictService';
+import { listDictionaries, loadGlosses, lookupWord, setDictionaryDirs } from './services/wordDictService';
 
 const isDev = !app.isPackaged;
 const MIN_ZOOM_PERCENT = 50;
@@ -1801,6 +1801,11 @@ function registerIpcHandlers() {
       ? glossPref.filter((lang): lang is string => typeof lang === 'string').slice(0, 20)
       : undefined;
     return lookupWord(src, word, pref);
+  });
+
+  ipcMain.handle('dict:glosses', async (_event, src: unknown, gloss: unknown) => {
+    if (typeof src !== 'string' || typeof gloss !== 'string') return {};
+    return loadGlosses(src, gloss);
   });
 
   ipcMain.handle('dict:list', async () => {

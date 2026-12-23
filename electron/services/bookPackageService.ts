@@ -380,6 +380,11 @@ export async function exportBookPackage(opts: {
     delete bookForPackage.lastLineIndex;
     delete bookForPackage.revision;
     delete bookForPackage.history;
+    // The file a book was opened from says where it was on this Mac, user name included.
+    if (!/^https?:/i.test(project.document.sourceUrl ?? '')) {
+      bookForPackage.document = { ...project.document };
+      delete bookForPackage.document.sourceUrl;
+    }
     zip.addFile('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
     zip.addFile('book.json', Buffer.from(JSON.stringify(bookForPackage, null, 2), 'utf8'));
 

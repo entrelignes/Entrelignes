@@ -63,6 +63,7 @@ import {
 import {
   dictionaryFormLabel,
   lookupLearnerPitchForToken,
+  learnerGloss,
   lookupLearnerWordForToken,
   trimGlossSenses,
   type LearnerPitch,
@@ -112,6 +113,7 @@ import { BookNotesPanel } from './BookNotesPanel';
 import { BookmarksPanel } from './BookmarksPanel';
 import { scrollToRow } from '../scrollToRow';
 import { displayedAuthor } from '../authorDisplay';
+import { JapaneseGlossContext } from '../japaneseGlossContext';
 import { hoverGlossPreference } from '@shared/hoverGloss';
 
 export interface PrepareAudioState {
@@ -342,7 +344,10 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     void window.aozoraApi
       .listWordDictionaries()
       .then((list) => {
-        if (current) setGlossLangs(list.filter((d) => d.src === bookLang).map((d) => d.gloss));
+        if (!current) return;
+        const langs = list.filter((d) => d.src === bookLang).map((d) => d.gloss);
+        // The English meanings of Japanese words are part of the learner dictionary.
+        setGlossLangs(bookLang === 'ja' ? ['en', ...langs] : langs);
       })
       .catch(() => {});
     return () => {
@@ -353,6 +358,31 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     () => resolveShown(displaySettings, availableLangs),
     [displaySettings, availableLangs],
   );
+  const japaneseGlossLang =
+    bookLang === 'ja'
+      ? (hoverGlossPreference(displaySettings.hoverGlossLang, shownLangs, locale).find((lang) =>
+          glossLangs.includes(lang),
+        ) ?? 'en')
+      : 'en';
+  const [japaneseGloss, setJapaneseGloss] = useState<
+    React.ContextType<typeof JapaneseGlossContext>
+  >({ lang: 'en', glosses: null });
+  useEffect(() => {
+    let current = true;
+    if (japaneseGlossLang === 'en') {
+      setJapaneseGloss({ lang: 'en', glosses: null });
+      return undefined;
+    }
+    void window.aozoraApi
+      .loadWordGlosses('ja', japaneseGlossLang)
+      .then((glosses) => {
+        if (current) setJapaneseGloss({ lang: japaneseGlossLang, glosses });
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [japaneseGlossLang]);
   const bookImages = document?.images ?? [];
   const hasPictures = bookImages.length > 0;
   const showPictures = displaySettings.showPictures !== false;
@@ -1741,6 +1771,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   };
 
   const legacyReaderRender = () => (
+    <JapaneseGlossContext.Provider value={japaneseGloss}>
     <SpeakWordContext.Provider value={onSpeakWord}>
     <main className="flex flex-1 flex-col overflow-hidden bg-slate-950">
       {/* 作品ヘッダ＆プレイヤーバー */}
@@ -2741,6 +2772,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       {createPortal(renderFloatingControls(), window.document.body)}
     </main>
     </SpeakWordContext.Provider>
+    </JapaneseGlossContext.Provider>
   );
   void legacyReaderRender;
 
@@ -2850,6 +2882,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   };
 
   return (
+    <JapaneseGlossContext.Provider value={japaneseGloss}>
     <SpeakWordContext.Provider value={onSpeakWord}>
       <main className="flex flex-1 flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
         <header className="relative z-30 flex h-[60px] shrink-0 items-center gap-3 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-3">
@@ -3254,8 +3287,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
                       </div>
                     </div>
 
-                    {!japaneseBook &&
-                      displaySettings.showHoverGloss !== false &&
+                    {displaySettings.showHoverGloss !== false &&
                       glossLangs.length > 1 && (
                         <label className="flex items-center gap-2 pt-1 text-[11px]">
                           <span className="w-20 shrink-0 text-[var(--text-secondary)]">
@@ -4293,6 +4325,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           window.document.body,
         )}
     </SpeakWordContext.Provider>
+    </JapaneseGlossContext.Provider>
   );
 };
 
@@ -5023,6 +5056,7 @@ const RubyTokens = React.memo<{
   hoverGloss?: boolean;
 }>(({ tokens, furigana, furiganaLevel = 'all', hover, hoverGloss = false }) => {
   const { locale } = useI18n();
+  const japaneseGloss = React.useContext(JapaneseGlossContext);
   return (
     <>
       {tokens.map((tok, idx) => {
@@ -5037,7 +5071,9 @@ const RubyTokens = React.memo<{
           if (hoverGloss) {
             const info = lookupLearnerWordForToken(tok);
             if (info) {
-              const meaning = trimGlossSenses(info.gloss);
+              const meaning = trimGlossSenses(
+                learnerGloss(info, japaneseGloss.lang, japaneseGloss.glosses),
+              );
               gloss = info.jlpt != null ? `N${info.jlpt} · ${meaning}` : meaning;
             }
           }

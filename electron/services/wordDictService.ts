@@ -303,6 +303,17 @@ function lookupInDictionary(
   return null;
 }
 
+/** All the meanings of one dictionary, one per headword (Japanese books look words up themselves). */
+export async function loadGlosses(src: string, gloss: string): Promise<Record<string, string>> {
+  const info = (await discoverDictionaries()).find((d) => d.src === src && d.gloss === gloss);
+  const dict = info ? await loadDictionary(info.filePath) : null;
+  const result: Record<string, string> = {};
+  for (const [word, rows] of Object.entries(dict?.entries ?? {})) {
+    if (rows[0]?.[1]) result[word] = rows[0][1];
+  }
+  return result;
+}
+
 export async function lookupWord(
   src: string,
   word: string,

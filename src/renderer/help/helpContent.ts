@@ -294,8 +294,8 @@ const EN_TOPICS: HelpTopic[] = [
       {
         heading: 'Languages',
         paragraphs: [
-          'Japanese books use a built-in learner dictionary with English meanings, JLPT level (N5–N1), pitch accent and grammar glosses for particles and auxiliaries. Inflected words show their dictionary form.',
-          'English books use the EJDict English→Japanese dictionary. French, German and Spanish books are explained in English or in Japanese: the meanings follow the first translation shown, or the language you choose under Aa → Word meanings. The English meanings come from Wiktionary; the Japanese ones were translated from them by AI, so expect an occasional mistake. A word without a Japanese meaning is shown in English.',
+          'Japanese books use a built-in learner dictionary with meanings in English or French, JLPT level (N5–N1), pitch accent and grammar glosses for particles and auxiliaries. Inflected words show their dictionary form.',
+          'Words of English books are explained in Japanese or French, words of German and Spanish books in English, Japanese or French, words of French books in English or Japanese, or by simple French definitions. The meanings follow the first translation shown, or the language you choose under Aa → Word meanings. The first dictionaries come from JMdict (Japanese→English), EJDict (English→Japanese) and Wiktionary (French, German, Spanish→English); the others were made from them by AI, so expect an occasional mistake. A word missing in one language is shown in another.',
         ],
       },
       {
@@ -768,8 +768,8 @@ const FR_TOPICS: HelpTopic[] = [
       {
         heading: 'Langues',
         paragraphs: [
-          'Les livres japonais utilisent un dictionnaire d’apprenant intégré avec sens en anglais, niveau JLPT (N5–N1), accent de hauteur et explications grammaticales des particules et auxiliaires. Les mots fléchis affichent leur forme dictionnaire.',
-          'Les livres anglais utilisent le dictionnaire anglais→japonais EJDict. Les mots des livres français, allemands et espagnols sont expliqués en anglais ou en japonais : le sens suit la première traduction affichée, ou la langue choisie dans Aa → Sens des mots. Les sens anglais viennent de Wiktionary ; les sens japonais en ont été traduits par une IA et peuvent contenir des erreurs. Un mot sans sens japonais est expliqué en anglais.',
+          'Les livres japonais utilisent un dictionnaire d’apprenant intégré avec sens en anglais ou en français, niveau JLPT (N5–N1), accent de hauteur et explications grammaticales des particules et auxiliaires. Les mots fléchis affichent leur forme dictionnaire.',
+          'Les mots des livres anglais sont expliqués en japonais ou en français, ceux des livres allemands et espagnols en anglais, en japonais ou en français, ceux des livres français en anglais, en japonais ou par des définitions simples en français. Le sens suit la première traduction affichée, ou la langue choisie dans Aa → Sens des mots. Les premiers dictionnaires viennent de JMdict (japonais→anglais), d’EJDict (anglais→japonais) et de Wiktionary (français, allemand, espagnol→anglais) ; les autres en ont été tirés par une IA et peuvent contenir des erreurs. Un mot absent dans une langue est expliqué dans une autre.',
         ],
       },
       {
@@ -1242,8 +1242,8 @@ const JA_TOPICS: HelpTopic[] = [
       {
         heading: '対応言語',
         paragraphs: [
-          '日本語の本は、内蔵の学習者辞書で英語の意味、JLPT レベル（N5〜N1）、ピッチアクセント、助詞・助動詞の文法説明を表示します。活用した語は辞書形も表示します。',
-          '英語の本は EJDict の英和辞書、フランス語・ドイツ語・スペイン語の本では、語の意味を英語か日本語で表示します。最初に表示している訳の言語に合わせますが、「Aa」の「語の意味」で選ぶこともできます。英語の意味は Wiktionary 由来、日本語の意味はそれを AI で訳したものなので、まれに誤りがあります。日本語の意味がない語は英語で表示します。',
+          '日本語の本は、内蔵の学習者辞書で英語またはフランス語の意味、JLPT レベル（N5〜N1）、ピッチアクセント、助詞・助動詞の文法説明を表示します。活用した語は辞書形も表示します。',
+          '英語の本の語は日本語かフランス語で、ドイツ語・スペイン語の本の語は英語・日本語・フランス語で、フランス語の本の語は英語・日本語、またはやさしいフランス語の定義で説明します。最初に表示している訳の言語に合わせますが、「Aa」の「語の意味」で選ぶこともできます。元の辞書は JMdict（日本語→英語）、EJDict（英語→日本語）、Wiktionary（フランス語・ドイツ語・スペイン語→英語）です。ほかの辞書はそれをもとに AI で作ったものなので、まれに誤りがあります。ある言語に意味がない語は、別の言語で表示します。',
         ],
       },
       {

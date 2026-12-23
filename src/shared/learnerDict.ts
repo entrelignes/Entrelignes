@@ -16,6 +16,8 @@ import rows from './learnerDict.json';
 export interface LearnerWordInfo {
   /** 英訳グロス（JMdict） */
   gloss: string;
+  /** Entry in a dictionary with meanings in another language: "体積【たいせき】". */
+  key: string;
   /** ピッチアクセント型（0=平板, 1=頭高, 2以上=その拍の直後で下がる）。無ければ null */
   pitch: number | null;
   /** JLPT レベル（1=N1 … 5=N5）。無ければ null */
@@ -65,7 +67,7 @@ function buildIndexes(): Indexes {
 }
 
 function toInfo(row: LearnerRow): LearnerWordInfo {
-  return { gloss: row[2], pitch: row[3], jlpt: row[4] };
+  return { gloss: row[2], key: `${row[0]}【${row[1]}】`, pitch: row[3], jlpt: row[4] };
 }
 
 /**
@@ -164,6 +166,72 @@ export const GRAMMAR_GLOSSES: Record<string, string> = {
   まい: 'will not; probably not',
 };
 
+const GRAMMAR_KEY = '助詞:';
+
+/** The same explanations in other languages. */
+const GRAMMAR_GLOSSES_BY_LANG: Record<string, Record<string, string>> = {
+  fr: {
+    は: 'marque le thème',
+    が: 'marque le sujet ; mais',
+    を: 'marque l’objet',
+    に: 'à ; vers ; dans (but, moment, lieu)',
+    で: 'à ; dans ; au moyen de',
+    へ: 'vers',
+    と: 'et ; avec ; marque la citation',
+    の: 'de (possession) ; transforme en nom',
+    も: 'aussi ; même',
+    や: 'et (liste non exhaustive)',
+    から: 'depuis ; parce que',
+    まで: 'jusqu’à',
+    より: 'que (comparaison) ; depuis',
+    か: 'marque la question ; ou',
+    ね: 'n’est-ce pas ?',
+    よ: 'insistance (je t’assure)',
+    ば: 'si (condition)',
+    て: 'forme en te : et, puis (relie les verbes)',
+    ても: 'même si',
+    けれど: 'mais ; bien que',
+    けれども: 'mais ; bien que',
+    ので: 'parce que ; donc',
+    のに: 'bien que ; pour',
+    だけ: 'seulement',
+    しか: 'seulement (avec négation)',
+    ばかり: 'rien que ; à peine',
+    など: 'et cetera',
+    って: 'citation ; thème (familier)',
+    た: 'passé',
+    だ: 'est (copule)',
+    です: 'est (copule polie)',
+    ます: 'terminaison polie du verbe',
+    ない: 'ne… pas (négation)',
+    ぬ: 'ne… pas (négation classique)',
+    ん: 'ne… pas (négation contractée)',
+    れる: 'passif, potentiel ou respect',
+    られる: 'passif, potentiel ou respect',
+    せる: 'causatif (faire ou laisser faire)',
+    させる: 'causatif (faire ou laisser faire)',
+    たい: 'vouloir (faire)',
+    う: 'volonté, proposition (faisons)',
+    よう: 'volonté, proposition ; semble',
+    らしい: 'semble ; paraît-il',
+    そうだ: 'a l’air ; on dit que',
+    べし: 'devoir (classique)',
+    まい: 'ne… pas (futur) ; sans doute pas',
+  },
+};
+
+/** Meaning of a word in another language, or the English one when it is missing there. */
+export function learnerGloss(
+  info: LearnerWordInfo,
+  lang: string,
+  glosses: Record<string, string> | null,
+): string {
+  if (info.key.startsWith(GRAMMAR_KEY)) {
+    return GRAMMAR_GLOSSES_BY_LANG[lang]?.[info.key.slice(GRAMMAR_KEY.length)] ?? info.gloss;
+  }
+  return glosses?.[info.key] ?? info.gloss;
+}
+
 /**
  * 形態素トークンから学習者辞書を引く（MorphemeToken がそのまま渡せる）。
  * 助詞・助動詞は文法用語のグロスだけを返し、一般辞書は引かない（誤マッチ防止）。
@@ -171,9 +239,10 @@ export const GRAMMAR_GLOSSES: Record<string, string> = {
  */
 export function lookupLearnerWordForToken(token: LearnerTokenRef): LearnerWordInfo | null {
   if (token.pos && (token.pos.startsWith('助詞') || token.pos.startsWith('助動詞'))) {
-    const gloss =
-      GRAMMAR_GLOSSES[token.baseForm ?? token.surface] ?? GRAMMAR_GLOSSES[token.surface];
-    return gloss ? { gloss, pitch: null, jlpt: null } : null;
+    const word = [token.baseForm ?? token.surface, token.surface].find((w) => GRAMMAR_GLOSSES[w]);
+    return word
+      ? { gloss: GRAMMAR_GLOSSES[word], key: `${GRAMMAR_KEY}${word}`, pitch: null, jlpt: null }
+      : null;
   }
   const base = token.baseForm?.trim() ?? '';
   if (base && base !== token.surface.trim()) {

@@ -26,7 +26,24 @@ const POS_JA: Record<string, string> = {
   name: '固名',
 };
 
+const POS_FR: Record<string, string> = {
+  noun: 'n.',
+  verb: 'v.',
+  adj: 'adj.',
+  adv: 'adv.',
+  prep: 'prép.',
+  conj: 'conj.',
+  pron: 'pron.',
+  det: 'dét.',
+  article: 'art.',
+  intj: 'interj.',
+  num: 'num.',
+  name: 'n. pr.',
+};
+
 /** Part of speech as written beside a meaning in the given language. */
 export function posLabel(pos: string, gloss: string): string {
-  return gloss === 'ja' ? (POS_JA[pos] ?? '') : pos;
+  if (gloss === 'ja') return POS_JA[pos] ?? '';
+  if (gloss === 'fr') return POS_FR[pos] ?? '';
+  return pos;
 }

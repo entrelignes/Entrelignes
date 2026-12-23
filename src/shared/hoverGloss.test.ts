@@ -18,6 +18,7 @@ describe('posLabel', () => {
   it('is Japanese beside a Japanese meaning', () => {
     expect(posLabel('verb', 'ja')).toBe('動');
     expect(posLabel('verb', 'en')).toBe('verb');
+    expect(posLabel('prep', 'fr')).toBe('prép.');
     expect(posLabel('particle', 'ja')).toBe('');
   });
 });
