@@ -20,6 +20,7 @@ const VOID_TAGS = new Set([
 // HTML tags that commonly appear unclosed in real-world documents and auto-close siblings
 // rather than nesting arbitrarily deep.
 const NON_NESTING_TAGS = new Set([
+  'a', // old pages leave <a name="…"> open; the next <a> closes it
   'p',
   'li',
   'dt',

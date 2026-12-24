@@ -36,4 +36,9 @@ describe('htmlDepthGuard', () => {
     expect(measureHtmlNestingDepth(html)).toBe(1);
     expect(() => assertSafeHtmlDepth('<div>'.repeat(500) + 'ok' + '</div>'.repeat(500))).not.toThrow();
   });
+
+  it('accepts old pages with thousands of unclosed <a name> anchors', () => {
+    const html = `<html><body>${'<A NAME="n">text\n'.repeat(3000)}</body></html>`;
+    expect(() => assertSafeHtmlDepth(html)).not.toThrow();
+  });
 });

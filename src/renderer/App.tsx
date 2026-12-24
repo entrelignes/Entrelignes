@@ -1348,7 +1348,8 @@ export default function App() {
     (options?: { silent?: boolean }): Promise<boolean> =>
       inBookFileOrder(async () => {
         flushPendingPartialsRef.current();
-        const notesOk = await flushPendingNoteDraft();
+        // An autosave must not write a note that is still being edited: Cancel has to undo it.
+        const notesOk = options?.silent ? true : await flushPendingNoteDraft();
         const doc = documentRef.current;
         if (!doc) return notesOk;
         setSavingLibrary(true);
@@ -3987,7 +3988,6 @@ export default function App() {
   const loadWebInput = async (input: string) => {
     const seq = ++loadSeqRef.current;
     stopPlayback();
-    const stoppedNotice = await stopActiveBookJobsBeforeLeave();
     setLoadingDoc(true);
     setErrorMessage(null);
     const trimmed = input.trim();
@@ -3997,6 +3997,8 @@ export default function App() {
       const doc = isUrl
         ? await window.aozoraApi.loadFromUrl(trimmed)
         : await window.aozoraApi.loadPastedText(trimmed);
+      if (seq !== loadSeqRef.current) return;
+      const stoppedNotice = await stopActiveBookJobsBeforeLeave();
       if (seq !== loadSeqRef.current) return;
       resetForNewDocument(doc, false);
       if (stoppedNotice) setInfoMessage(stoppedNotice);
@@ -4032,21 +4034,20 @@ export default function App() {
     guardUnsaved(async () => {
       const seq = ++loadSeqRef.current;
       stopPlayback();
-      const stoppedNotice = await stopActiveBookJobsBeforeLeave();
       setLoadingDoc(true);
       setErrorMessage(null);
       try {
         const doc = await window.aozoraApi.loadLocalFile();
         if (seq !== loadSeqRef.current) return;
         if (doc) {
+          const stoppedNotice = await stopActiveBookJobsBeforeLeave();
+          if (seq !== loadSeqRef.current) return;
           resetForNewDocument(doc, false);
           if (stoppedNotice) setInfoMessage(stoppedNotice);
           // 次回起動時に同じファイル・再生位置から開き直せるよう覚えておく
           if (doc.sourceType === 'local-file' && doc.sourceUrl) {
             saveLastOpenedBook({ kind: 'local-file', path: doc.sourceUrl });
           }
-        } else if (stoppedNotice) {
-          setInfoMessage(stoppedNotice);
         }
       } catch (err) {
         if (seq !== loadSeqRef.current) return;
@@ -4063,11 +4064,12 @@ export default function App() {
     guardUnsaved(async () => {
       const seq = ++loadSeqRef.current;
       stopPlayback();
-      const stoppedNotice = await stopActiveBookJobsBeforeLeave();
       setLoadingDoc(true);
       setErrorMessage(null);
       try {
         const doc = await window.aozoraApi.loadBuiltInDemo();
+        if (seq !== loadSeqRef.current) return;
+        const stoppedNotice = await stopActiveBookJobsBeforeLeave();
         if (seq !== loadSeqRef.current) return;
         resetForNewDocument(doc, false);
         if (stoppedNotice) setInfoMessage(stoppedNotice);
@@ -4090,10 +4092,6 @@ export default function App() {
   ): Promise<boolean> => {
     const seq = ++loadSeqRef.current;
     stopPlayback();
-    const stoppedNotice =
-      documentRef.current && documentRef.current.id !== id
-        ? await stopActiveBookJobsBeforeLeave()
-        : null;
     setLoadingDoc(true);
     setErrorMessage(null);
     try {
@@ -4101,6 +4099,11 @@ export default function App() {
       const positions = await window.aozoraApi
         .listLibraryPositions(id)
         .catch(() => [] as ReadingPosition[]);
+      if (seq !== loadSeqRef.current) return false;
+      const stoppedNotice =
+        documentRef.current && documentRef.current.id !== id
+          ? await stopActiveBookJobsBeforeLeave()
+          : null;
       if (seq !== loadSeqRef.current) return false;
       clearAudioCache();
       pendingPartialsRef.current.clear();
@@ -4323,13 +4326,13 @@ export default function App() {
   };
 
   const handleBeforeFolderChange = useCallback(async (): Promise<boolean> => {
-    if (view !== 'reader' || !documentRef.current) return true;
+    if (!documentRef.current) return true;
     stopPlayback();
     const stoppedNotice = await stopActiveBookJobsBeforeLeave();
     const ok = await saveCurrentToLibrary({ silent: true });
     if (!ok) return false;
     bookRevisionRef.current = null;
-    setView('library');
+    if (view === 'reader') setView('library');
     if (stoppedNotice) setInfoMessage(stoppedNotice);
     return true;
   }, [view, stopPlayback, stopActiveBookJobsBeforeLeave, saveCurrentToLibrary]);
@@ -4337,7 +4340,7 @@ export default function App() {
   const handleReturnToLibrary = useCallback(() => {
     stopPlayback();
     void (async () => {
-      const stoppedNotice = await stopActiveBookJobsBeforeLeave();
+      // The book stays loaded, so a running preparation goes on; only opening another book stops it.
       const notesOk = await flushPendingNoteDraft();
       const flushed = flushPendingPartials();
       const bookOk =
@@ -4347,13 +4350,9 @@ export default function App() {
       if (!shouldLeaveReaderAfterSave(notesOk, bookOk)) return;
       setView('library');
       await refreshLibrary();
-      if (stoppedNotice) {
-        setInfoMessage(stoppedNotice);
-      }
     })();
   }, [
     stopPlayback,
-    stopActiveBookJobsBeforeLeave,
     flushPendingNoteDraft,
     flushPendingPartials,
     hasUnsavedChanges,
