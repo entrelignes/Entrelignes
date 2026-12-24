@@ -113,4 +113,60 @@ describe('readZip', () => {
 
     await expect(readZip(toArrayBuffer(buf))).rejects.toThrow(/CRC/i);
   });
+
+  it('rejects duplicate entry names (#49)', async () => {
+    const zip = new AdmZip();
+    zip.addFile('a.txt', Buffer.from('one', 'utf8'));
+    zip.addFile('b.txt', Buffer.from('two', 'utf8'));
+    const buf = replaceAll(zip.toBuffer(), 'b.txt', 'a.txt');
+
+    await expect(readZip(toArrayBuffer(buf))).rejects.toThrow(/duplicate/i);
+  });
+
+  it('rejects overlapping local entry ranges (#49)', async () => {
+    const zip = new AdmZip();
+    zip.addFile('first.txt', Buffer.from('payload-1', 'utf8'));
+    zip.addFile('second.txt', Buffer.from('payload-2', 'utf8'));
+    const buf = Buffer.from(zip.toBuffer());
+    const firstCd = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    const secondCd = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), firstCd + 4);
+    const firstLocalOffset = buf.readUInt32LE(firstCd + 42);
+    // Point second central-directory entry at the first entry's local header
+    buf.writeUInt32LE(firstLocalOffset, secondCd + 42);
+    buf.writeUInt32LE(buf.readUInt32LE(firstCd + 16), secondCd + 16);
+    buf.writeUInt32LE(buf.readUInt32LE(firstCd + 20), secondCd + 20);
+    buf.writeUInt32LE(buf.readUInt32LE(firstCd + 24), secondCd + 24);
+
+    await expect(readZip(toArrayBuffer(buf))).rejects.toThrow(/overlap/i);
+  });
+
+  it('enforces per-entry and total uncompressed size limits including spoofed DEFLATE streams (#49)', async () => {
+    const zip = new AdmZip();
+    zip.addFile('bomb.txt', Buffer.alloc(4096, 0x41));
+    const buf = zip.toBuffer();
+
+    // Per-entry limit enforced
+    await expect(readZip(toArrayBuffer(buf), { maxEntryBytes: 1024 })).rejects.toThrow(/limit|too large/i);
+
+    // Spoofed small uncompressedSize header still caught while inflating
+    const spoofed = Buffer.from(buf);
+    const cdOffset = spoofed.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    spoofed.writeUInt32LE(100, cdOffset + 24);
+    await expect(
+      readZip(toArrayBuffer(spoofed), { maxEntryBytes: 1024 }),
+    ).rejects.toThrow(/limit|too large/i);
+
+    // Total cumulative limit enforced across multiple entries
+    const multi = new AdmZip();
+    multi.addFile('one.txt', Buffer.alloc(600, 0x41));
+    multi.addFile('two.txt', Buffer.alloc(600, 0x42));
+    await expect(
+      readZip(toArrayBuffer(multi.toBuffer()), { maxEntryBytes: 1000, maxTotalBytes: 1000 }),
+    ).rejects.toThrow(/limit|too large/i);
+
+    // Default limits easily allow a 400 MB book
+    const valid = await readZip(toArrayBuffer(multi.toBuffer()));
+    expect(valid.get('one.txt').byteLength).toBe(600);
+    expect(valid.get('two.txt').byteLength).toBe(600);
+  });
 });
