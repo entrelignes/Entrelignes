@@ -1,6 +1,7 @@
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import * as cheerio from 'cheerio';
+import { assertSafeHtmlDepth } from '../../src/shared/htmlDepthGuard';
 import iconv from 'iconv-lite';
 import { parseAozoraXhtml } from '../../src/shared/aozoraParser';
 import type { AozoraDocument } from '../../src/shared/types';
@@ -177,6 +178,7 @@ export function parseEpubBufferDetailed(
   }
   const opfDir = path.posix.dirname(opfPath) === '.' ? '' : path.posix.dirname(opfPath);
 
+  assertSafeHtmlDepth(opfXml);
   const $opf = cheerio.load(opfXml, { xmlMode: true });
   const elements = $opf('*').toArray();
 
@@ -263,6 +265,7 @@ export function parseEpubBufferDetailed(
     const content = readText(zip, contentPath);
     if (!content) continue;
 
+    assertSafeHtmlDepth(content);
     const $c = cheerio.load(content);
     $c('#pg-header, #pg-footer, .pg-boilerplate, section.pgheader, section.pgfooter').remove();
     if (contentPath.startsWith('GoogleDoc/')) {

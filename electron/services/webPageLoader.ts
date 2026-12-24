@@ -2,6 +2,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import AdmZip from 'adm-zip';
 import * as cheerio from 'cheerio';
+import { assertSafeHtmlDepth } from '../../src/shared/htmlDepthGuard';
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { parseAozoraPlainText, parseAozoraXhtml } from '../../src/shared/aozoraParser';
@@ -493,6 +494,7 @@ function removeSiteBanner($: cheerio.CheerioAPI, body: cheerio.Cheerio<any>): vo
 }
 
 function extractWebContent(html: string): ExtractedWebContent {
+  assertSafeHtmlDepth(html);
   const $orig = cheerio.load(html);
   // Sites with menus and an article area are read with Readability first; bare book pages are not.
   const hasSiteLayout = $orig('nav, article, main, [role="main"], [role="navigation"]').length > 0;

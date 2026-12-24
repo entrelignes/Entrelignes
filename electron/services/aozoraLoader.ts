@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import * as cheerio from 'cheerio';
+import { assertSafeHtmlDepth } from '../../src/shared/htmlDepthGuard';
 import { parseAozoraPlainText, parseAozoraXhtml } from '../../src/shared/aozoraParser';
 import type { AozoraDocument } from '../../src/shared/types';
 import { parseEpubBuffer, parseEpubBufferDetailed } from './epubLoader';
@@ -129,6 +130,7 @@ export async function loadAozoraFromUrl(inputUrl: string): Promise<AozoraDocumen
   const html = decodeJapaneseBuffer(rawBuf, true);
 
   // 図書カードページ（cardXXXX.html）だった場合は、本文XHTMLリンクを自動解決
+  assertSafeHtmlDepth(html);
   const $ = cheerio.load(html);
   const hasMainText = $('div.main_text').length > 0;
 

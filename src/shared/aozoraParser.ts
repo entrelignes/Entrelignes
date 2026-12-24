@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { assertSafeHtmlDepth } from './htmlDepthGuard';
 import { normalizeLanguageTag } from './bookLanguage';
 import { splitLatinSentences } from './latinSentences';
 import type { AozoraDocument, ChapterInfo, DictionaryEntry, RubyHint, ScriptLine } from './types';
@@ -491,6 +492,7 @@ export function parseAozoraXhtml(
   meta?: { sourceUrl?: string; sourceType?: AozoraDocument['sourceType']; language?: string },
 ): AozoraDocument {
   const language = normalizeLanguageTag(meta?.language);
+  assertSafeHtmlDepth(html);
   const $ = cheerio.load(html);
 
   const title =
