@@ -9,7 +9,11 @@ import { parseEpubBuffer, parseEpubBufferDetailed } from './epubLoader';
 import { aozoraUrlToRelativePath } from './bulkDownloadService';
 import { gutenbergEpubUrl, loadGutenbergEpub } from './gutenbergService';
 import { decodeJapaneseBuffer } from './textDecoding';
-import { loadWebPage } from './webPageLoader';
+import {
+  loadWebPage,
+  safeFetchResource,
+  type WebPageLoadOptions,
+} from './webPageLoader';
 import { writeConfiguredBookImages } from './bookImageStore';
 
 // ============================================================
@@ -45,58 +49,55 @@ const FETCH_TIMEOUT_MS = 60_000;
 // メモリに載せて落ちるのを防ぐ
 const MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024;
 
-async function fetchBuffer(url: string): Promise<Buffer> {
+function isAozoraHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h === 'aozora.gr.jp' || h.endsWith('.aozora.gr.jp');
+}
+
+function assertAozoraUrl(rawUrl: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`有効な aozora.gr.jp のURLではありません: ${rawUrl}`);
+  }
+  if (!isAozoraHostname(parsed.hostname)) {
+    throw new Error(`aozora.gr.jp 以外のホストには接続できません: ${rawUrl}`);
+  }
+}
+
+async function fetchBuffer(
+  url: string,
+  opts?: WebPageLoadOptions & { requireAozoraHost?: boolean },
+): Promise<Buffer> {
+  if (opts?.requireAozoraHost) {
+    assertAozoraUrl(url);
+  }
   // 一括ダウンロード済みのファイルはネットワークの代わりにキャッシュから読む
   const cached = await readBulkCachedFile(url);
   // 0バイトのキャッシュは未取得として扱い、ネットワーク取得へ進む
   if (cached && cached.length > 0) return cached;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Entrelignes/1.0 (+https://github.com/benoitcollins/Entrelignes)',
-      },
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`取得に失敗しました (HTTP ${res.status}): ${url}`);
-    }
-    const declared = Number(res.headers.get('content-length'));
-    if (Number.isFinite(declared) && declared > MAX_DOWNLOAD_BYTES) {
-      throw new Error(`ファイルが大きすぎます (${Math.round(declared / 1024 / 1024)}MB): ${url}`);
-    }
-    if (!res.body) {
-      return Buffer.from(await res.arrayBuffer());
-    }
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_DOWNLOAD_BYTES) {
-        await reader.cancel().catch(() => undefined);
-        throw new Error(`ファイルが大きすぎます (${MAX_DOWNLOAD_BYTES / 1024 / 1024}MB超): ${url}`);
-      }
-      chunks.push(value);
-    }
-    return Buffer.concat(chunks);
-  } catch (err) {
-    if (controller.signal.aborted) {
-      throw new Error(`取得がタイムアウトしました (${FETCH_TIMEOUT_MS / 1000}秒): ${url}`);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
+  const result = await safeFetchResource(
+    url,
+    { timeoutMs: FETCH_TIMEOUT_MS, ...opts },
+    MAX_DOWNLOAD_BYTES,
+  );
+  if (opts?.requireAozoraHost) {
+    assertAozoraUrl(result.finalUrl);
   }
+  if (!result.ok) {
+    throw new Error(`取得に失敗しました (HTTP ${result.status}): ${url}`);
+  }
+  return result.buffer;
 }
 
 /**
  * 青空文庫のURL（図書カードURL / XHTML URL / ZIP URL）から作品を読み込む
  */
-export async function loadAozoraFromUrl(inputUrl: string): Promise<AozoraDocument> {
+export async function loadAozoraFromUrl(
+  inputUrl: string,
+  opts?: WebPageLoadOptions,
+): Promise<AozoraDocument> {
   const g = gutenbergEpubUrl(inputUrl);
   if (g) return loadGutenbergEpub(g);
 
@@ -115,18 +116,20 @@ export async function loadAozoraFromUrl(inputUrl: string): Promise<AozoraDocumen
   } catch {
     // URLとして解釈できない場合は元の文字列で判定する
   }
+  const isAozoraHost = isAozoraHostname(urlHostname);
   if (urlPathname.toLowerCase().endsWith('.zip')) {
-    const zipBuf = await fetchBuffer(trimmedUrl);
+    const zipBuf = await fetchBuffer(trimmedUrl, {
+      ...opts,
+      requireAozoraHost: isAozoraHost,
+    });
     return parseAozoraZipBuffer(zipBuf, trimmedUrl);
   }
 
-  const isAozoraHost =
-    urlHostname === 'aozora.gr.jp' || urlHostname.endsWith('.aozora.gr.jp');
   if (!isAozoraHost) {
-    return loadWebPage(trimmedUrl);
+    return loadWebPage(trimmedUrl, opts);
   }
 
-  const rawBuf = await fetchBuffer(trimmedUrl);
+  const rawBuf = await fetchBuffer(trimmedUrl, { ...opts, requireAozoraHost: true });
   const html = decodeJapaneseBuffer(rawBuf, true);
 
   // 図書カードページ（cardXXXX.html）だった場合は、本文XHTMLリンクを自動解決
@@ -150,7 +153,8 @@ export async function loadAozoraFromUrl(inputUrl: string): Promise<AozoraDocumen
 
     if (xhtmlHref) {
       const resolvedUrl = new URL(xhtmlHref, trimmedUrl).toString();
-      const xhtmlBuf = await fetchBuffer(resolvedUrl);
+      assertAozoraUrl(resolvedUrl);
+      const xhtmlBuf = await fetchBuffer(resolvedUrl, { ...opts, requireAozoraHost: true });
       const xhtmlText = decodeJapaneseBuffer(xhtmlBuf, true);
       return parseAozoraXhtml(xhtmlText, {
         sourceUrl: resolvedUrl,
@@ -160,7 +164,8 @@ export async function loadAozoraFromUrl(inputUrl: string): Promise<AozoraDocumen
 
     if (zipHref) {
       const resolvedUrl = new URL(zipHref, trimmedUrl).toString();
-      const zipBuf = await fetchBuffer(resolvedUrl);
+      assertAozoraUrl(resolvedUrl);
+      const zipBuf = await fetchBuffer(resolvedUrl, { ...opts, requireAozoraHost: true });
       return parseAozoraZipBuffer(zipBuf, resolvedUrl);
     }
   }

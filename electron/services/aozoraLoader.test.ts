@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import iconv from 'iconv-lite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadLocalAozoraFile, MAX_LOCAL_BOOK_BYTES } from './aozoraLoader';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadAozoraFromUrl, loadLocalAozoraFile, MAX_LOCAL_BOOK_BYTES } from './aozoraLoader';
 import { createSilenceWavBuffer, writeCacheFileAtomic } from './audiobookExporter';
 
 const AOZORA_TEXT = [
@@ -65,6 +65,75 @@ describe('loadLocalAozoraFile', () => {
     const file = path.join(dir, 'too-big.txt');
     await fs.writeFile(file, 'a'.repeat(2048), 'utf-8');
     await expect(loadLocalAozoraFile(file, { maxBytes: 1024 })).rejects.toThrow(/大きすぎ|size|limit/i);
+  });
+});
+
+describe('loadAozoraFromUrl SSRF protection', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('rejects localhost and metadata .zip URLs without making a request', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    await expect(loadAozoraFromUrl('http://127.0.0.1:8080/secret.zip')).rejects.toThrow(
+      /ローカル|プライベート/,
+    );
+    await expect(
+      loadAozoraFromUrl('http://169.254.169.254/latest/meta-data/a.zip'),
+    ).rejects.toThrow(/ローカル|プライベート/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects redirects from a public .zip URL to a private address', async () => {
+    const mockFetch = vi.fn(async () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: 'http://127.0.0.1:9000/internal.zip' },
+      }),
+    );
+    vi.stubGlobal('fetch', mockFetch);
+
+    await expect(loadAozoraFromUrl('https://93.184.216.34/book.zip')).rejects.toThrow(
+      /ローカル|プライベート/,
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('still loads direct .zip links from public sites through the safe loader', async () => {
+    const zip = new AdmZip();
+    zip.addFile('hashire.txt', Buffer.from(AOZORA_TEXT, 'utf-8'));
+    const zipBuf = zip.toBuffer();
+    const mockFetch = vi.fn(
+      async () =>
+        new Response(new Uint8Array(zipBuf), {
+          status: 200,
+          headers: { 'content-type': 'application/zip' },
+        }),
+    );
+    vi.stubGlobal('fetch', mockFetch);
+
+    const doc = await loadAozoraFromUrl('https://93.184.216.34/books/hashire.zip');
+    expect(doc.title).toBe('走れメロス');
+    expect(doc.author).toBe('太宰治');
+  });
+
+  it('refuses off-host links from an Aozora card page', async () => {
+    const cardHtml =
+      '<html><body><a href="https://93.184.216.34/files/evil.html">XHTML</a></body></html>';
+    const mockFetch = vi.fn(async (url: unknown) => {
+      if (String(url).includes('aozora.gr.jp')) {
+        return new Response(cardHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      return new Response('<html><body>evil</body></html>', { status: 200 });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    await expect(
+      loadAozoraFromUrl('https://www.aozora.gr.jp/cards/000035/card1567.html'),
+    ).rejects.toThrow(/aozora\.gr\.jp/i);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });
 

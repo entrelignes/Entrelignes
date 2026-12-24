@@ -173,7 +173,7 @@ interface FetchResourceResult {
   contentType: string;
 }
 
-async function readLimitedResponse(
+export async function readLimitedResponse(
   res: Response,
   maxBytes: number,
   url: string,
@@ -213,7 +213,7 @@ async function readLimitedResponse(
   return Buffer.from(ab);
 }
 
-async function safeFetchResource(
+export async function safeFetchResource(
   rawUrl: string,
   opts: WebPageLoadOptions,
   maxBytes: number,
