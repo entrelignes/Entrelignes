@@ -47,3 +47,40 @@ export function posLabel(pos: string, gloss: string): string {
   if (gloss === 'fr') return POS_FR[pos] ?? '';
   return pos;
 }
+
+export interface WordLookupCache<T> {
+  getOrFetch: (key: string, fetcher: () => Promise<T | null>) => Promise<T | null>;
+  size: () => number;
+}
+
+/** Bounded LRU cache for hover word lookups; transient rejections are not cached. */
+export function createWordLookupCache<T>(maxEntries = 2000): WordLookupCache<T> {
+  const cap = Math.max(1, maxEntries);
+  const store = new Map<string, T | null>();
+
+  return {
+    async getOrFetch(key: string, fetcher: () => Promise<T | null>): Promise<T | null> {
+      if (store.has(key)) {
+        const hit = store.get(key) ?? null;
+        store.delete(key);
+        store.set(key, hit);
+        return hit;
+      }
+      let res: T | null;
+      try {
+        res = await fetcher();
+      } catch {
+        return null;
+      }
+      store.delete(key);
+      store.set(key, res);
+      while (store.size > cap) {
+        const oldest = store.keys().next().value;
+        if (oldest === undefined) break;
+        store.delete(oldest);
+      }
+      return res;
+    },
+    size: () => store.size,
+  };
+}

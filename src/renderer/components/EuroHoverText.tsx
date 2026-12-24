@@ -1,12 +1,12 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { posLabel } from '@shared/hoverGloss';
+import { createWordLookupCache, posLabel } from '@shared/hoverGloss';
 import type { WordLookupResult } from '@shared/types';
 import { useI18n } from '../i18n';
 import { SpeakWordContext } from '../speakWordContext';
 import { useHoverTip } from '../useHoverTip';
 
-const lookupCache = new Map<string, WordLookupResult | null>();
+const lookupCache = createWordLookupCache<WordLookupResult>(2000);
 
 const WordRows: React.FC<{ rows: Array<[string, string]>; gloss: string }> = ({ rows, gloss }) =>
   rows.length === 0 ? null : (
@@ -63,17 +63,9 @@ const EuroHoverWord: React.FC<{ word: string; lang: string; glossPref: string }>
     timerRef.current = window.setTimeout(() => {
       timerRef.current = undefined;
       void (async () => {
-        let res: WordLookupResult | null;
-        if (lookupCache.has(key)) {
-          res = lookupCache.get(key) ?? null;
-        } else {
-          try {
-            res = await window.aozoraApi.lookupWord(lang, word, glossPref.split(','));
-          } catch {
-            res = null;
-          }
-          lookupCache.set(key, res);
-        }
+        const res = await lookupCache.getOrFetch(key, () =>
+          window.aozoraApi.lookupWord(lang, word, glossPref.split(',')),
+        );
         if (!hoverRef.current) return;
         if (res) {
           setResult(res);
