@@ -59,11 +59,23 @@ export const QWEN_SPEAKERS: TtsVoiceOption[] = QWEN_SPEAKER_DEFS.map((def) => ({
 }));
 
 let qwenChild: ChildProcess | null = null;
+let qwenPort: string | null = null;
 let qwenSpawnAttempted = false;
 let qwenChildExited = false;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 async function pingModels(baseUrl: string, timeoutMs: number): Promise<boolean> {
@@ -105,6 +117,10 @@ const QWEN_MISSING_BINARY_ERROR =
 export interface EnsureQwenServerOptions {
   signal?: AbortSignal;
   log?: (line: string) => void;
+  /** Optional binary override for tests (defaults to ~/.local/bin/mlx_audio.server). */
+  binaryPath?: string;
+  /** Optional spawn override for tests (defaults to node:child_process spawn). */
+  spawnImpl?: typeof spawn;
 }
 
 export async function ensureQwenServer(
@@ -128,21 +144,33 @@ export async function ensureQwenServer(
     };
   }
 
-  const binaryPath = path.join(os.homedir(), '.local/bin/mlx_audio.server');
+  const binaryPath = options.binaryPath ?? path.join(os.homedir(), '.local/bin/mlx_audio.server');
   try {
     await fs.access(binaryPath);
   } catch {
     return { ok: false, started: false, error: QWEN_MISSING_BINARY_ERROR };
   }
 
+  const port = portFromBaseUrl(base);
+  if (qwenPort !== null && qwenPort !== port) {
+    stopQwenServer();
+  }
+
+  let spawnedHere = false;
   if (!qwenSpawnAttempted) {
+    await fs.mkdir(workDir, { recursive: true });
+    if (options.signal?.aborted) {
+      return { ok: false, started: false, error: 'Cancelled.' };
+    }
     qwenSpawnAttempted = true;
     qwenChildExited = false;
-    await fs.mkdir(workDir, { recursive: true });
-    options.log?.(`starting ${binaryPath} --host 127.0.0.1 --port ${portFromBaseUrl(base)}`);
-    const child = spawn(
+    qwenPort = port;
+    spawnedHere = true;
+    options.log?.(`starting ${binaryPath} --host 127.0.0.1 --port ${port}`);
+    const spawnFn = options.spawnImpl ?? spawn;
+    const child = spawnFn(
       binaryPath,
-      ['--host', '127.0.0.1', '--port', portFromBaseUrl(base)],
+      ['--host', '127.0.0.1', '--port', port],
       { cwd: workDir, stdio: options.log ? ['ignore', 'pipe', 'pipe'] : 'ignore' },
     );
     if (options.log) {
@@ -171,15 +199,20 @@ export async function ensureQwenServer(
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     if (options.signal?.aborted) {
+      if (spawnedHere) stopQwenServer();
       return { ok: false, started: false, error: 'Cancelled.' };
     }
     if (await pingModels(base, 1500)) {
       return { ok: true, started: true };
     }
+    if (options.signal?.aborted) {
+      if (spawnedHere) stopQwenServer();
+      return { ok: false, started: false, error: 'Cancelled.' };
+    }
     if (qwenChildExited) {
       return { ok: false, started: false, error: 'mlx-audio サーバーの起動に失敗しました。' };
     }
-    await sleep(500);
+    await sleep(500, options.signal);
   }
 
   return {
@@ -198,6 +231,7 @@ export function stopQwenServer(): void {
     }
     qwenChild = null;
   }
+  qwenPort = null;
   qwenSpawnAttempted = false;
   qwenChildExited = false;
 }

@@ -1,10 +1,17 @@
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { ChildProcess } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SynthesizeRequest } from '../../src/shared/types';
 import {
   QWEN_LOCAL_MODEL,
   QWEN_LOCAL_MODEL_SMALL,
   QWEN_SPEAKERS,
+  ensureQwenServer,
   qwenLangCode,
+  stopQwenServer,
   synthesizeQwenLocal,
 } from './qwenLocalService';
 
@@ -26,6 +33,7 @@ function makeRequest(overrides: Partial<SynthesizeRequest> = {}): SynthesizeRequ
 }
 
 afterEach(() => {
+  stopQwenServer();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -191,5 +199,103 @@ describe('synthesizeQwenLocal', () => {
     await expect(synthesizeQwenLocal(makeRequest(), BASE_URL, WORK_DIR)).rejects.toThrow(
       /HTTP 500.*model exploded/,
     );
+  });
+});
+
+function createFakeChild() {
+  const emitter = new EventEmitter() as ChildProcess & {
+    killedByTest: boolean;
+  };
+  emitter.killedByTest = false;
+  emitter.kill = vi.fn(() => {
+    emitter.killedByTest = true;
+    emitter.emit('exit', null, 'SIGTERM');
+    return true;
+  }) as unknown as ChildProcess['kill'];
+  emitter.unref = vi.fn(() => emitter) as unknown as ChildProcess['unref'];
+  return emitter;
+}
+
+describe('ensureQwenServer lifecycle (#22 part 2)', () => {
+  it('stops the spawned server when startup is cancelled via AbortSignal', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'qwen-cancel-'));
+    const fakeBin = path.join(tmpDir, 'mlx_audio.server');
+    await fs.writeFile(fakeBin, '#!/bin/sh\n', { mode: 0o755 });
+
+    try {
+      const child = createFakeChild();
+      const spawnMock = vi.fn(() => child);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          throw new Error('ECONNREFUSED');
+        }),
+      );
+
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 50);
+
+      const res = await ensureQwenServer('http://127.0.0.1:8880', tmpDir, {
+        signal: controller.signal,
+        binaryPath: fakeBin,
+        spawnImpl: spawnMock as unknown as typeof import('node:child_process').spawn,
+      });
+
+      expect(res.ok).toBe(false);
+      expect(res.error).toBe('Cancelled.');
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      expect(child.kill).toHaveBeenCalledTimes(1);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('stops the previous server and restarts on the new port when the port changes', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'qwen-port-'));
+    const fakeBin = path.join(tmpDir, 'mlx_audio.server');
+    await fs.writeFile(fakeBin, '#!/bin/sh\n', { mode: 0o755 });
+
+    try {
+      const spawned: Array<{ args: string[]; child: ReturnType<typeof createFakeChild> }> = [];
+      let readyPort: string | null = null;
+
+      const spawnMock = vi.fn((_cmd: string, args: string[]) => {
+        const child = createFakeChild();
+        const portIdx = args.indexOf('--port');
+        readyPort = portIdx >= 0 ? args[portIdx + 1] : null;
+        spawned.push({ args, child });
+        return child;
+      });
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string | URL | Request) => {
+          const parsed = new URL(String(url));
+          if (readyPort && parsed.port === readyPort) {
+            return new Response(JSON.stringify({ data: [] }), { status: 200 });
+          }
+          throw new Error('ECONNREFUSED');
+        }),
+      );
+
+      const first = await ensureQwenServer('http://127.0.0.1:8880', tmpDir, {
+        binaryPath: fakeBin,
+        spawnImpl: spawnMock as unknown as typeof import('node:child_process').spawn,
+      });
+      expect(first.ok).toBe(true);
+      expect(spawned).toHaveLength(1);
+      expect(spawned[0].args).toContain('8880');
+
+      const second = await ensureQwenServer('http://127.0.0.1:9999', tmpDir, {
+        binaryPath: fakeBin,
+        spawnImpl: spawnMock as unknown as typeof import('node:child_process').spawn,
+      });
+      expect(second.ok).toBe(true);
+      expect(spawned[0].child.kill).toHaveBeenCalledTimes(1);
+      expect(spawned).toHaveLength(2);
+      expect(spawned[1].args).toContain('9999');
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });
