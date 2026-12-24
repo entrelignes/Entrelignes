@@ -488,15 +488,26 @@ export async function importBookPackage(opts: {
   if (
     !project ||
     typeof project !== 'object' ||
-    !project.id ||
+    typeof project.id !== 'string' ||
+    !project.id.trim() ||
     !project.document ||
     !Array.isArray(project.document.lines)
   ) {
     throw new Error('パッケージの本データの形式が正しくありません。');
   }
 
-  const renamed = existingIds.includes(project.id);
-  const id = renamed ? `${project.id}-import-${Date.now()}` : project.id;
+  const safeBaseId = sanitizeId(project.id);
+  const existingSafeIds = new Set(
+    existingIds.map((item) => {
+      try {
+        return sanitizeId(item);
+      } catch {
+        return item;
+      }
+    }),
+  );
+  const renamed = existingIds.includes(project.id) || existingSafeIds.has(safeBaseId);
+  const id = renamed ? `${safeBaseId}-import-${Date.now()}` : safeBaseId;
 
   const importedImages = new Map<string, Buffer>();
   let totalImageBytes = 0;
@@ -554,17 +565,19 @@ export async function importBookPackage(opts: {
   );
   const nextDocument: AozoraDocument = {
     ...project.document,
-    ...(renamed ? { id } : {}),
+    id,
   };
   if (sourceImages) {
     if (keptImages && keptImages.length > 0) nextDocument.images = keptImages;
     else delete nextDocument.images;
   }
-  // The renderer saves with document.id, so a renamed import must rename the document too,
-  // otherwise saving it later would overwrite the existing book.
-  const nextProject: SavedBookProject = renamed
-    ? { ...project, id, document: nextDocument }
-    : { ...project, document: nextDocument };
+  // Always align both project.id and document.id with the safe imported id so saving later
+  // can never overwrite another book with a mismatched document.id.
+  const nextProject: SavedBookProject = {
+    ...project,
+    id,
+    document: nextDocument,
+  };
   delete nextProject.lastLineIndex;
   delete nextProject.revision;
   delete nextProject.history;

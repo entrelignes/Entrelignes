@@ -653,4 +653,29 @@ describe('bookPackageService', () => {
 
     expect(await readNotes(targetNotesDir)).toEqual({ en: 'Keep me' });
   });
+
+  it('forces document.id to match the safe imported project.id even when not renamed', async () => {
+    const dir = await makeTempDir();
+    const filePath = path.join(dir, 'mismatched-id.elbook');
+    const project = makeProject();
+    project.id = 'fresh-id';
+    project.document.id = 'victim-existing-book';
+    writeMinimalPackage(filePath, project, []);
+
+    const savedProjects: SavedBookProject[] = [];
+    const imported = await importBookPackage({
+      filePath,
+      libraryDir: await makeTempDir(),
+      cacheDir: await makeTempDir(),
+      existingIds: ['victim-existing-book'],
+      save: async (p) => {
+        savedProjects.push(p);
+      },
+    });
+
+    expect(imported.renamed).toBe(false);
+    expect(imported.id).toBe('fresh-id');
+    expect(savedProjects[0].id).toBe('fresh-id');
+    expect(savedProjects[0].document.id).toBe('fresh-id');
+  });
 });
