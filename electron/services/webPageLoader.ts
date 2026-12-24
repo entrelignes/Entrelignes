@@ -50,6 +50,7 @@ const MAX_PAGE_BYTES = 20 * 1024 * 1024;
 const MAX_EPUB_BYTES = 60 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const IMAGE_CONCURRENCY = 4;
+export const MAX_WEB_IMAGES = 100;
 const USER_AGENT = 'Entrelignes/1.0 (+https://github.com/benoitcollins/Entrelignes)';
 
 export const GOOGLE_DOC_PRIVATE_MESSAGE =
@@ -116,20 +117,16 @@ function isPrivateHostname(hostname: string): boolean {
   return isPrivateIPv4(host);
 }
 
-async function lookupHostnames(hostname: string, opts: WebPageLoadOptions): Promise<string[]> {
+async function lookupHostnames(hostname: string, opts: WebPageLoadOptions): Promise<string[] | null> {
   if (opts.lookup) {
     const results = await opts.lookup(hostname);
-    return (results as Array<string | { address?: string }>).map((entry) =>
-      typeof entry === 'string' ? entry : entry?.address ?? '',
-    );
+    return (results as Array<string | { address?: string }>)
+      .map((entry) => (typeof entry === 'string' ? entry : entry?.address ?? ''))
+      .filter(Boolean);
   }
-  if (opts.fetch) return [];
-  try {
-    const results = await dnsLookup(hostname, { all: true, verbatim: true });
-    return results.map((entry) => entry.address);
-  } catch {
-    return [];
-  }
+  if (opts.fetch) return null;
+  const results = await dnsLookup(hostname, { all: true, verbatim: true });
+  return results.map((entry) => entry.address).filter(Boolean);
 }
 
 async function assertPublicHttpUrl(rawUrl: string, opts: WebPageLoadOptions): Promise<URL> {
@@ -147,10 +144,20 @@ async function assertPublicHttpUrl(rawUrl: string, opts: WebPageLoadOptions): Pr
     throw new Error('ローカルまたはプライベートネットワークのURLは読み込めません。');
   }
   if (isIP(host) === 0 && !isPrivateHostname(host)) {
-    const addresses = await lookupHostnames(host, opts);
-    for (const address of addresses) {
-      if (isPrivateHostname(address)) {
-        throw new Error('ローカルまたはプライベートネットワークのURLは読み込めません。');
+    let addresses: string[] | null;
+    try {
+      addresses = await lookupHostnames(host, opts);
+    } catch {
+      throw new Error(`ホスト名を解決できませんでした: ${host}`);
+    }
+    if (addresses !== null) {
+      if (addresses.length === 0) {
+        throw new Error(`ホスト名を解決できませんでした: ${host}`);
+      }
+      for (const address of addresses) {
+        if (isPrivateHostname(address)) {
+          throw new Error('ローカルまたはプライベートネットワークのURLは読み込めません。');
+        }
       }
     }
   }
@@ -629,6 +636,7 @@ async function resolveWebImages(
 ): Promise<Map<unknown, ResolvedBookImage | null>> {
   const resolved = new Map<unknown, ResolvedBookImage | null>();
   let cursor = 0;
+  let remoteAttempts = 0;
   const workers = Array.from(
     { length: Math.min(IMAGE_CONCURRENCY, Math.max(1, infos.length)) },
     async () => {
@@ -641,6 +649,13 @@ async function resolveWebImages(
         if (info.smallByAttributes) {
           resolved.set(info.element, null);
           continue;
+        }
+        if (!/^data:/i.test(info.src)) {
+          if (remoteAttempts >= MAX_WEB_IMAGES) {
+            resolved.set(info.element, null);
+            continue;
+          }
+          remoteAttempts += 1;
         }
         resolved.set(info.element, await resolveWebImage(info, baseUrl, opts, budget));
       }

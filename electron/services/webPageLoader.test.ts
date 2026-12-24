@@ -9,6 +9,7 @@ import { bookImagesDirFor, writeBookImages } from './bookImageStore';
 import { exportBookPackage, importBookPackage } from './bookPackageService';
 import {
   GOOGLE_DOC_PRIVATE_MESSAGE,
+  MAX_WEB_IMAGES,
   NO_READABLE_TEXT_MESSAGE,
   detectLanguage,
   isEpubZipBuffer,
@@ -353,5 +354,44 @@ describe('real-page corrections', () => {
     ]);
     zip.addFile('mimetype', padded);
     expect(isEpubZipBuffer(zip.toBuffer())).toBe(false);
+  });
+
+  it('caps the number of remote image fetches per page at MAX_WEB_IMAGES', async () => {
+    expect(MAX_WEB_IMAGES).toBe(100);
+    const imgs = Array.from(
+      { length: 150 },
+      (_, i) => `<p>Line ${i}</p><img src="https://example.org/img-${i}.png">`,
+    ).join('\n');
+    const html = `<!doctype html><html lang="en"><body><h1>Gallery</h1>${imgs}</body></html>`;
+    let imageFetches = 0;
+    const mockFetch = async (url: string | URL | Request) => {
+      const s = String(url);
+      if (s.endsWith('.png')) {
+        imageFetches += 1;
+        return new Response(null, { status: 404 });
+      }
+      return new Response(html, { status: 200, headers: { 'content-type': 'text/html' } });
+    };
+    const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'web-img-cap-'));
+    tempDirs.push(userDataDir);
+    await loadWebPage('https://example.org/gallery', {
+      fetch: mockFetch as unknown as typeof fetch,
+      userDataDir,
+    });
+    expect(imageFetches).toBeLessThanOrEqual(MAX_WEB_IMAGES);
+  });
+
+  it('fails closed when DNS lookup fails or returns no addresses', async () => {
+    let called = false;
+    await expect(
+      loadWebPage('https://unreachable.example/page', {
+        fetch: (async () => {
+          called = true;
+          return new Response('ok', { status: 200 });
+        }) as unknown as typeof fetch,
+        lookup: async () => [],
+      }),
+    ).rejects.toThrow();
+    expect(called).toBe(false);
   });
 });

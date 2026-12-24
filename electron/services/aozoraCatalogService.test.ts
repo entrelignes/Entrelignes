@@ -117,7 +117,9 @@ describe('aozoraCatalogService', () => {
         },
       });
       vi.stubGlobal('fetch', vi.fn(async () => new Response(stream, { status: 200 })));
-      await expect(syncAozoraCatalog(dir, true)).rejects.toThrow(/大きすぎ/);
+      await expect(
+        syncAozoraCatalog(dir, true, { lookup: async () => ['93.184.216.34'] }),
+      ).rejects.toThrow(/大きすぎ/);
       expect(chunksServed).toBeLessThan(145);
     } finally {
       vi.restoreAllMocks();

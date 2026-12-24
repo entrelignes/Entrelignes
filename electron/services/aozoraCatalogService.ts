@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { kanaToHepburnRomaji } from './morphemeService';
-import { safeFetchResource } from './webPageLoader';
+import { safeFetchResource, type WebPageLoadOptions } from './webPageLoader';
 import type {
   AozoraAuthorSummary,
   AozoraBrowseAuthorsQuery,
@@ -355,9 +355,10 @@ let activeSync: Promise<AozoraCatalogStatus> | null = null;
 export async function syncAozoraCatalog(
   cacheDir: string,
   forceRefresh = false,
+  fetchOpts?: WebPageLoadOptions,
 ): Promise<AozoraCatalogStatus> {
   if (activeSync) return activeSync;
-  activeSync = syncAozoraCatalogInner(cacheDir, forceRefresh);
+  activeSync = syncAozoraCatalogInner(cacheDir, forceRefresh, fetchOpts);
   try {
     return await activeSync;
   } finally {
@@ -373,6 +374,7 @@ const MAX_CATALOG_CSV_BYTES = 512 * 1024 * 1024;
 async function syncAozoraCatalogInner(
   cacheDir: string,
   forceRefresh: boolean,
+  fetchOpts?: WebPageLoadOptions,
 ): Promise<AozoraCatalogStatus> {
   if (!forceRefresh) {
     const loaded = await tryLoadCacheFromDisk(cacheDir);
@@ -393,7 +395,7 @@ async function syncAozoraCatalogInner(
   try {
     const res = await safeFetchResource(
       AOZORA_CATALOG_ZIP_URL,
-      { timeoutMs: CATALOG_DOWNLOAD_TIMEOUT_MS },
+      { timeoutMs: CATALOG_DOWNLOAD_TIMEOUT_MS, ...fetchOpts },
       MAX_CATALOG_ZIP_BYTES,
     );
     if (!res.ok) {

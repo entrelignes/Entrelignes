@@ -131,7 +131,9 @@ describe('loadAozoraFromUrl SSRF protection', () => {
     vi.stubGlobal('fetch', mockFetch);
 
     await expect(
-      loadAozoraFromUrl('https://www.aozora.gr.jp/cards/000035/card1567.html'),
+      loadAozoraFromUrl('https://www.aozora.gr.jp/cards/000035/card1567.html', {
+        lookup: async () => ['93.184.216.34'],
+      }),
     ).rejects.toThrow(/aozora\.gr\.jp/i);
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
