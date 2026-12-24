@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Download, Loader2, X } from 'lucide-react';
 import { applyPreparedDictionaryKeepingRuby, prepareDictionary } from '@shared/aozoraParser';
 import { isReaderShortcutActive } from '@shared/readerShortcuts';
+import { createShortAudioController, type ShortAudioController } from '@shared/shortAudioController';
 import type { ImportedDictionaryItem } from '@shared/dictionaryIO';
 import { MENU_MESSAGES } from '@shared/locales';
 import {
@@ -929,6 +930,14 @@ export default function App() {
 
   // 再生制御用 Ref
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const shortAudioRef = useRef<ShortAudioController | null>(null);
+  if (!shortAudioRef.current) {
+    shortAudioRef.current = createShortAudioController({
+      createUrl: (audioBase64, mimeType) => base64ToBlobUrl(audioBase64, mimeType),
+      revokeUrl: (url) => URL.revokeObjectURL(url),
+      createAudio: (url) => new Audio(url),
+    });
+  }
   const playSessionRef = useRef(0);
   const pauseTimerRef = useRef<number | null>(null);
   const pendingNextIndexRef = useRef<number | null>(null);
@@ -1500,7 +1509,7 @@ export default function App() {
       playbackSpeedRef.current = clamped;
       setPlaybackSpeed(clamped);
       if (audioRef.current) audioRef.current.playbackRate = clamped;
-      if (vocabAudioRef.current) vocabAudioRef.current.playbackRate = clamped;
+      shortAudioRef.current?.setPlaybackRate(clamped);
     },
     [setPlaybackSpeed],
   );
@@ -2038,6 +2047,7 @@ export default function App() {
         window.clearTimeout(partialFlushHandleRef.current);
         partialFlushHandleRef.current = null;
       }
+      shortAudioRef.current?.stop();
       audioCacheRef.current.forEach((blobUrl) => URL.revokeObjectURL(blobUrl));
       audioCacheRef.current.clear();
     };
@@ -2045,6 +2055,7 @@ export default function App() {
 
   const stopPlayback = useCallback(() => {
     playSessionRef.current += 1;
+    shortAudioRef.current?.stop();
     if (pauseTimerRef.current !== null) {
       window.clearTimeout(pauseTimerRef.current);
       pauseTimerRef.current = null;
@@ -3097,7 +3108,6 @@ export default function App() {
     };
   }, [buildOriginalSpeechText]);
 
-  const vocabAudioRef = useRef<HTMLAudioElement | null>(null);
   // 単語帳の例文と、本文ホバーの単語読み上げで共通に使う短文再生。
   // 設定中のTTSエンジンとナレーターの声で読み、本文の連続再生とは重ねない
   const speakShortText = useCallback(
@@ -3105,30 +3115,24 @@ export default function App() {
       const text = rawText.trim();
       if (!text || !hasSpeakableText(text)) return;
       stopPlayback();
-      vocabAudioRef.current?.pause();
       const settings = voiceSettingsRef.current;
       try {
-        const res = await window.aozoraApi.synthesizeSpeech({
-          engine: settings.engine,
-          baseUrl: engineUrlsRef.current[settings.engine],
-          text,
-          voiceId: settings.voiceId,
-          speedScale: settings.speedScale,
-          pitchScale: settings.pitchScale,
-          intonationScale: settings.intonationScale,
-          volumeScale: settings.volumeScale,
-          styleWeight: settings.styleWeight,
+        await shortAudioRef.current?.play({
+          synthesize: () =>
+            window.aozoraApi.synthesizeSpeech({
+              engine: settings.engine,
+              baseUrl: engineUrlsRef.current[settings.engine],
+              text,
+              voiceId: settings.voiceId,
+              speedScale: settings.speedScale,
+              pitchScale: settings.pitchScale,
+              intonationScale: settings.intonationScale,
+              volumeScale: settings.volumeScale,
+              styleWeight: settings.styleWeight,
+            }),
+          volume: playbackVolumeRef.current,
+          playbackRate: playbackSpeedRef.current,
         });
-        const url = base64ToBlobUrl(res.audioBase64, res.mimeType);
-        const audio = new Audio(url);
-        audio.volume = playbackVolumeRef.current;
-        audio.defaultPlaybackRate = playbackSpeedRef.current;
-        audio.playbackRate = playbackSpeedRef.current;
-        vocabAudioRef.current = audio;
-        const release = () => URL.revokeObjectURL(url);
-        audio.onended = release;
-        audio.onerror = release;
-        await audio.play();
       } catch (err) {
         setErrorMessage(err instanceof Error ? cleanIpcErrorMessage(err) : { key: 'notice.audioPlayError' });
       }
@@ -3144,9 +3148,7 @@ export default function App() {
     if (audioRef.current) {
       audioRef.current.volume = clamped * sleepFadeFactorRef.current;
     }
-    if (vocabAudioRef.current) {
-      vocabAudioRef.current.volume = clamped;
-    }
+    shortAudioRef.current?.setVolume(clamped);
   }, []);
 
   const handlePlayVocabSentence = useCallback(
