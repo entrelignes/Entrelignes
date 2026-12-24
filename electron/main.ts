@@ -198,6 +198,7 @@ import {
 import { listPlamoModels } from './services/plamoService';
 import { hasUsableSpeech, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
+import { isSafeFolderToOpen } from './services/windowSecurity';
 import { listDictionaries, loadGlosses, lookupWord, setDictionaryDirs } from './services/wordDictService';
 
 const isDev = !app.isPackaged;
@@ -1127,13 +1128,8 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('app:openFolder', async (_event, folderPath: string) => {
-    // フォルダ以外（実行ファイルなど）を開いてしまわないよう確認する
-    try {
-      const stat = await fs.promises.stat(folderPath);
-      if (!stat.isDirectory()) return;
-    } catch {
-      return;
-    }
+    // フォルダ以外（実行ファイルや macOS の .app バンドル等）を開いてしまわないよう確認する
+    if (!(await isSafeFolderToOpen(folderPath))) return;
     await shell.openPath(folderPath);
   });
 
