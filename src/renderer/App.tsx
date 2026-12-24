@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Download, Loader2, X } from 'lucide-react';
 import { applyPreparedDictionaryKeepingRuby, prepareDictionary } from '@shared/aozoraParser';
+import { isReaderShortcutActive } from '@shared/readerShortcuts';
 import type { ImportedDictionaryItem } from '@shared/dictionaryIO';
 import { MENU_MESSAGES } from '@shared/locales';
 import {
@@ -643,6 +644,8 @@ export default function App() {
 
   const [document, setDocument] = useState<AozoraDocument | null>(null);
   const [view, setView] = useState<'library' | 'reader'>('library');
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const [loadingDoc, setLoadingDoc] = useState(false);
   // 読み込みの連番。複数の読み込みが重なった場合、古い方の結果で新しい方を
   // 上書きしない（完了順ではなく開始順で最後のものを採用する）ための印
@@ -1752,10 +1755,18 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        if (documentRef.current) {
-          void saveCurrentToLibrary();
+        if (
+          !isReaderShortcutActive({
+            view: viewRef.current,
+            hasDocument: Boolean(documentRef.current),
+            hasModal: Boolean(window.document.querySelector('[data-modal="true"]')),
+            allowInModal: true,
+          })
+        ) {
+          return;
         }
+        e.preventDefault();
+        void saveCurrentToLibrary();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -2886,7 +2897,17 @@ export default function App() {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       // 作品一覧・書き出し・ヘルプなどの画面を開いている間は、矢印キーやスペースを再生操作に使わない
       // （一覧のスクロールやボタン操作のつもりが、読み上げが始まってしまうのを防ぐ）
-      if (window.document.querySelector('[data-modal="true"]')) return;
+      const doc = documentRef.current;
+      if (
+        !isReaderShortcutActive({
+          view: viewRef.current,
+          hasDocument: Boolean(doc && doc.lines.length > 0),
+          hasModal: Boolean(window.document.querySelector('[data-modal="true"]')),
+        }) ||
+        !doc
+      ) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -2897,8 +2918,6 @@ export default function App() {
       ) {
         return;
       }
-      const doc = documentRef.current;
-      if (!doc || doc.lines.length === 0) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -2936,7 +2955,9 @@ export default function App() {
   }, [handlePlaySingleLine, handleStartContinuous, handleTogglePause]);
 
   // メディアキーは読み上げ中（一時停止中を含む）だけ受け取り、止まっているときは他のアプリに譲る
-  const mediaKeysActive = isContinuousPlaying || playingIndex !== null || synthesizingIndex !== null;
+  const mediaKeysActive =
+    view === 'reader' &&
+    (isContinuousPlaying || playingIndex !== null || synthesizingIndex !== null);
   useEffect(() => {
     window.aozoraApi?.setMediaKeysActive?.(mediaKeysActive);
   }, [mediaKeysActive]);
@@ -2944,11 +2965,19 @@ export default function App() {
   // キーボードのメディアキー（メインプロセスの globalShortcut から転送される）
   useEffect(() => {
     const off = window.aozoraApi?.onMediaKey?.((action) => {
-      // モーダル表示中はキーボードショートカットと同じく再生操作に使わない
+      // モーダル表示中・本棚画面はキーボードショートカットと同じく再生操作に使わない
       // （メディアキーは他アプリ操作中でも届くため、画面の裏で再生が始まるのを防ぐ）
-      if (window.document.querySelector('[data-modal="true"]')) return;
       const doc = documentRef.current;
-      if (!doc || doc.lines.length === 0) return;
+      if (
+        !isReaderShortcutActive({
+          view: viewRef.current,
+          hasDocument: Boolean(doc && doc.lines.length > 0),
+          hasModal: Boolean(window.document.querySelector('[data-modal="true"]')),
+        }) ||
+        !doc
+      ) {
+        return;
+      }
       if (action === 'play-pause') {
         if (isContinuousPlayingRef.current || playingIndexRef.current !== null) {
           handleTogglePause();
