@@ -23,7 +23,15 @@ function isSafeHref(value: string): boolean {
   return /^https?:\/\/\S+$/i.test(href);
 }
 
-function parseInline(src: string, start = 0, stop: string | null = null): InlineResult {
+const MAX_INLINE_DEPTH = 8;
+
+function parseInline(
+  src: string,
+  start = 0,
+  stop: string | null = null,
+  depth = 0,
+  failed: Set<string> = new Set(),
+): InlineResult {
   const nodes: MiniMarkdownInline[] = [];
   let text = '';
   let i = start;
@@ -33,6 +41,18 @@ function parseInline(src: string, start = 0, stop: string | null = null): Inline
       nodes.push({ type: 'text', text });
       text = '';
     }
+  };
+
+  const tryDelim = (delim: string): InlineResult | null => {
+    if (depth >= MAX_INLINE_DEPTH) return null;
+    const nextStart = i + delim.length;
+    if (src.indexOf(delim, nextStart) === -1) return null;
+    const failKey = `${delim}:${nextStart}:${depth + 1}`;
+    if (failed.has(failKey)) return null;
+    const inner = parseInline(src, nextStart, delim, depth + 1, failed);
+    if (inner.closed && inner.nodes.length > 0) return inner;
+    if (!inner.closed) failed.add(failKey);
+    return null;
   };
 
   while (i < src.length) {
@@ -60,8 +80,8 @@ function parseInline(src: string, start = 0, stop: string | null = null): Inline
     }
 
     if (src.startsWith('***', i)) {
-      const inner = parseInline(src, i + 3, '***');
-      if (inner.closed && inner.nodes.length > 0) {
+      const inner = tryDelim('***');
+      if (inner) {
         flush();
         nodes.push({
           type: 'strong',
@@ -73,8 +93,8 @@ function parseInline(src: string, start = 0, stop: string | null = null): Inline
     }
 
     if (src.startsWith('**', i)) {
-      const inner = parseInline(src, i + 2, '**');
-      if (inner.closed && inner.nodes.length > 0) {
+      const inner = tryDelim('**');
+      if (inner) {
         flush();
         nodes.push({ type: 'strong', children: inner.nodes });
         i = inner.index;
@@ -86,8 +106,8 @@ function parseInline(src: string, start = 0, stop: string | null = null): Inline
     }
 
     if (ch === '*' || ch === '_') {
-      const inner = parseInline(src, i + 1, ch);
-      if (inner.closed && inner.nodes.length > 0) {
+      const inner = tryDelim(ch);
+      if (inner) {
         flush();
         nodes.push({ type: 'emphasis', children: inner.nodes });
         i = inner.index;
@@ -104,7 +124,7 @@ function parseInline(src: string, start = 0, stop: string | null = null): Inline
         const href = link[2].trim();
         if (isSafeHref(href)) {
           flush();
-          const label = parseInline(link[1]);
+          const label = depth < MAX_INLINE_DEPTH ? parseInline(link[1], 0, null, depth + 1) : { nodes: [{ type: 'text' as const, text: link[1] }] };
           nodes.push({ type: 'link', href, children: label.nodes });
           i += link[0].length;
           continue;

@@ -97,4 +97,18 @@ describe('parseMiniMarkdown', () => {
     expect(paragraph.children.every((node) => node.type === 'text')).toBe(true);
     expect(textOf(paragraph.children)).toBe('![alt](https://example.com/x.png)');
   });
+
+  it('handles pathological unclosed delimiters in linear time without stack overflow', () => {
+    const start1 = performance.now();
+    const blocks1 = parseMiniMarkdown('**a*b_c'.repeat(35));
+    const elapsed1 = performance.now() - start1;
+    expect(blocks1).toHaveLength(1);
+    expect(elapsed1).toBeLessThan(200);
+
+    const start2 = performance.now();
+    const blocks2 = parseMiniMarkdown('*_'.repeat(5000));
+    const elapsed2 = performance.now() - start2;
+    expect(blocks2).toHaveLength(1);
+    expect(elapsed2).toBeLessThan(200);
+  });
 });
