@@ -198,7 +198,11 @@ import {
 import { listPlamoModels } from './services/plamoService';
 import { hasUsableSpeech, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
-import { isAllowedAppUrl, isSafeFolderToOpen } from './services/windowSecurity';
+import {
+  buildWindowWebPreferences,
+  isAllowedAppUrl,
+  isSafeFolderToOpen,
+} from './services/windowSecurity';
 import { listDictionaries, loadGlosses, lookupWord, setDictionaryDirs } from './services/wordDictService';
 
 const isDev = !app.isPackaged;
@@ -544,11 +548,7 @@ function createWindow() {
     backgroundColor: '#020617',
     title: 'Entrelignes — read and listen between the lines',
     ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
+    webPreferences: buildWindowWebPreferences(path.join(__dirname, 'preload.js')),
   });
 
   if (initialBounds.isMaximized) {

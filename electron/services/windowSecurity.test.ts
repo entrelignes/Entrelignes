@@ -3,7 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isAllowedAppUrl, isMacBundlePath, isSafeFolderToOpen } from './windowSecurity';
+import {
+  buildWindowWebPreferences,
+  isAllowedAppUrl,
+  isMacBundlePath,
+  isSafeFolderToOpen,
+} from './windowSecurity';
 
 const tempDirs: string[] = [];
 afterEach(async () => {
@@ -73,5 +78,16 @@ describe('windowSecurity - isAllowedAppUrl', () => {
         indexHtmlPath,
       }),
     ).toBe(false);
+  });
+});
+
+describe('windowSecurity - buildWindowWebPreferences', () => {
+  it('explicitly enables sandbox and contextIsolation while disabling nodeIntegration', () => {
+    expect(buildWindowWebPreferences('/app/preload.js')).toEqual({
+      preload: '/app/preload.js',
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    });
   });
 });

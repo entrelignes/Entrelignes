@@ -61,3 +61,17 @@ export function isAllowedAppUrl(
     return false;
   }
 }
+
+export function buildWindowWebPreferences(preloadPath: string): {
+  preload: string;
+  contextIsolation: true;
+  nodeIntegration: false;
+  sandbox: true;
+} {
+  return {
+    preload: preloadPath,
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+  };
+}
