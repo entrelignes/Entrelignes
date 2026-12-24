@@ -16,11 +16,34 @@ function isSafeEntryName(name) {
   return true;
 }
 
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let j = 0; j < 8; j += 1) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 function findEndOfCentralDirectory(view, byteLength) {
   const minOffset = Math.max(0, byteLength - EOCD_MIN_SIZE - MAX_COMMENT_SIZE);
   for (let offset = byteLength - EOCD_MIN_SIZE; offset >= minOffset; offset -= 1) {
     if (view.getUint32(offset, true) === EOCD_SIGNATURE) {
-      return offset;
+      const commentLength = view.getUint16(offset + 20, true);
+      if (commentLength === byteLength - (offset + EOCD_MIN_SIZE)) {
+        return offset;
+      }
     }
   }
   return -1;
@@ -72,7 +95,8 @@ export async function readZip(input) {
   ) {
     throw new Error('ZIP64 archives are not supported.');
   }
-  if (centralDirOffset + centralDirSize > bytes.length) {
+  const centralDirEnd = centralDirOffset + centralDirSize;
+  if (centralDirEnd > eocdOffset) {
     throw new Error('Corrupt ZIP file (central directory out of bounds).');
   }
 
@@ -81,22 +105,38 @@ export async function readZip(input) {
 
   for (let i = 0; i < totalEntries; i += 1) {
     if (
-      pointer + 46 > bytes.length ||
+      pointer + 46 > centralDirEnd ||
       view.getUint32(pointer, true) !== CENTRAL_DIRECTORY_SIGNATURE
     ) {
       throw new Error('Corrupt ZIP file (bad central directory entry).');
     }
 
+    const flags = view.getUint16(pointer + 8, true);
+    if ((flags & 0x0001) !== 0) {
+      throw new Error('Encrypted ZIP entries are not supported.');
+    }
     const method = view.getUint16(pointer + 10, true);
+    const expectedCrc = view.getUint32(pointer + 16, true);
     const compressedSize = view.getUint32(pointer + 20, true);
+    const uncompressedSize = view.getUint32(pointer + 24, true);
     const nameLength = view.getUint16(pointer + 28, true);
     const extraLength = view.getUint16(pointer + 30, true);
     const commentLength = view.getUint16(pointer + 32, true);
     const localHeaderOffset = view.getUint32(pointer + 42, true);
+
+    if (
+      compressedSize === 0xffffffff ||
+      uncompressedSize === 0xffffffff ||
+      localHeaderOffset === 0xffffffff
+    ) {
+      throw new Error('ZIP64 archives are not supported.');
+    }
+
     const nameStart = pointer + 46;
     const nameEnd = nameStart + nameLength;
-    if (nameEnd > bytes.length) {
-      throw new Error('Corrupt ZIP file (entry name out of bounds).');
+    const nextPointer = nameEnd + extraLength + commentLength;
+    if (nextPointer > centralDirEnd) {
+      throw new Error('Corrupt ZIP file (entry out of central directory bounds).');
     }
     const name = decodeUtf8(bytes.subarray(nameStart, nameEnd));
     if (name.includes('..') || name.startsWith('/')) {
@@ -106,25 +146,32 @@ export async function readZip(input) {
       throw new Error(`Invalid ZIP entry name: ${name}`);
     }
 
-    pointer = nameEnd + extraLength + commentLength;
+    pointer = nextPointer;
 
     if (
-      localHeaderOffset + 30 > bytes.length ||
+      localHeaderOffset + 30 > centralDirOffset ||
       view.getUint32(localHeaderOffset, true) !== LOCAL_HEADER_SIGNATURE
     ) {
       throw new Error(`Corrupt ZIP file (bad local header for ${name}).`);
+    }
+    const localFlags = view.getUint16(localHeaderOffset + 6, true);
+    if ((localFlags & 0x0001) !== 0) {
+      throw new Error('Encrypted ZIP entries are not supported.');
     }
     const localNameLength = view.getUint16(localHeaderOffset + 26, true);
     const localExtraLength = view.getUint16(localHeaderOffset + 28, true);
     const dataStart = localHeaderOffset + 30 + localNameLength + localExtraLength;
     const dataEnd = dataStart + compressedSize;
-    if (dataEnd > bytes.length) {
+    if (dataEnd > centralDirOffset) {
       throw new Error(`Corrupt ZIP file (data out of bounds for ${name}).`);
     }
     const raw = bytes.subarray(dataStart, dataEnd);
 
     let data;
     if (method === 0) {
+      if (compressedSize !== uncompressedSize) {
+        throw new Error(`Corrupt ZIP file (size mismatch for ${name}).`);
+      }
       data = raw.slice();
     } else if (method === 8) {
       try {
@@ -134,8 +181,15 @@ export async function readZip(input) {
           `Could not decompress ZIP entry ${name}: ${err && err.message ? err.message : err}`,
         );
       }
+      if (data.byteLength !== uncompressedSize) {
+        throw new Error(`Corrupt ZIP file (size mismatch for ${name}).`);
+      }
     } else {
       throw new Error(`Unsupported ZIP compression method ${method} for ${name}.`);
+    }
+
+    if (crc32(data) !== expectedCrc) {
+      throw new Error(`Corrupt ZIP file (CRC mismatch for ${name}).`);
     }
 
     entries.set(name, data);
