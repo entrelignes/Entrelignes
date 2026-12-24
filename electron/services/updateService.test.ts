@@ -39,4 +39,52 @@ describe('updateService', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('treats stable releases as newer than prereleases and pins releaseUrl to https://github.com', async () => {
+    expect(compareSemver('1.5.0', '1.5.0-beta.3')).toBe(1);
+    expect(compareSemver('1.5.0-beta.3', '1.5.0')).toBe(-1);
+    expect(compareSemver('1.5.0-beta.10', '1.5.0-beta.3')).toBe(1);
+    expect(compareSemver('1.5.0-beta.3', '1.5.0-beta.3')).toBe(0);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            tag_name: 'v1.5.0',
+            html_url: 'https://evil.example/fake-release',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+    try {
+      const info = await checkForAppUpdate('1.5.0-beta.3');
+      expect(info.hasUpdate).toBe(true);
+      expect(info.latestVersion).toBe('1.5.0');
+      expect(info.releaseUrl).toBe(GITHUB_RELEASES_PAGE_URL);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const legitUrl = 'https://github.com/benoitcollins/Entrelignes/releases/tag/v1.5.0';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            tag_name: 'v1.5.0',
+            html_url: legitUrl,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+    try {
+      const info = await checkForAppUpdate('1.5.0-beta.3');
+      expect(info.releaseUrl).toBe(legitUrl);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
