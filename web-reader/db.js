@@ -1,5 +1,5 @@
 const DB_NAME = 'avreader';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const BLOB_BATCH_SIZE = 40;
 const SAFE_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
 let dbPromise = null;
@@ -53,6 +53,9 @@ function openDb() {
       if (!db.objectStoreNames.contains('images')) {
         const store = db.createObjectStore('images', { keyPath: 'id' });
         store.createIndex('bookId', 'bookId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('bookmarks')) {
+        db.createObjectStore('bookmarks', { keyPath: 'bookId' });
       }
     };
     request.onsuccess = () => {
@@ -305,13 +308,53 @@ export async function getImageBlob(bookId, file) {
   return record && record.blob ? record.blob : null;
 }
 
+export async function getBookBookmarks(bookId) {
+  const db = await openDb();
+  if (!db.objectStoreNames.contains('bookmarks')) return null;
+  const tx = db.transaction('bookmarks', 'readonly');
+  const record = await requestResult(tx.objectStore('bookmarks').get(bookId));
+  return record && Array.isArray(record.bookmarks) ? record.bookmarks : null;
+}
+
+export async function saveBookBookmarks(bookId, bookmarks) {
+  const db = await openDb();
+  if (!db.objectStoreNames.contains('bookmarks')) return;
+  const tx = db.transaction('bookmarks', 'readwrite');
+  tx.objectStore('bookmarks').put({
+    bookId,
+    bookmarks: Array.isArray(bookmarks) ? bookmarks : [],
+  });
+  await transactionDone(tx);
+}
+
+export async function requestPersistentStorage(storage, getFlag, setFlag) {
+  if (getFlag()) return true;
+  if (!storage || typeof storage.persist !== 'function') return false;
+  try {
+    const granted = await storage.persist();
+    if (granted === true) {
+      setFlag('1');
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function deleteBook(id) {
   const db = await openDb();
   const audioKeys = await listKeysForBook(db, 'audio', id);
   const imageKeys = await listKeysForBook(db, 'images', id);
 
-  const bookTx = db.transaction('books', 'readwrite');
+  const storesToDelete = db.objectStoreNames.contains('bookmarks')
+    ? ['books', 'bookmarks']
+    : ['books'];
+  const bookTx = db.transaction(storesToDelete, 'readwrite');
   bookTx.objectStore('books').delete(id);
+  if (storesToDelete.includes('bookmarks')) {
+    bookTx.objectStore('bookmarks').delete(id);
+  }
   await transactionDone(bookTx);
 
   if (audioKeys.length > 0) {

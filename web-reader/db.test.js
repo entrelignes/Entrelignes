@@ -2,11 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteBook,
   getBook,
+  getBookBookmarks,
   isQuotaExceededError,
   isValidAudioKey,
   isValidBookId,
   listBooks,
+  requestPersistentStorage,
   saveBook,
+  saveBookBookmarks,
 } from './db.js';
 
 function createFakeIdb(openBehaviors) {
@@ -157,6 +160,7 @@ function createInMemoryIdb({ failPutAfter = Infinity } = {}) {
     books: new Map(),
     audio: new Map(),
     images: new Map(),
+    bookmarks: new Map(),
   };
   const txLog = [];
   let putCount = 0;
@@ -206,15 +210,16 @@ function createInMemoryIdb({ failPutAfter = Infinity } = {}) {
                   put(val) {
                     entry.puts += 1;
                     putCount += 1;
+                    const recordKey = val.id !== undefined ? val.id : val.bookId;
                     if (putCount > failPutAfter) {
                       const err = new Error('Quota exceeded');
                       err.name = 'QuotaExceededError';
                       failed = err;
                       tx.error = err;
                     } else {
-                      pendingPuts.push([map, val.id, val]);
+                      pendingPuts.push([map, recordKey, val]);
                     }
-                    const r = { result: val.id, onsuccess: null, onerror: null };
+                    const r = { result: recordKey, onsuccess: null, onerror: null };
                     queueMicrotask(() => {
                       if (failed) {
                         r.error = failed;
@@ -423,5 +428,62 @@ describe('web-reader/db.js ID and key validation (#53)', () => {
     expect(fake.stores.audio.size).toBe(0);
 
     fake.resetDb();
+  });
+});
+
+describe('web-reader/db.js bookmarks store & storage.persist (#54)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('stores, reads, and deletes book bookmarks in IndexedDB', async () => {
+    const fake = createInMemoryIdb();
+    vi.stubGlobal('indexedDB', fake.indexedDB);
+    vi.stubGlobal('IDBKeyRange', { only: (v) => ({ _only: v }) });
+
+    await saveBook(
+      { format: 'entrelignes-book-package', version: 1, title: 'Book' },
+      { id: 'bm-book', document: { title: 'Book', lines: [] } },
+      new Map(),
+      {},
+      new Map(),
+    );
+
+    expect(await getBookBookmarks('bm-book')).toBeNull();
+    const list = [{ id: 'b1', bookId: 'bm-book', lineIndex: 5, color: 'blue' }];
+    await saveBookBookmarks('bm-book', list);
+    expect(await getBookBookmarks('bm-book')).toEqual(list);
+
+    await deleteBook('bm-book');
+    expect(await getBookBookmarks('bm-book')).toBeNull();
+
+    fake.resetDb();
+  });
+
+  it('only sets persisted flag when navigator.storage.persist() resolves to true', async () => {
+    let flag = null;
+    const getFlag = () => flag;
+    const setFlag = (v) => {
+      flag = v;
+    };
+
+    const persist = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const storage = { persist };
+
+    // First attempt returns false -> flag stays unset so a future call retries
+    expect(await requestPersistentStorage(storage, getFlag, setFlag)).toBe(false);
+    expect(flag).toBeNull();
+
+    // Second attempt returns true -> flag is set
+    expect(await requestPersistentStorage(storage, getFlag, setFlag)).toBe(true);
+    expect(flag).toBe('1');
+    expect(persist).toHaveBeenCalledTimes(2);
+
+    // Third call sees flag already set -> does not call persist() again
+    expect(await requestPersistentStorage(storage, getFlag, setFlag)).toBe(true);
+    expect(persist).toHaveBeenCalledTimes(2);
   });
 });

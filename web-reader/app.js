@@ -6,6 +6,9 @@ import {
   getBook,
   getAudioBlob,
   getImageBlob,
+  getBookBookmarks,
+  saveBookBookmarks,
+  requestPersistentStorage,
   deleteBook,
   isQuotaExceededError,
   isValidBookId,
@@ -295,8 +298,7 @@ function lineTextForBookmark(line) {
   return String(raw);
 }
 
-function loadBookmarks(bookId) {
-  const stored = loadJson(`avreader:bookmarks:${bookId}`, []);
+function normalizeStoredBookmarks(bookId, stored) {
   if (!Array.isArray(stored)) return [];
   const result = [];
   for (const item of stored) {
@@ -321,9 +323,48 @@ function loadBookmarks(bookId) {
   return result;
 }
 
+async function loadBookmarks(bookId) {
+  try {
+    const idbStored = await getBookBookmarks(bookId);
+    if (idbStored !== null) {
+      return normalizeStoredBookmarks(bookId, idbStored);
+    }
+  } catch {
+    // Fall back to legacy localStorage copy below.
+  }
+  const legacyKey = `avreader:bookmarks:${bookId}`;
+  const legacyRaw = safeGetItem(legacyKey);
+  if (!legacyRaw) return [];
+  const migrated = normalizeStoredBookmarks(bookId, loadJson(legacyKey, []));
+  if (migrated.length > 0) {
+    saveBookBookmarks(bookId, migrated)
+      .then(() => {
+        try {
+          localStorage.removeItem(legacyKey);
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {});
+  }
+  return migrated;
+}
+
 function saveBookmarks(s) {
   if (!s || !s.book) return;
-  safeSetItem(`avreader:bookmarks:${s.book.id}`, JSON.stringify(s.bookmarks || []));
+  const bookId = s.book.id;
+  const list = s.bookmarks || [];
+  saveBookBookmarks(bookId, list)
+    .then(() => {
+      try {
+        localStorage.removeItem(`avreader:bookmarks:${bookId}`);
+      } catch {
+        // ignore
+      }
+    })
+    .catch(() => {
+      safeSetItem(`avreader:bookmarks:${bookId}`, JSON.stringify(list));
+    });
 }
 
 function bookmarkForLine(s, lineIndex) {
@@ -383,7 +424,7 @@ function findBookmarkLine(s, lineIndex, excerpt) {
   return starts !== null ? starts : contains;
 }
 
-function importBookmarksFromPackage(entries, manifest, project) {
+async function importBookmarksFromPackage(entries, manifest, project) {
   const bytes = entries.get('bookmarks.json');
   if (!bytes) return;
   const bookId = project.id;
@@ -425,7 +466,7 @@ function importBookmarksFromPackage(entries, manifest, project) {
         machine: typeof raw.machine === 'string' && raw.machine ? raw.machine : 'web',
       });
     }
-    const existing = loadBookmarks(bookId);
+    const existing = await loadBookmarks(bookId);
     const byId = new Map();
     for (const bookmark of [...existing, ...imported]) {
       const previous = byId.get(bookmark.id);
@@ -433,7 +474,13 @@ function importBookmarksFromPackage(entries, manifest, project) {
         byId.set(bookmark.id, bookmark);
       }
     }
-    safeSetItem(`avreader:bookmarks:${bookId}`, JSON.stringify(Array.from(byId.values())));
+    const merged = Array.from(byId.values());
+    await saveBookBookmarks(bookId, merged);
+    try {
+      localStorage.removeItem(`avreader:bookmarks:${bookId}`);
+    } catch {
+      // ignore
+    }
     safeSetItem(marker, '1');
   } catch {
     // Ignore malformed bookmark files; the book itself still imports.
@@ -2125,6 +2172,8 @@ async function openBook(bookId) {
       }
     }
 
+    const initialBookmarks = await loadBookmarks(book.id);
+
     const s = {
       book,
       manifest,
@@ -2142,7 +2191,7 @@ async function openBook(bookId) {
       notes,
       notesOpen: false,
       notesLang: '',
-      bookmarks: loadBookmarks(book.id),
+      bookmarks: initialBookmarks,
       bookmarksOpen: false,
       bookmarkSheet: null,
       bookmarkBtn: null,
@@ -2432,14 +2481,13 @@ async function handlePackageFile(file) {
 
     setLibraryStatus(t('savingBook'));
     await saveBook(manifest, project, audioMap, notes, imageMap);
-    importBookmarksFromPackage(entries, manifest, project);
+    await importBookmarksFromPackage(entries, manifest, project);
 
-    if (!safeGetItem('avreader:persisted')) {
-      safeSetItem('avreader:persisted', '1');
-      if (navigator.storage && typeof navigator.storage.persist === 'function') {
-        navigator.storage.persist().catch(() => {});
-      }
-    }
+    void requestPersistentStorage(
+      typeof navigator !== 'undefined' ? navigator.storage : null,
+      () => safeGetItem('avreader:persisted'),
+      (val) => safeSetItem('avreader:persisted', val),
+    );
 
     const title = manifest.title || project.document.title || '';
     setLibraryStatus(t('imported', { title }));
