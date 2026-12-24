@@ -5120,7 +5120,6 @@ export default function App() {
           onSpeedScaleChange={handlePlaybackSpeedChange}
           loadingDoc={loadingDoc}
           morphemeRevision={morphemeRevision}
-          onSaveToLibrary={() => void saveCurrentToLibrary()}
           onOpenHelp={handleOpenHelp}
           onOpenSettings={(section) => openSettings(section ?? 'voices')}
           onReturnToLibrary={handleReturnToLibrary}
