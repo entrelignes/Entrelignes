@@ -89,7 +89,7 @@ import {
   shouldLeaveReaderAfterSave,
   type PendingNoteDraft,
 } from '@shared/noteDraft';
-import { shouldClearDocumentOnDelete } from '@shared/bookState';
+import { completeNewBookSplit, shouldClearDocumentOnDelete } from '@shared/bookState';
 import { nextAudioScheduleStep, orderFromStart } from '@shared/preparation';
 import { isQwenModelId, QWEN_MODEL_DEFAULT } from '@shared/qwenModels';
 import { translationModelForEngine } from './translationEngines';
@@ -4229,11 +4229,15 @@ export default function App() {
           );
           if (ids.length === 0) return;
           setSplitDialog(null);
-          const opened = await openLibraryBookFromStore(ids[0], {
-            key: 'notice.splitVolumes',
-            params: { count: ids.length },
+          await completeNewBookSplit(ids, {
+            refreshLibrary,
+            openBook: (id) =>
+              openLibraryBookFromStore(id, {
+                key: 'notice.splitVolumes',
+                params: { count: ids.length },
+              }),
+            openWizard: openWizardForBook,
           });
-          if (opened) openWizardForBook();
         }
       } catch (err) {
         setSplitDialog(null);
