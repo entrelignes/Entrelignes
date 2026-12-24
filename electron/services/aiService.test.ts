@@ -7,6 +7,7 @@ import {
   fetchWithRetry,
   normalizeLocalAiUrls,
   orderFromStart,
+  resolveLocalCheckApiKey,
   runTranslateDocument,
   runTranslateDocumentMulti,
 } from './aiService';
@@ -350,5 +351,47 @@ describe('timeout signals on key tests and model listing', () => {
     for (const sig of signals) {
       expect(sig).toBeInstanceOf(AbortSignal);
     }
+  });
+
+  it('scopes saved localApiKey to the saved localBaseUrl origin while allowing home-LAN http:// servers', () => {
+    // Same origin on home LAN over http:// -> saved key is used
+    expect(
+      resolveLocalCheckApiKey(
+        'http://192.168.1.10:11434/v1',
+        'http://192.168.1.10:11434',
+        'saved-lan-key',
+        undefined,
+      ),
+    ).toBe('saved-lan-key');
+
+    // Different host -> saved key is NOT sent
+    expect(
+      resolveLocalCheckApiKey(
+        'http://other-host.example:11434',
+        'http://192.168.1.10:11434',
+        'saved-lan-key',
+        undefined,
+      ),
+    ).toBeUndefined();
+
+    // Protocol downgrade (https -> http) -> different origin, saved key is NOT sent
+    expect(
+      resolveLocalCheckApiKey(
+        'http://colab.example/v1',
+        'https://colab.example/v1',
+        'saved-colab-key',
+        undefined,
+      ),
+    ).toBeUndefined();
+
+    // Explicit user-entered key for a new home LAN http:// server -> allowed
+    expect(
+      resolveLocalCheckApiKey(
+        'http://192.168.1.25:8000',
+        'http://127.0.0.1:11434',
+        'old-key',
+        'entered-lan-key',
+      ),
+    ).toBe('entered-lan-key');
   });
 });

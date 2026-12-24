@@ -523,6 +523,32 @@ export function normalizeLocalAiUrls(rawUrl: string): { v1Base: string; rootBase
   return { v1Base: `${cleaned}/v1`, rootBase: cleaned };
 }
 
+/**
+ * Only attach the saved localApiKey when checking the same origin as the saved
+ * localBaseUrl. Explicit user-entered keys (apiKeyOverride) are always passed
+ * through so home-LAN http:// servers work with their entered key.
+ */
+export function resolveLocalCheckApiKey(
+  targetUrl: string,
+  savedBaseUrl: string | undefined,
+  savedApiKey: string | undefined,
+  apiKeyOverride?: string,
+): string | undefined {
+  if (apiKeyOverride !== undefined) {
+    return apiKeyOverride;
+  }
+  if (!savedApiKey?.trim() || !savedBaseUrl?.trim() || !targetUrl?.trim()) {
+    return undefined;
+  }
+  try {
+    const targetOrigin = new URL(normalizeLocalAiUrls(targetUrl).rootBase).origin;
+    const savedOrigin = new URL(normalizeLocalAiUrls(savedBaseUrl).rootBase).origin;
+    return targetOrigin === savedOrigin ? savedApiKey : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function buildLocalAiHeaders(apiKey?: string): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',

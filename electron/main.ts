@@ -47,6 +47,7 @@ import type {
 import {
   cancelActiveAiTask,
   checkLocalAiServer,
+  resolveLocalCheckApiKey,
   runAutoCast,
   runSuggestReadings,
   runTranslateDocument,
@@ -1036,7 +1037,12 @@ function registerIpcHandlers() {
     async (_event, baseUrl?: string, apiKeyOverride?: string) => {
       const secrets = await getResolvedAiSecrets(getUserData());
       const targetUrl = baseUrl?.trim() || secrets.localBaseUrl;
-      const key = apiKeyOverride !== undefined ? apiKeyOverride : secrets.localApiKey;
+      const key = resolveLocalCheckApiKey(
+        targetUrl,
+        secrets.localBaseUrl,
+        secrets.localApiKey,
+        apiKeyOverride,
+      );
       return checkLocalAiServer(targetUrl, key);
     },
   );
