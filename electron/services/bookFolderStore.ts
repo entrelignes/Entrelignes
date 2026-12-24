@@ -336,18 +336,36 @@ async function writeRevision(
   return book.revision;
 }
 
+async function pathExists(target: string): Promise<boolean> {
+  try {
+    await fs.access(target);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function uniqueTrashPath(dir: string, stem: string, ext = ''): Promise<string> {
+  let target = path.join(dir, `${stem}${ext}`);
+  let counter = 2;
+  while (await pathExists(target)) {
+    target = path.join(dir, `${stem}-${counter}${ext}`);
+    counter += 1;
+  }
+  return target;
+}
+
 /** When both Macs changed the same lines, the version that was not chosen is kept aside. */
 async function keepLostVersion(folderRoot: string, project: SavedBookProject): Promise<void> {
+  const dir = path.join(folderRoot, TRASH_DIR_NAME, 'changed-on-two-macs');
+  await fs.mkdir(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  await writeFileAtomic(
-    path.join(
-      folderRoot,
-      TRASH_DIR_NAME,
-      'changed-on-two-macs',
-      `${sanitizeTitleForFolder(project.document.title)} — ${stamp}.json`,
-    ),
-    JSON.stringify(project, null, 2),
+  const target = await uniqueTrashPath(
+    dir,
+    `${sanitizeTitleForFolder(project.document.title)} — ${stamp}`,
+    '.json',
   );
+  await writeFileAtomic(target, JSON.stringify(project, null, 2));
 }
 
 async function reconcile(
@@ -393,9 +411,9 @@ async function openBookFile(
 
   const settle = async (mine: SavedBookProject, mineRev: string): Promise<void> => {
     const current = disk as DiskBook;
-    const { base, diskIsOlder } = await history.commonStart(mineRev, current);
-    // An older version on purpose (restored from a backup), or nothing in common: leave it.
-    if (!base || diskIsOlder) return;
+    const { diskIsOlder } = await history.commonStart(mineRev, current);
+    // An older version on purpose (restored from a backup): leave it.
+    if (diskIsOlder) return;
     const { merged, ancestors } = await reconcile(
       folderRoot,
       history,
@@ -421,14 +439,21 @@ async function openBookFile(
   }
   for (const file of await listConflictCopies(folder)) {
     const copy = await readDiskBook(file, history);
-    if (!copy || copy.project.id !== disk.project.id || !copy.project.revision) continue;
+    if (!copy || copy.project.id !== disk.project.id) continue;
     if (copy.rev !== disk.rev && !disk.ancestors.includes(copy.rev)) {
       await history.remember(copy.rev, copy.hash, copy.project, false);
       await settle(copy.project, copy.rev);
     }
     const aside = path.join(folderRoot, TRASH_DIR_NAME, 'changed-on-two-macs');
     await fs.mkdir(aside, { recursive: true });
-    await fs.rename(file, path.join(aside, `${path.basename(folder)} — ${path.basename(file)}`));
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const parsedName = path.parse(file);
+    const target = await uniqueTrashPath(
+      aside,
+      `${path.basename(folder)} — ${parsedName.name} — ${stamp}`,
+      parsedName.ext || '.json',
+    );
+    await fs.rename(file, target);
   }
   await history.remember(disk.rev, disk.hash, disk.project, false);
   return { ...disk.project, revision: disk.rev };
@@ -710,18 +735,7 @@ export async function deleteBookFromFolder(folderRoot: string, id: string): Prom
     await fs.mkdir(trashDir, { recursive: true });
     const base = path.basename(folder);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    let target = path.join(trashDir, `${base} — ${stamp}`);
-    let counter = 2;
-    while (await fileExists(path.join(target, 'book.json'))) {
-      target = path.join(trashDir, `${base} — ${stamp}-${counter}`);
-      counter += 1;
-    }
-    try {
-      await fs.access(target);
-      target = path.join(trashDir, `${base} — ${stamp}-${counter}`);
-    } catch {
-      // 名前は空いている
-    }
+    const target = await uniqueTrashPath(trashDir, `${base} — ${stamp}`);
     await fs.rename(folder, target);
     removeCachedBookFolder(folderRoot, id);
   });

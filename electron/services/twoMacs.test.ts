@@ -247,4 +247,49 @@ describe('one book, two Macs', () => {
     const aside = await fs.readdir(path.join(library, '.trash', 'changed-on-two-macs'));
     expect(aside).toHaveLength(1);
   });
+
+  it('merges a conflict copy (book 2.json) even when no common ancestor copy exists', async () => {
+    const { library, laptop, studio, open, file } = await setup();
+    const a = await open(laptop);
+    const b = await open(studio);
+    const start = await fs.readFile(file, 'utf-8');
+    await saveBookToFolder(library, translate(a, 'en', { 0: 'from-laptop' }), {
+      userDataDir: laptop,
+    });
+    const fromLaptop = await fs.readFile(file, 'utf-8');
+    await fs.writeFile(file, start);
+    await saveBookToFolder(library, translate(b, 'ja', { 1: 'from-studio' }), {
+      userDataDir: studio,
+    });
+    // Simulate a third Mac (or pruned local history) that has no cached common ancestor.
+    const freshMac = await temp('fresh');
+    const second = path.join(path.dirname(file), 'book 2.json');
+    await fs.writeFile(second, fromLaptop);
+
+    const opened = await open(freshMac);
+    expect(texts(opened, 'en')[0]).toBe('from-laptop');
+    expect(texts(opened, 'ja')[1]).toBe('from-studio');
+    await expect(fs.stat(second)).rejects.toThrow();
+  });
+
+  it('gives each conflict copy moved to .trash/changed-on-two-macs a unique name', async () => {
+    const { library, laptop, studio, open, file } = await setup();
+    const a = await open(laptop);
+    const b = await open(studio);
+    const start = await fs.readFile(file, 'utf-8');
+    await saveBookToFolder(library, translate(a, 'en', { 0: 'v1' }), { userDataDir: laptop });
+    const firstConflict = await fs.readFile(file, 'utf-8');
+    await fs.writeFile(file, start);
+    await saveBookToFolder(library, translate(b, 'ja', { 1: 's1' }), { userDataDir: studio });
+    const second = path.join(path.dirname(file), 'book 2.json');
+    await fs.writeFile(second, firstConflict);
+    await open(studio);
+
+    // Second conflict copy with the same filename ("book 2.json") later.
+    await fs.writeFile(second, firstConflict);
+    await open(studio);
+
+    const aside = await fs.readdir(path.join(library, '.trash', 'changed-on-two-macs'));
+    expect(aside).toHaveLength(2);
+  });
 });
