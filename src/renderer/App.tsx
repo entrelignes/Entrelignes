@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Download, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, Loader2, X } from 'lucide-react';
 import { applyPreparedDictionaryKeepingRuby, prepareDictionary } from '@shared/aozoraParser';
 import type { ImportedDictionaryItem } from '@shared/dictionaryIO';
 import { MENU_MESSAGES } from '@shared/locales';
@@ -688,6 +688,12 @@ export default function App() {
     voice: ManifestVoice;
     languages: string[];
     bookmarkCount: number;
+  } | null>(null);
+  const sharingRef = useRef(false);
+  const [shareProgress, setShareProgress] = useState<{
+    title: string;
+    done: number;
+    total: number;
   } | null>(null);
   const [shareAudioEstimate, setShareAudioEstimate] = useState<BookAudioEstimate | null>(null);
   const [splitDialog, setSplitDialog] = useState<{
@@ -4154,6 +4160,8 @@ export default function App() {
   }, []);
 
   const handleExportPackage = useCallback(async () => {
+    // One file at a time; the bar at the top shows how far it is.
+    if (sharingRef.current) return;
     try {
       if (hasUnsavedChanges) {
         const ok = await saveCurrentToLibrary();
@@ -4214,6 +4222,13 @@ export default function App() {
       const dialog = shareDialog;
       if (!dialog) return;
       setShareDialog(null);
+      if (sharingRef.current) return;
+      sharingRef.current = true;
+      const title = dialog.project.document.title;
+      setInfoMessage(null);
+      const stopListening = window.aozoraApi.onPackageProgress((progress) =>
+        setShareProgress({ title, ...progress }),
+      );
       try {
         const result = await window.aozoraApi.exportBookPackage({
           project: dialog.project,
@@ -4225,23 +4240,25 @@ export default function App() {
           includeBookmarks: opts.includeBookmarks,
         });
         if (!result) return;
-        const title = dialog.project.document.title;
-        const missingNote =
-          result.missingAudio > 0
-            ? locale === 'ja'
-              ? `（未準備の音声 ${result.missingAudio} 件は含まれていません。「音声を準備」を先に実行してください）`
-              : ` (${result.missingAudio} lines without prepared audio were not included; run "Prepare audio" first)`
-            : '';
-        setInfoMessage(
-          locale === 'ja'
-            ? `「${title}」を書き出しました：音声 ${result.audioFiles} 件${missingNote}`
-            : `Exported "${title}": ${result.audioFiles} audio files${missingNote}`,
-        );
+        const parts = result.outPath.split('/');
+        setInfoMessage({
+          key: result.missingAudio > 0 ? 'share.savedMissing' : 'share.saved',
+          params: {
+            file: parts[parts.length - 1],
+            folder: parts[parts.length - 2] ?? '',
+            size: Math.max(1, Math.round(result.bytes / 1e6)),
+            missing: result.missingAudio,
+          },
+        });
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : String(err));
+        setErrorMessage(cleanIpcErrorMessage(err));
+      } finally {
+        stopListening();
+        sharingRef.current = false;
+        setShareProgress(null);
       }
     },
-    [locale, shareDialog],
+    [shareDialog],
   );
 
   const handleImportPackage = useCallback(async () => {
@@ -4618,6 +4635,27 @@ export default function App() {
         </div>
       )}
 
+      {shareProgress && (
+        <div
+          role="status"
+          className="relative flex items-center gap-2 border-b border-indigo-500/30 bg-indigo-950/70 px-4 py-2 text-xs text-indigo-100"
+        >
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-indigo-300" />
+          <span>
+            {shareProgress.done < shareProgress.total
+              ? t('share.preparing', {
+                  title: shareProgress.title,
+                  done: shareProgress.done,
+                  total: shareProgress.total,
+                })
+              : t('share.writing', { title: shareProgress.title })}
+          </span>
+          <span
+            className="absolute bottom-0 left-0 h-0.5 bg-indigo-400"
+            style={{ width: `${(100 * shareProgress.done) / Math.max(1, shareProgress.total)}%` }}
+          />
+        </div>
+      )}
       {infoMessage && (
         <div className="flex items-center justify-between gap-3 border-b border-emerald-500/30 bg-emerald-950/70 px-4 py-2 text-xs text-emerald-200">
           <div className="flex items-center gap-2">

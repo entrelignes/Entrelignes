@@ -1047,6 +1047,9 @@ export interface AozoraApi {
     audioByBook?: Record<string, LibraryCopyBookAudio>,
   ) => Promise<LibraryCopyResult>;
   exportBookPackage: (req: BookPackageExportRequest) => Promise<BookPackageExportResult | null>;
+  onPackageProgress: (
+    listener: (progress: { done: number; total: number }) => void,
+  ) => () => void;
   importBookPackage: () => Promise<BookPackageImportResult | null>;
   addBook: () => Promise<AddBookResult | null>;
   addBookByPath: (filePath: string) => Promise<AddBookResult | null>;

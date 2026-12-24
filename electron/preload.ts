@@ -176,6 +176,16 @@ const api: AozoraApi = {
   ) => ipcRenderer.invoke('library:copyBooksToFolder', target, audioByBook),
   exportBookPackage: (req: BookPackageExportRequest) =>
     ipcRenderer.invoke('package:export', req),
+  onPackageProgress: (listener: (progress: { done: number; total: number }) => void) => {
+    const handler = (
+      _ipcEvent: Electron.IpcRendererEvent,
+      progress: { done: number; total: number },
+    ) => listener(progress);
+    ipcRenderer.on('package:progress', handler);
+    return () => {
+      ipcRenderer.removeListener('package:progress', handler);
+    };
+  },
   importBookPackage: () => ipcRenderer.invoke('package:import'),
   addBook: () => ipcRenderer.invoke('book:add'),
   addBookByPath: (filePath: string) => ipcRenderer.invoke('book:addByPath', filePath),

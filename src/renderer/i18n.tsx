@@ -653,6 +653,10 @@ export const JA_MESSAGES = {
   'home.bookmarks': 'ブックマーク',
 
   // Share package dialog
+  'share.preparing': '「{title}」を準備しています：音声 {done} / {total}。もうしばらくお待ちください。',
+  'share.writing': '「{title}」のファイルを書き出しています…',
+  'share.saved': '「{file}」（{size} MB）を「{folder}」フォルダに保存しました。',
+  'share.savedMissing': '「{file}」（{size} MB）を「{folder}」フォルダに保存しました。{missing} 行は音声がまだ準備されていません。',
   'share.title': 'この本を共有',
   'share.intro': '.elbook コピーに含めるものを選んでください。',
   'share.languages': '含める言語',
@@ -1506,6 +1510,10 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'home.bookmarks': 'Bookmarks',
 
   // Share package dialog
+  'share.preparing': 'Preparing “{title}”: {done} of {total} sounds. The file appears when this is finished.',
+  'share.writing': 'Writing the file for “{title}”…',
+  'share.saved': 'Saved “{file}” ({size} MB) in the folder “{folder}”.',
+  'share.savedMissing': 'Saved “{file}” ({size} MB) in the folder “{folder}”. {missing} lines have no prepared audio.',
   'share.title': 'Share this book',
   'share.intro': 'Choose what to include in the .elbook copy.',
   'share.languages': 'Languages to include',

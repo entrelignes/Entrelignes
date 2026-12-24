@@ -1720,7 +1720,7 @@ function registerIpcHandlers() {
     });
   });
 
-  ipcMain.handle('package:export', async (_event, req: BookPackageExportRequest) => {
+  ipcMain.handle('package:export', async (event, req: BookPackageExportRequest) => {
     const rawTitle = req?.project?.document?.title ?? 'book';
     const safeTitle =
       rawTitle
@@ -1737,17 +1737,15 @@ function registerIpcHandlers() {
     const notesDir = req?.project?.id
       ? await resolveBookNotesDir(req.project.id)
       : undefined;
-    // Audio synced from another Mac may not be converted yet: finish that before packing.
     const bookFolderRoot = await getLibraryFolder();
-    if (req.includeAudio !== false && bookFolderRoot && req?.project?.id) {
-      await importAudioFromBookFolder(bookFolderRoot, req.project.id, {
-        cacheDir: path.join(getUserData(), 'audio-cache'),
-      });
-    }
+    let bookAudioDir: string | undefined;
     const imageDirs: string[] = [];
     if (bookFolderRoot && req?.project?.id) {
       const bookFolder = await findBookFolder(bookFolderRoot, req.project.id);
-      if (bookFolder) imageDirs.push(folderBookImagesDir(bookFolder));
+      if (bookFolder) {
+        imageDirs.push(folderBookImagesDir(bookFolder));
+        bookAudioDir = path.join(bookFolder, 'audio');
+      }
     }
     if (req?.project?.id) {
       imageDirs.push(bookImagesDirFor(getUserData(), req.project.id));
@@ -1760,7 +1758,8 @@ function registerIpcHandlers() {
             bookId: req.project.id,
           })
         : [];
-    return exportBookPackage({
+    let lastSent = 0;
+    const exported = await exportBookPackage({
       project: req.project,
       audio: req.includeAudio === false ? [] : req.audio,
       voice: req.voice,
@@ -1768,11 +1767,20 @@ function registerIpcHandlers() {
       outPath: result.filePath,
       appVersion: app.getVersion(),
       imageDirs,
+      ...(bookAudioDir ? { bookAudioDir } : {}),
+      onProgress: (progress) => {
+        const now = Date.now();
+        if (progress.done < progress.total && now - lastSent < 200) return;
+        lastSent = now;
+        if (!event.sender.isDestroyed()) event.sender.send('package:progress', progress);
+      },
       ...(req.languages ? { languages: req.languages } : {}),
       ...(req.includeNotes !== undefined ? { includeNotes: req.includeNotes } : {}),
       ...(notesDir ? { notesDir } : {}),
       ...(req.includeBookmarks ? { includeBookmarks: true, bookmarks } : {}),
     });
+    shell.showItemInFolder(exported.outPath);
+    return exported;
   });
 
   ipcMain.handle('package:import', async () => {

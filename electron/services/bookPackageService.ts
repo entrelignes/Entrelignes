@@ -32,6 +32,7 @@ import {
 } from './bookNotesService';
 import { sanitizeId } from './libraryService';
 import { speechCacheKey } from './speechCache';
+import { isReplacedByRetake, mp3FileSeconds, wavFileSeconds } from './speechQuality';
 import {
   MAX_BOOK_IMAGE_BYTES,
   MAX_BOOK_IMAGES_TOTAL_BYTES,
@@ -224,6 +225,28 @@ export async function estimatePackageAudioSize(opts: {
   return { bytes, files };
 }
 
+async function isNonEmptyFile(filePath: string): Promise<boolean> {
+  try {
+    const stat = await fs.stat(filePath);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** The MP3 already in the book folder, unless this Mac has since made that recording again. */
+async function readSharedMp3(
+  bookAudioDir: string | undefined,
+  key: string,
+  wavPath: string,
+): Promise<Buffer | null> {
+  if (!bookAudioDir) return null;
+  const mp3Path = path.join(bookAudioDir, `${key}.mp3`);
+  if (!(await isNonEmptyFile(mp3Path))) return null;
+  if (isReplacedByRetake(await mp3FileSeconds(mp3Path), await wavFileSeconds(wavPath))) return null;
+  return fs.readFile(mp3Path);
+}
+
 export async function exportBookPackage(opts: {
   project: SavedBookProject;
   audio: PackageAudioItem[];
@@ -238,6 +261,9 @@ export async function exportBookPackage(opts: {
   includeNotes?: boolean;
   includeBookmarks?: boolean;
   bookmarks?: Bookmark[];
+  /** The book folder's audio/ directory: its MP3 files go into the package as they are. */
+  bookAudioDir?: string;
+  onProgress?: (progress: { done: number; total: number }) => void;
   /** Directories searched for referenced picture files (book folder first, then userData). */
   imageDirs?: string[];
   /** Extra single-directory aliases for callers/tests. */
@@ -252,37 +278,38 @@ export async function exportBookPackage(opts: {
   try {
     const zip = new AdmZip();
     const audioEntries: PackageManifest['audio'] = [];
-    const knownKeys = new Map<string, boolean>();
+    const packedKeys = new Set<string>();
+    const total = new Set(audio.map((item) => speechCacheKey(item.request))).size;
+    const missingKeys = new Set<string>();
     let audioFiles = 0;
     let missingAudio = 0;
 
     for (const item of audio) {
       const key = speechCacheKey(item.request);
-      let exists = knownKeys.get(key);
-      if (exists === undefined) {
-        const wavPath = path.join(cacheDir, `${key}.wav`);
-        try {
-          const stat = await fs.stat(wavPath);
-          exists = stat.isFile();
-        } catch {
-          exists = false;
-        }
-        knownKeys.set(key, exists);
-      }
-      if (!exists) {
+      if (packedKeys.has(key)) continue;
+      if (missingKeys.has(key)) {
         missingAudio += 1;
         continue;
       }
-      if (audioEntries.some((entry) => entry.key === key)) continue;
-
       const wavPath = path.join(cacheDir, `${key}.wav`);
-      const mp3Path = path.join(tempDir, `${key}.mp3`);
-      await encodeWavToMp3(wavPath, mp3Path);
-      const mp3 = await fs.readFile(mp3Path);
-      const file = `audio/${key}.mp3`;
-      zip.addFile(file, mp3);
-      audioEntries.push({ lineIndex: item.lineIndex, key, file });
-      audioFiles += 1;
+      let mp3 = await readSharedMp3(opts.bookAudioDir, key, wavPath);
+      if (!mp3 && (await isNonEmptyFile(wavPath))) {
+        const mp3Path = path.join(tempDir, `${key}.mp3`);
+        await encodeWavToMp3(wavPath, mp3Path);
+        mp3 = await fs.readFile(mp3Path);
+        await fs.unlink(mp3Path).catch(() => undefined);
+      }
+      if (mp3) {
+        packedKeys.add(key);
+        const file = `audio/${key}.mp3`;
+        zip.addFile(file, mp3);
+        audioEntries.push({ lineIndex: item.lineIndex, key, file });
+        audioFiles += 1;
+      } else {
+        missingKeys.add(key);
+        missingAudio += 1;
+      }
+      opts.onProgress?.({ done: packedKeys.size + missingKeys.size, total });
     }
 
     const notes =
