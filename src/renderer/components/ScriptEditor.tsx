@@ -110,6 +110,7 @@ import { useHoverTip } from '../useHoverTip';
 import { normalizeTheme } from '../themes';
 import { ThemeSwatches } from './ThemeSwatches';
 import { BookNotesPanel } from './BookNotesPanel';
+import type { PendingNoteDraft } from '@shared/noteDraft';
 import { BookmarksPanel } from './BookmarksPanel';
 import { scrollToRow } from '../scrollToRow';
 import { displayedAuthor } from '../authorDisplay';
@@ -210,6 +211,8 @@ interface ScriptEditorProps {
   onOpenExternalUrl?: (url: string) => void;
   /** ホバーした単語の読み上げ（読み仮名の短文を渡す） */
   onSpeakWord?: (speechText: string) => Promise<void>;
+  onPendingNoteDraftChange?: (draft: PendingNoteDraft | null) => void;
+  onFlushPendingNoteDraft?: () => Promise<boolean>;
 }
 
 /**
@@ -330,6 +333,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onOpenVocab,
   onOpenExternalUrl,
   onSpeakWord,
+  onPendingNoteDraftChange,
+  onFlushPendingNoteDraft,
 }) => {
   const { locale, setLocale, t } = useI18n();
   const japaneseBook = isJapaneseBook(document);
@@ -492,19 +497,34 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     if (open) {
       setBookmarksOpen(false);
       setBookmarkPopover(null);
+      if (document?.id) notesOpenByBookRef.current.set(document.id, true);
+      setNotesOpen(true);
+      return;
     }
-    if (document?.id) notesOpenByBookRef.current.set(document.id, open);
-    setNotesOpen(open);
+    void (async () => {
+      const ok = (await onFlushPendingNoteDraft?.()) ?? true;
+      if (!ok) return;
+      if (document?.id) notesOpenByBookRef.current.set(document.id, false);
+      setNotesOpen(false);
+    })();
   };
 
   const setBookmarksPanelOpen = (open: boolean) => {
     if (open) {
-      if (document?.id) notesOpenByBookRef.current.set(document.id, false);
-      setNotesOpen(false);
-      setBookmarkPopover(null);
-      onRefreshBookmarks?.();
+      void (async () => {
+        if (notesOpen) {
+          const ok = (await onFlushPendingNoteDraft?.()) ?? true;
+          if (!ok) return;
+        }
+        if (document?.id) notesOpenByBookRef.current.set(document.id, false);
+        setNotesOpen(false);
+        setBookmarkPopover(null);
+        onRefreshBookmarks?.();
+        setBookmarksOpen(true);
+      })();
+      return;
     }
-    setBookmarksOpen(open);
+    setBookmarksOpen(false);
   };
 
   const translationLanguages = availableLangs;
@@ -977,20 +997,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'i') {
         if (!document) return;
         e.preventDefault();
-        setNotesOpen((prev) => {
-          const next = !prev;
-          if (next) {
-            setBookmarksOpen(false);
-            setBookmarkPopover(null);
-          }
-          notesOpenByBookRef.current.set(document.id, next);
-          return next;
-        });
+        setNotesPanelOpen(!notesOpen);
       }
     };
     window.addEventListener('keydown', onNotesShortcut);
     return () => window.removeEventListener('keydown', onNotesShortcut);
-  }, [document]);
+  }, [document, notesOpen]);
 
   useEffect(() => {
     const onBookmarkShortcut = (e: KeyboardEvent) => {
@@ -4279,6 +4291,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               notes={bookNotes}
               loading={notesLoading}
               onSave={saveBookNote}
+              onPendingDraftChange={onPendingNoteDraftChange}
               onClose={() => setNotesPanelOpen(false)}
               onOpenExternalUrl={onOpenExternalUrl}
             />

@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { buildNotesPrompt, buildNotesTemplate } from '@shared/bookNotesTemplate';
+import type { PendingNoteDraft } from '@shared/noteDraft';
 import { useI18n } from '../i18n';
 import { MiniMarkdown } from './MiniMarkdown';
 import { displayedAuthor } from '../authorDisplay';
@@ -23,6 +24,7 @@ export interface BookNotesPanelProps {
   notes: Record<string, string>;
   loading: boolean;
   onSave: (lang: string, text: string) => Promise<void>;
+  onPendingDraftChange?: (draft: PendingNoteDraft | null) => void;
   onClose: () => void;
   onOpenExternalUrl?: (url: string) => void;
 }
@@ -36,6 +38,7 @@ function normalizeLang(code: string | undefined | null): string {
 }
 
 export const BookNotesPanel: React.FC<BookNotesPanelProps> = ({
+  bookId,
   title,
   author,
   language,
@@ -43,6 +46,7 @@ export const BookNotesPanel: React.FC<BookNotesPanelProps> = ({
   notes,
   loading,
   onSave,
+  onPendingDraftChange,
   onClose,
   onOpenExternalUrl,
 }) => {
@@ -138,15 +142,20 @@ export const BookNotesPanel: React.FC<BookNotesPanelProps> = ({
   const isDirty = editing && draft !== activeNote;
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return;
-      if (window.document.querySelector('[data-modal="true"]')) return;
-      if (isDirty && !window.confirm(t('notes.unsavedConfirm'))) return;
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDirty, onClose, t]);
+    if (!onPendingDraftChange) return;
+    if (isDirty) {
+      onPendingDraftChange({ bookId, lang: activeLang, text: draft, savedText: activeNote });
+    } else {
+      onPendingDraftChange(null);
+    }
+  }, [onPendingDraftChange, isDirty, bookId, activeLang, draft, activeNote]);
+
+  useEffect(
+    () => () => {
+      onPendingDraftChange?.(null);
+    },
+    [onPendingDraftChange],
+  );
 
   const removeAddedLangIfEmpty = (lang: string, hasNote: boolean) => {
     if (!hasNote) {
@@ -188,8 +197,8 @@ export const BookNotesPanel: React.FC<BookNotesPanelProps> = ({
     setDraft('');
   };
 
-  const save = async () => {
-    if (saving) return;
+  const save = async (): Promise<boolean> => {
+    if (saving) return false;
     setSaving(true);
     try {
       const text = draft;
@@ -199,17 +208,38 @@ export const BookNotesPanel: React.FC<BookNotesPanelProps> = ({
         removeAddedLangIfEmpty(activeLang, false);
       }
       setDraft('');
+      return true;
     } catch {
       setStatus({ kind: 'error', message: t('notes.saveFailed') });
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
   const requestClose = () => {
-    if (isDirty && !window.confirm(t('notes.unsavedConfirm'))) return;
-    onClose();
+    if (!isDirty) {
+      onClose();
+      return;
+    }
+    void (async () => {
+      const ok = await save();
+      if (ok) onClose();
+    })();
   };
+
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      if (window.document.querySelector('[data-modal="true"]')) return;
+      requestCloseRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const copyPrompt = async () => {
     const prompt = buildNotesPrompt({

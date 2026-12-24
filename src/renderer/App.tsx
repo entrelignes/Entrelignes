@@ -83,6 +83,12 @@ import {
   mergePartialTranslationsForBook,
   shouldPublishPrepareAudio,
 } from '@shared/translationPartial';
+import {
+  flushNoteDraft,
+  hasUnsavedNoteDraft,
+  shouldLeaveReaderAfterSave,
+  type PendingNoteDraft,
+} from '@shared/noteDraft';
 import { nextAudioScheduleStep, orderFromStart } from '@shared/preparation';
 import { isQwenModelId, QWEN_MODEL_DEFAULT } from '@shared/qwenModels';
 import { translationModelForEngine } from './translationEngines';
@@ -740,6 +746,8 @@ export default function App() {
   // マイライブラリ & 未保存変更ガード
   const [libraryBooks, setLibraryBooks] = useState<LibraryBookSummary[]>([]);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [hasUnsavedNote, setHasUnsavedNote] = useState(false);
+  const pendingNoteDraftRef = useRef<PendingNoteDraft | null>(null);
   const [savingLibrary, setSavingLibrary] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => Promise<void> | void) | null>(null);
 
@@ -1308,17 +1316,42 @@ export default function App() {
     return result;
   }, []);
 
+  const handlePendingNoteDraftChange = useCallback((draft: PendingNoteDraft | null) => {
+    pendingNoteDraftRef.current = draft;
+    setHasUnsavedNote(hasUnsavedNoteDraft(draft));
+  }, []);
+
+  const flushPendingNoteDraft = useCallback(async (): Promise<boolean> => {
+    const draft = pendingNoteDraftRef.current;
+    if (!hasUnsavedNoteDraft(draft)) return true;
+    try {
+      await flushNoteDraft(draft, (bookId, lang, text) =>
+        window.aozoraApi.writeBookNote(bookId, lang, text),
+      );
+      if (pendingNoteDraftRef.current === draft) {
+        pendingNoteDraftRef.current = null;
+        setHasUnsavedNote(false);
+      }
+      return true;
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : { key: 'notes.saveFailed' });
+      return false;
+    }
+  }, []);
+
   const saveCurrentToLibrary = useCallback(
     (options?: { silent?: boolean }): Promise<boolean> =>
       inBookFileOrder(async () => {
+        flushPendingPartialsRef.current();
+        const notesOk = await flushPendingNoteDraft();
         const doc = documentRef.current;
-        if (!doc) return true;
+        if (!doc) return notesOk;
         setSavingLibrary(true);
         setErrorMessage(null);
         try {
           const settings = voiceSettingsRef.current;
           const project = buildCurrentProject();
-          if (!project) return true;
+          if (!project) return notesOk;
           const { audio, voice } = buildAudioPayloadForProject(project);
           const result = await window.aozoraApi.saveLibraryBook(project, audio, voice);
           saveLastOpenedBook({ kind: 'library', id: result.id });
@@ -1348,7 +1381,7 @@ export default function App() {
           if (!options?.silent) {
             setInfoMessage({ key: 'notice.savedLibrary', params: { title: doc.title } });
           }
-          return true;
+          return notesOk;
         } catch (err) {
           setErrorMessage(err instanceof Error ? err.message : { key: 'notice.saveFailed' });
           return false;
@@ -1360,6 +1393,7 @@ export default function App() {
       applyMergedBook,
       buildAudioPayloadForProject,
       buildCurrentProject,
+      flushPendingNoteDraft,
       inBookFileOrder,
       refreshLibrary,
     ],
@@ -1529,6 +1563,7 @@ export default function App() {
     }
   }, []);
 
+  const flushPendingPartialsRef = useRef<() => boolean>(() => false);
   const flushPendingPartials = useCallback((): boolean => {
     if (partialFlushHandleRef.current !== null) {
       if (typeof window.cancelAnimationFrame === 'function') {
@@ -1602,6 +1637,7 @@ export default function App() {
     }
     return merged !== base;
   }, [triggerAutosave]);
+  flushPendingPartialsRef.current = flushPendingPartials;
 
   const queuePartialTranslations = useCallback(
     (bookId: string | undefined, lang: string, partial: Record<number, string>) => {
@@ -1686,8 +1722,8 @@ export default function App() {
 
   // 未保存状態をメインプロセスへ同期（ウィンドウ終了時の確認ダイアログ用）
   useEffect(() => {
-    window.aozoraApi.setUnsavedState(hasUnsavedChanges, document?.title);
-  }, [hasUnsavedChanges, document?.title]);
+    window.aozoraApi.setUnsavedState(hasUnsavedChanges || hasUnsavedNote, document?.title);
+  }, [hasUnsavedChanges, hasUnsavedNote, document?.title]);
 
   // Ctrl+S / Cmd+S ショートカットで即保存
   useEffect(() => {
@@ -1706,16 +1742,23 @@ export default function App() {
   // ウィンドウ終了時の「保存して終了」リクエストを処理
   useEffect(() => {
     const unsub = window.aozoraApi.onRequestSaveBeforeClose(async () => {
-      const ok = await saveCurrentToLibrary();
-      window.aozoraApi.notifySaveBeforeCloseDone(ok);
+      const notesOk = await flushPendingNoteDraft();
+      const bookOk = await saveCurrentToLibrary();
+      window.aozoraApi.notifySaveBeforeCloseDone(notesOk && bookOk);
     });
     return () => unsub();
-  }, [saveCurrentToLibrary]);
+  }, [flushPendingNoteDraft, saveCurrentToLibrary]);
 
   // アプリを閉じるときに再生位置を確実に残す。
   // 一時停止中・合成中・行間の待ち中は、次に読む行が再開位置になる。
   useEffect(() => {
     const onBeforeUnload = () => {
+      const noteDraft = pendingNoteDraftRef.current;
+      if (hasUnsavedNoteDraft(noteDraft)) {
+        void window.aozoraApi
+          .writeBookNote(noteDraft.bookId, noteDraft.lang, noteDraft.text)
+          .catch(() => undefined);
+      }
       const doc = documentRef.current;
       if (!doc) return;
       if (!readingPositionChangedRef.current) return;
@@ -3580,6 +3623,7 @@ export default function App() {
   };
 
   const stopActiveBookJobsBeforeLeave = useCallback(async (): Promise<NoticePayload> => {
+    await flushPendingNoteDraft();
     const leavingDoc = documentRef.current;
     const action = bookLeaveJobAction({
       translationActive:
@@ -3634,7 +3678,7 @@ export default function App() {
           ? 'notice.translationStoppedOnLeave'
           : 'notice.audioPrepareStoppedOnLeave';
     return { key, params: { title } };
-  }, [flushPendingPartials, saveCurrentToLibrary]);
+  }, [flushPendingNoteDraft, flushPendingPartials, saveCurrentToLibrary]);
 
   const handleStopBookJob = useCallback(() => {
     const activeJob = jobRef.current;
@@ -4235,16 +4279,28 @@ export default function App() {
     stopPlayback();
     void (async () => {
       const stoppedNotice = await stopActiveBookJobsBeforeLeave();
-      if (documentRef.current && hasUnsavedChanges) {
-        await saveCurrentToLibrary({ silent: true });
-      }
+      const notesOk = await flushPendingNoteDraft();
+      const flushed = flushPendingPartials();
+      const bookOk =
+        documentRef.current && (hasUnsavedChanges || flushed)
+          ? await saveCurrentToLibrary({ silent: true })
+          : true;
+      if (!shouldLeaveReaderAfterSave(notesOk, bookOk)) return;
       setView('library');
       await refreshLibrary();
       if (stoppedNotice) {
         setInfoMessage(stoppedNotice);
       }
     })();
-  }, [stopPlayback, stopActiveBookJobsBeforeLeave, hasUnsavedChanges, saveCurrentToLibrary, refreshLibrary]);
+  }, [
+    stopPlayback,
+    stopActiveBookJobsBeforeLeave,
+    flushPendingNoteDraft,
+    flushPendingPartials,
+    hasUnsavedChanges,
+    saveCurrentToLibrary,
+    refreshLibrary,
+  ]);
 
   const handleRemoveCurrentFromLibrary = useCallback(() => {
     const doc = documentRef.current;
@@ -4983,6 +5039,8 @@ export default function App() {
           onOpenVocab={() => setVocabModalOpen(true)}
           onOpenExternalUrl={(url) => void window.aozoraApi.openExternalUrl(url)}
           onSpeakWord={handleSpeakWord}
+          onPendingNoteDraftChange={handlePendingNoteDraftChange}
+          onFlushPendingNoteDraft={flushPendingNoteDraft}
         />
         )}
       </div>
