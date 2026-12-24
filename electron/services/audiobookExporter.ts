@@ -44,12 +44,14 @@ export interface TimedSubtitleEntry {
 // 2つの書き出しが重なったときに片方の開始・キャンセルがもう片方へ漏れる
 interface ExportRunState {
   cancelled: boolean;
+  abortController: AbortController;
 }
 let currentExportRun: ExportRunState | null = null;
 
 export function cancelCurrentExport() {
   if (currentExportRun) {
     currentExportRun.cancelled = true;
+    currentExportRun.abortController.abort();
   }
 }
 
@@ -392,20 +394,112 @@ function sanitizeFileName(name: string): string {
   return capped || 'audiobook';
 }
 
-export function runFfmpeg(args: string[]): Promise<void> {
-  const bin = ffmpegPath ? ffmpegPath.replace(/app\.asar([/\\])/, 'app.asar.unpacked$1') : null;
+const MAX_FFMPEG_STDERR_CHARS = 4096;
+
+export class FfmpegCancelledError extends Error {
+  constructor() {
+    super('FFmpeg の処理をキャンセルしました。');
+    this.name = 'FfmpegCancelledError';
+  }
+}
+
+export interface RunFfmpegOptions {
+  /** Aborting kills the spawned FFmpeg process and rejects with FfmpegCancelledError. */
+  signal?: AbortSignal;
+  /** Optional watchdog timeout in ms (used for single-clip encode/decode; omitted for full audiobook exports). */
+  timeoutMs?: number;
+  /** Optional binary override for tests (defaults to bundled ffmpeg-static). */
+  binaryPath?: string;
+}
+
+export function runFfmpeg(args: string[], options?: RunFfmpegOptions): Promise<void> {
+  const bin =
+    options?.binaryPath ??
+    (ffmpegPath ? ffmpegPath.replace(/app\.asar([/\\])/, 'app.asar.unpacked$1') : null);
   if (!bin) {
     return Promise.reject(new Error('同梱FFmpegバイナリが見つかりませんでした。'));
+  }
+  if (options?.signal?.aborted) {
+    return Promise.reject(new FfmpegCancelledError());
   }
 
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { windowsHide: true });
     let stderr = '';
-    child.stderr.on('data', (chunk) => {
+    let settled = false;
+    let killEscalation: NodeJS.Timeout | null = null;
+    let timeoutHandle: NodeJS.Timeout | null = null;
+
+    const cleanup = () => {
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+      if (killEscalation) {
+        clearTimeout(killEscalation);
+        killEscalation = null;
+      }
+      if (options?.signal) {
+        options.signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const terminateChild = () => {
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // already exited
+      }
+      killEscalation = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // already exited
+        }
+      }, 1500);
+      killEscalation.unref?.();
+    };
+
+    const finishError = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const onAbort = () => {
+      terminateChild();
+      finishError(new FfmpegCancelledError());
+    };
+
+    if (options?.signal) {
+      options.signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    if (
+      typeof options?.timeoutMs === 'number' &&
+      Number.isFinite(options.timeoutMs) &&
+      options.timeoutMs > 0
+    ) {
+      timeoutHandle = setTimeout(() => {
+        terminateChild();
+        finishError(
+          new Error(`FFmpeg がタイムアウトしました (${Math.round(options.timeoutMs! / 1000)}秒)`),
+        );
+      }, options.timeoutMs);
+    }
+
+    child.stderr?.on('data', (chunk) => {
       stderr += chunk.toString();
+      if (stderr.length > MAX_FFMPEG_STDERR_CHARS) {
+        stderr = stderr.slice(-MAX_FFMPEG_STDERR_CHARS);
+      }
     });
-    child.on('error', (err) => reject(err));
+    child.on('error', (err) => finishError(err));
     child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       if (code === 0) {
         resolve();
       } else {
@@ -428,7 +522,7 @@ export async function exportAudiobook(
   onProgress: (event: ExportProgressEvent) => void,
   auth?: TtsServiceAuth,
 ): Promise<ExportAudiobookResult> {
-  const runState: ExportRunState = { cancelled: false };
+  const runState: ExportRunState = { cancelled: false, abortController: new AbortController() };
   currentExportRun = runState;
   const { voiceSettings, dictionary } = req;
   // 章の指定があれば、その章の行だけを書き出す
@@ -760,151 +854,188 @@ export async function exportAudiobook(
       req.format === 'flac' || req.format === 'wav' ? baseFormat.sampleRate : 48000;
     const audioFilterArgs = [...loudnormArgs, '-ar', String(outputSampleRate)];
 
-    if (req.format === 'm4b') {
-      const metaPath = path.join(tempDir, 'ffmetadata.txt');
-      await fs.writeFile(
-        metaPath,
-        buildFfmetadataContent(doc.title, doc.author, chapterRanges),
-        'utf-8',
-      );
-      await runFfmpeg([
-        '-y',
-        '-f',
-        'concat',
-        '-safe',
-        '0',
-        '-i',
-        concatListPath,
-        '-i',
-        metaPath,
-        '-map_metadata',
-        '1',
-        ...audioFilterArgs,
-        '-c:a',
-        'aac',
-        '-b:a',
-        '128k',
-        '-movflags',
-        '+faststart',
-        '-f',
-        'mp4',
-        mainOutputPath,
-      ]);
-    } else if (req.format === 'mp3') {
-      // MP3 にも章情報（ID3v2 の CHAP フレーム）を埋め込む。
-      // タイトル・作者・アルバム名は ffmetadata 経由で渡す（M4B と同じ経路）。
-      const metaPath = path.join(tempDir, 'ffmetadata-mp3.txt');
-      await fs.writeFile(
-        metaPath,
-        buildFfmetadataContent(doc.title, doc.author, chapterRanges),
-        'utf-8',
-      );
-      await runFfmpeg([
-        '-y',
-        '-f',
-        'concat',
-        '-safe',
-        '0',
-        '-i',
-        concatListPath,
-        '-i',
-        metaPath,
-        '-map_metadata',
-        '1',
-        '-map_chapters',
-        '1',
-        ...audioFilterArgs,
-        // 古いプレーヤーでも章を読めるよう ID3v2.3 で書く
-        '-id3v2_version',
-        '3',
-        '-c:a',
-        'libmp3lame',
-        '-b:a',
-        '192k',
-        mainOutputPath,
-      ]);
-    } else {
-      // FLAC / WAV: 章情報は埋め込めないため、章の位置を .cue ファイルに書き出す
-      const losslessMetaPath = path.join(tempDir, 'ffmetadata-lossless.txt');
-      await fs.writeFile(
-        losslessMetaPath,
-        buildFfmetadataContent(doc.title, doc.author, chapterRanges),
-        'utf-8',
-      );
-      const codecArgs =
-        req.format === 'flac' ? ['-c:a', 'flac', '-sample_fmt', 's16'] : ['-c:a', 'pcm_s16le'];
-      await runFfmpeg([
-        '-y',
-        '-f',
-        'concat',
-        '-safe',
-        '0',
-        '-i',
-        concatListPath,
-        '-i',
-        losslessMetaPath,
-        '-map_metadata',
-        '1',
-        ...audioFilterArgs,
-        ...codecArgs,
-        mainOutputPath,
-      ]);
+    const ffmpegSignal = { signal: runState.abortController.signal };
 
-      if (chapterRanges.length > 0) {
-        const cueContent = buildCueContent({
-          fileName: path.basename(mainOutputPath),
-          title: doc.title,
-          author: doc.author,
-          chapters: chapterRanges.map((c) => ({ title: c.title, startMs: c.startMs })),
-        });
+    try {
+      if (req.format === 'm4b') {
+        const metaPath = path.join(tempDir, 'ffmetadata.txt');
         await fs.writeFile(
-          path.join(req.outputDir, `${safeBaseName}.cue`),
-          `﻿${cueContent}`,
+          metaPath,
+          buildFfmetadataContent(doc.title, doc.author, chapterRanges),
           'utf-8',
         );
-      }
-    }
-    audioFiles.push(mainOutputPath);
+        await runFfmpeg(
+          [
+            '-y',
+            '-f',
+            'concat',
+            '-safe',
+            '0',
+            '-i',
+            concatListPath,
+            '-i',
+            metaPath,
+            '-map_metadata',
+            '1',
+            ...audioFilterArgs,
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-movflags',
+            '+faststart',
+            '-f',
+            'mp4',
+            mainOutputPath,
+          ],
+          ffmpegSignal,
+        );
+      } else if (req.format === 'mp3') {
+        // MP3 にも章情報（ID3v2 の CHAP フレーム）を埋め込む。
+        // タイトル・作者・アルバム名は ffmetadata 経由で渡す（M4B と同じ経路）。
+        const metaPath = path.join(tempDir, 'ffmetadata-mp3.txt');
+        await fs.writeFile(
+          metaPath,
+          buildFfmetadataContent(doc.title, doc.author, chapterRanges),
+          'utf-8',
+        );
+        await runFfmpeg(
+          [
+            '-y',
+            '-f',
+            'concat',
+            '-safe',
+            '0',
+            '-i',
+            concatListPath,
+            '-i',
+            metaPath,
+            '-map_metadata',
+            '1',
+            '-map_chapters',
+            '1',
+            ...audioFilterArgs,
+            // 古いプレーヤーでも章を読めるよう ID3v2.3 で書く
+            '-id3v2_version',
+            '3',
+            '-c:a',
+            'libmp3lame',
+            '-b:a',
+            '192k',
+            mainOutputPath,
+          ],
+          ffmpegSignal,
+        );
+      } else {
+        // FLAC / WAV: 章情報は埋め込めないため、章の位置を .cue ファイルに書き出す
+        const losslessMetaPath = path.join(tempDir, 'ffmetadata-lossless.txt');
+        await fs.writeFile(
+          losslessMetaPath,
+          buildFfmetadataContent(doc.title, doc.author, chapterRanges),
+          'utf-8',
+        );
+        const codecArgs =
+          req.format === 'flac' ? ['-c:a', 'flac', '-sample_fmt', 's16'] : ['-c:a', 'pcm_s16le'];
+        await runFfmpeg(
+          [
+            '-y',
+            '-f',
+            'concat',
+            '-safe',
+            '0',
+            '-i',
+            concatListPath,
+            '-i',
+            losslessMetaPath,
+            '-map_metadata',
+            '1',
+            ...audioFilterArgs,
+            ...codecArgs,
+            mainOutputPath,
+          ],
+          ffmpegSignal,
+        );
 
-    // 章ごとの分割書き出し（任意オプション）
-    // FLAC / WAV は .cue で章を伝えるため、分割 MP3 は作らない
-    const canSplitByChapter = req.format === 'mp3' || req.format === 'm4b';
-    if (req.splitByChapter && canSplitByChapter && chapterConcatMap.size > 1) {
-      const chaptersDir = path.join(req.outputDir, `${safeBaseName}_chapters`);
-      await fs.mkdir(chaptersDir, { recursive: true });
-      let chNum = 1;
-      for (const [, chData] of chapterConcatMap) {
-        // 記号だけの行しかない章（音も間もない章）は、ファイルを作らない
-        if (chData.entries.length === 0) continue;
-        const chListPath = path.join(tempDir, `chapter-${chNum}.txt`);
-        await fs.writeFile(chListPath, `${chData.entries.join('\n')}\n`, 'utf-8');
-        const chFileName = `${String(chNum).padStart(2, '0')}_${sanitizeFileName(chData.title)}.mp3`;
-        const chOutputPath = path.join(chaptersDir, chFileName);
-        await runFfmpeg([
-          '-y',
-          '-f',
-          'concat',
-          '-safe',
-          '0',
-          '-i',
-          chListPath,
-          ...loudnormArgs,
-          ...lossySampleRateArgs,
-          '-metadata',
-          `title=${chData.title}`,
-          '-metadata',
-          `artist=${doc.author}`,
-          '-metadata',
-          `album=${doc.title}`,
-          '-c:a',
-          'libmp3lame',
-          '-b:a',
-          '192k',
-          chOutputPath,
-        ]);
-        audioFiles.push(chOutputPath);
-        chNum++;
+        if (chapterRanges.length > 0) {
+          const cueContent = buildCueContent({
+            fileName: path.basename(mainOutputPath),
+            title: doc.title,
+            author: doc.author,
+            chapters: chapterRanges.map((c) => ({ title: c.title, startMs: c.startMs })),
+          });
+          await fs.writeFile(
+            path.join(req.outputDir, `${safeBaseName}.cue`),
+            `﻿${cueContent}`,
+            'utf-8',
+          );
+        }
       }
+      audioFiles.push(mainOutputPath);
+
+      // 章ごとの分割書き出し（任意オプション）
+      // FLAC / WAV は .cue で章を伝えるため、分割 MP3 は作らない
+      const canSplitByChapter = req.format === 'mp3' || req.format === 'm4b';
+      if (req.splitByChapter && canSplitByChapter && chapterConcatMap.size > 1) {
+        const chaptersDir = path.join(req.outputDir, `${safeBaseName}_chapters`);
+        await fs.mkdir(chaptersDir, { recursive: true });
+        let chNum = 1;
+        for (const [, chData] of chapterConcatMap) {
+          if (runState.cancelled) throw new FfmpegCancelledError();
+          // 記号だけの行しかない章（音も間もない章）は、ファイルを作らない
+          if (chData.entries.length === 0) continue;
+          const chListPath = path.join(tempDir, `chapter-${chNum}.txt`);
+          await fs.writeFile(chListPath, `${chData.entries.join('\n')}\n`, 'utf-8');
+          const chFileName = `${String(chNum).padStart(2, '0')}_${sanitizeFileName(chData.title)}.mp3`;
+          const chOutputPath = path.join(chaptersDir, chFileName);
+          await runFfmpeg(
+            [
+              '-y',
+              '-f',
+              'concat',
+              '-safe',
+              '0',
+              '-i',
+              chListPath,
+              ...loudnormArgs,
+              ...lossySampleRateArgs,
+              '-metadata',
+              `title=${chData.title}`,
+              '-metadata',
+              `artist=${doc.author}`,
+              '-metadata',
+              `album=${doc.title}`,
+              '-c:a',
+              'libmp3lame',
+              '-b:a',
+              '192k',
+              chOutputPath,
+            ],
+            ffmpegSignal,
+          );
+          audioFiles.push(chOutputPath);
+          chNum++;
+        }
+      }
+    } catch (err) {
+      if (err instanceof FfmpegCancelledError || runState.cancelled) {
+        await fs.rm(mainOutputPath, { force: true }).catch(() => {});
+        onProgress({
+          phase: 'cancelled',
+          current: doc.lines.length,
+          total: doc.lines.length,
+          cachedHits,
+          message: '書き出しをキャンセルしました（生成済みの行はキャッシュに保存されています）。',
+        });
+        return {
+          success: false,
+          cancelled: true,
+          outputDir: req.outputDir,
+          audioFiles: [],
+          totalDurationMs: 0,
+          cachedHits,
+        };
+      }
+      throw err;
     }
 
     // 4. .srt 字幕出力
@@ -964,6 +1095,9 @@ export async function exportAudiobook(
       cachedHits,
     };
   } finally {
+    if (currentExportRun === runState) {
+      currentExportRun = null;
+    }
     await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
 }

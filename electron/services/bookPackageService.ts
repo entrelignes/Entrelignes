@@ -136,34 +136,42 @@ export function isSafeCacheKey(key: string): boolean {
   return /^[a-zA-Z0-9_-]+$/.test(key);
 }
 
+const SINGLE_CLIP_FFMPEG_TIMEOUT_MS = 60_000;
+
 export async function encodeWavToMp3(wavPath: string, mp3Path: string): Promise<void> {
-  await runFfmpeg([
-    '-y',
-    '-i',
-    wavPath,
-    '-codec:a',
-    'libmp3lame',
-    '-b:a',
-    '64k',
-    '-ac',
-    '1',
-    mp3Path,
-  ]);
+  await runFfmpeg(
+    [
+      '-y',
+      '-i',
+      wavPath,
+      '-codec:a',
+      'libmp3lame',
+      '-b:a',
+      '64k',
+      '-ac',
+      '1',
+      mp3Path,
+    ],
+    { timeoutMs: SINGLE_CLIP_FFMPEG_TIMEOUT_MS },
+  );
 }
 
 export async function decodeMp3ToWav(mp3Path: string, wavPath: string): Promise<void> {
-  await runFfmpeg([
-    '-y',
-    '-i',
-    mp3Path,
-    '-ar',
-    '24000',
-    '-ac',
-    '1',
-    '-c:a',
-    'pcm_s16le',
-    wavPath,
-  ]);
+  await runFfmpeg(
+    [
+      '-y',
+      '-i',
+      mp3Path,
+      '-ar',
+      '24000',
+      '-ac',
+      '1',
+      '-c:a',
+      'pcm_s16le',
+      wavPath,
+    ],
+    { timeoutMs: SINGLE_CLIP_FFMPEG_TIMEOUT_MS },
+  );
 }
 
 export function buildPackageManifest(opts: {

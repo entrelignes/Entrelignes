@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ScriptLine } from '../../src/shared/types';
 import {
+  FfmpegCancelledError,
   buildCreditsText,
   buildFfmetadataContent,
   buildSrtContent,
   createSilenceWavBuffer,
   formatSrtTimestamp,
   parseWavHeader,
+  runFfmpeg,
   wrapSubtitleText,
 } from './audiobookExporter';
 
@@ -84,5 +86,46 @@ describe('normalizeWavSizes', () => {
     const { createSilenceWavBuffer, normalizeWavSizes } = await import('./audiobookExporter');
     const wav = createSilenceWavBuffer(500, 24000, 1, 16);
     expect(normalizeWavSizes(wav)).toBe(wav);
+  });
+});
+
+describe('runFfmpeg cancellation, timeout, and bounded stderr (#23)', () => {
+  it('kills the running process immediately when cancelled via AbortSignal', async () => {
+    const controller = new AbortController();
+    const start = Date.now();
+    const promise = runFfmpeg(['-e', 'setTimeout(() => {}, 30000)'], {
+      binaryPath: process.execPath,
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(), 80);
+
+    await expect(promise).rejects.toBeInstanceOf(FfmpegCancelledError);
+    expect(Date.now() - start).toBeLessThan(3000);
+  });
+
+  it('enforces optional timeoutMs for single-clip operations', async () => {
+    const start = Date.now();
+    await expect(
+      runFfmpeg(['-e', 'setTimeout(() => {}, 30000)'], {
+        binaryPath: process.execPath,
+        timeoutMs: 120,
+      }),
+    ).rejects.toThrow(/タイムアウト|timed out/i);
+    expect(Date.now() - start).toBeLessThan(3000);
+  });
+
+  it('bounds stderr accumulation and surfaces the trailing output on failure', async () => {
+    const script = [
+      'for (let i = 0; i < 100; i++) process.stderr.write("A".repeat(1024));',
+      'process.stderr.write("TAIL-MARKER-END");',
+      'process.exitCode = 1;',
+    ].join('');
+
+    await expect(
+      runFfmpeg(['-e', script], {
+        binaryPath: process.execPath,
+        timeoutMs: 5000,
+      }),
+    ).rejects.toThrow(/TAIL-MARKER-END/);
   });
 });
