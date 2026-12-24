@@ -1,4 +1,4 @@
-import type { AiProviderId } from './types';
+import type { AiModelListResult, AiProviderId } from './types';
 import type { TtsEngineId } from './ttsEngines';
 
 export const PROVIDER_LABELS: Record<AiProviderId, string> = {
@@ -72,4 +72,31 @@ export function formatBillingNotice(
   characters: number,
 ): string {
   return `${lines} lines, ${characters} characters — billed by ${providerDisplayName(provider)} to the owner of the key.`;
+}
+
+export async function resolveInitialModelForNewKey(
+  provider: AiProviderId,
+  currentModel: string,
+  key: string,
+  listModels: (provider: AiProviderId, key?: string) => Promise<AiModelListResult>,
+): Promise<{ model: string; models?: string[] }> {
+  let model = currentModel.trim();
+  if (provider === 'openrouter' || provider === 'anthropic') {
+    const listed = await listModels(provider, key);
+    if (listed.ok) {
+      if (provider === 'openrouter') {
+        const preferred = 'deepseek/deepseek-v4.1-flash';
+        if (!model && listed.models.includes(preferred)) model = preferred;
+      } else if (!model) {
+        const haiku = listed.models.find((id) => id.toLowerCase().includes('haiku'));
+        model = haiku ?? listed.models[0] ?? model;
+      }
+      return { model, models: listed.models };
+    }
+    return { model };
+  }
+  if (provider === 'ollama-cloud' && !model) {
+    model = 'deepseek-v4.1-flash:1214';
+  }
+  return { model };
 }

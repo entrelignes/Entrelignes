@@ -983,7 +983,7 @@ export interface AozoraApi {
   getAiSettings: () => Promise<AiSettingsPublic>;
   saveAiSettings: (req: SaveAiSettingsRequest) => Promise<AiSettingsPublic>;
   testAiKey: (provider: AiProviderId, key?: string) => Promise<AiKeyTestResult>;
-  listAiModels: (provider: AiProviderId) => Promise<AiModelListResult>;
+  listAiModels: (provider: AiProviderId, key?: string) => Promise<AiModelListResult>;
   checkLocalAi: (baseUrl?: string, apiKeyOverride?: string) => Promise<LocalAiCheckResult>;
   listPlamoModels: (baseUrl?: string) => Promise<PlamoModelsResult>;
   runAutoCast: (doc: AozoraDocument, targetLang?: string) => Promise<AutoCastResult>;

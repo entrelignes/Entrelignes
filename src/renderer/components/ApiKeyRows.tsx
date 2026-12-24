@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { AiProviderId, AiSettingsPublic, SaveAiSettingsRequest } from '@shared/types';
 import type { TtsEngineId } from '@shared/ttsEngines';
+import { resolveInitialModelForNewKey } from '@shared/aiProviders';
 import { useI18n } from '../i18n';
 
 interface ProviderRow {
@@ -213,21 +214,15 @@ export const ApiKeyRows: React.FC<ApiKeyRowsProps> = ({
         return;
       }
 
-      let model = currentModel(row).trim();
-      if (row.provider === 'openrouter' || row.provider === 'anthropic') {
-        const listed = await window.aozoraApi.listAiModels(row.provider);
-        if (listed.ok) {
-          setModelsByProvider((prev) => ({ ...prev, [row.provider]: listed.models }));
-          if (row.provider === 'openrouter') {
-            const preferred = 'deepseek/deepseek-v4.1-flash';
-            if (!model && listed.models.includes(preferred)) model = preferred;
-          } else if (!model) {
-            const haiku = listed.models.find((id) => id.toLowerCase().includes('haiku'));
-            model = haiku ?? listed.models[0] ?? model;
-          }
-        }
-      } else if (row.provider === 'ollama-cloud' && !model) {
-        model = 'deepseek-v4.1-flash:1214';
+      const resolved = await resolveInitialModelForNewKey(
+        row.provider,
+        currentModel(row),
+        key,
+        (provider, apiKey) => window.aozoraApi.listAiModels(provider, apiKey),
+      );
+      const model = resolved.model;
+      if (resolved.models) {
+        setModelsByProvider((prev) => ({ ...prev, [row.provider]: resolved.models! }));
       }
 
       const req: SaveAiSettingsRequest = {

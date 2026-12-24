@@ -1030,10 +1030,14 @@ function registerIpcHandlers() {
     },
   );
 
-  ipcMain.handle('aiKeys:listModels', async (_event, provider: AiProviderId) => {
-    const secrets = await getResolvedAiSecrets(getUserData());
-    return listAiModels(provider, savedKeyForProvider(secrets, provider));
-  });
+  ipcMain.handle(
+    'aiKeys:listModels',
+    async (_event, provider: AiProviderId, key?: string) => {
+      const secrets = await getResolvedAiSecrets(getUserData());
+      const targetKey = key !== undefined ? key : savedKeyForProvider(secrets, provider);
+      return listAiModels(provider, targetKey);
+    },
+  );
 
   ipcMain.handle(
     'ai:checkLocal',

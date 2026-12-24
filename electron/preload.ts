@@ -81,7 +81,8 @@ const api: AozoraApi = {
   saveAiSettings: (req: SaveAiSettingsRequest) => ipcRenderer.invoke('ai:saveSettings', req),
   testAiKey: (provider: AiProviderId, key?: string) =>
     ipcRenderer.invoke('aiKeys:test', provider, key),
-  listAiModels: (provider: AiProviderId) => ipcRenderer.invoke('aiKeys:listModels', provider),
+  listAiModels: (provider: AiProviderId, key?: string) =>
+    ipcRenderer.invoke('aiKeys:listModels', provider, key),
   checkLocalAi: (baseUrl?: string, apiKeyOverride?: string) =>
     ipcRenderer.invoke('ai:checkLocal', baseUrl, apiKeyOverride),
   listPlamoModels: (baseUrl?: string) =>
