@@ -1159,10 +1159,6 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('app:checkUpdates', async () => {
-    return checkForAppUpdate(app.getVersion());
-  });
-
   ipcMain.handle('app:listSystemFonts', async () => {
     return listSystemFonts();
   });
@@ -1951,20 +1947,6 @@ function registerIpcHandlers() {
     };
   };
 
-  const buildMorphemeStatus = () => {
-    const base = getSudachiStatus();
-    const all = buildAllMorphemeEnginesStatus();
-    return {
-      ...base,
-      preferredEngine: all.preferredEngine,
-      activeEngine: all.activeEngine,
-    };
-  };
-
-  ipcMain.handle('sudachi:status', async () => {
-    return buildMorphemeStatus();
-  });
-
   ipcMain.handle('morpheme:status', async () => {
     return buildAllMorphemeEnginesStatus();
   });
@@ -2007,18 +1989,6 @@ function registerIpcHandlers() {
   ipcMain.handle('morpheme:cancelInstall', async () => {
     cancelSudachiDownload();
     cancelExtraMorphemeInstall();
-  });
-
-  ipcMain.handle('sudachi:downloadFull', async (event) => {
-    await downloadSudachiFullDictionary(getUserData(), (progress) => {
-      sendProgress(event.sender, 'sudachi:progress', progress);
-    });
-    clearMorphemeCache();
-    return buildMorphemeStatus();
-  });
-
-  ipcMain.handle('sudachi:cancelDownload', async () => {
-    cancelSudachiDownload();
   });
 
   ipcMain.on('app:rendererReady', () => {

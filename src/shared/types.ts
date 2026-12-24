@@ -1074,7 +1074,6 @@ export interface AozoraApi {
   onToggleShowSamples: (listener: (show: boolean) => void) => () => void;
   setThemeMenu: (theme: ThemeId) => void;
   onChangeTheme: (listener: (theme: ThemeId) => void) => () => void;
-  checkForUpdates: () => Promise<AppUpdateInfo>;
   onUpdateAvailable: (listener: (info: AppUpdateInfo) => void) => () => void;
   onMediaKey: (listener: (action: MediaKeyAction) => void) => () => void;
   /** 本文の右クリック「読み辞書に登録」で選んだ語を受け取る */
@@ -1090,15 +1089,11 @@ export interface AozoraApi {
   /** 読み上げ中だけメディアキーを使う（それ以外は他のアプリに譲る） */
   setMediaKeysActive: (active: boolean) => void;
   listSystemFonts: () => Promise<string[]>;
-  getSudachiStatus: () => Promise<SudachiStatus>;
   getMorphemeEnginesStatus: () => Promise<MorphemeEnginesStatus>;
   setMorphemeEngine: (engine: MorphemeEngineSetting) => Promise<MorphemeEnginesStatus>;
   installMorphemeEngine: (engine: MorphemeEnginePreference) => Promise<MorphemeEnginesStatus>;
   cancelMorphemeInstall: () => Promise<void>;
   onMorphemeDownloadProgress: (cb: (progress: MorphemeDownloadProgress) => void) => () => void;
-  downloadSudachiFullDict: () => Promise<SudachiStatus>;
-  cancelSudachiDownload: () => Promise<void>;
-  onSudachiProgress: (listener: (progress: SudachiDownloadProgress) => void) => () => void;
   lookupWord: (
     src: string,
     word: string,
