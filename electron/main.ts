@@ -1074,16 +1074,26 @@ function registerIpcHandlers() {
 
   ipcMain.handle('ai:translate', async (event, req: TranslateDocumentRequest) => {
     const secrets = await getResolvedAiSecrets(getUserData());
-    return runTranslateDocument(req, secrets, (progress) => {
-      sendProgress(event.sender, 'ai:progress', progress);
-    });
+    return runTranslateDocument(
+      req,
+      secrets,
+      (progress) => {
+        sendProgress(event.sender, 'ai:progress', progress);
+      },
+      getUserData(),
+    );
   });
 
   ipcMain.handle('ai:translateMulti', async (event, req: TranslateDocumentMultiRequest) => {
     const secrets = await getResolvedAiSecrets(getUserData());
-    return runTranslateDocumentMulti(req, secrets, (progress) => {
-      sendProgress(event.sender, 'ai:progress', progress);
-    });
+    return runTranslateDocumentMulti(
+      req,
+      secrets,
+      (progress) => {
+        sendProgress(event.sender, 'ai:progress', progress);
+      },
+      getUserData(),
+    );
   });
 
   ipcMain.handle('ai:suggestReadings', async (event, doc: AozoraDocument) => {

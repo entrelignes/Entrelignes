@@ -205,7 +205,7 @@ const EN_TOPICS: HelpTopic[] = [
       {
         heading: 'Glossary file',
         paragraphs: [
-          'PLaMo and local translation can use a shared glossary. Put it at ~/Library/Application Support/LocalTranslate/glossary.txt. Lines starting with # are comments, [ja>en] starts a language-pair section, and each entry is source => translation.',
+          'PLaMo and local translation can use a glossary file. Put it at ~/Library/Application Support/entrelignes/glossary.txt. Lines starting with # are comments, [ja>en] starts a language-pair section, and each entry is source => translation.',
           'Example:',
         ],
         code: [
@@ -684,7 +684,7 @@ const FR_TOPICS: HelpTopic[] = [
       {
         heading: 'Fichier de glossaire',
         paragraphs: [
-          'PLaMo et la traduction locale peuvent utiliser un glossaire partagé. Placez-le dans ~/Library/Application Support/LocalTranslate/glossary.txt. Les lignes commençant par # sont des commentaires, [ja>en] ouvre une section pour une paire de langues, et chaque entrée s’écrit source => traduction.',
+          'PLaMo et la traduction locale peuvent utiliser un fichier de glossaire. Placez-le dans ~/Library/Application Support/entrelignes/glossary.txt. Les lignes commençant par # sont des commentaires, [ja>en] ouvre une section pour une paire de langues, et chaque entrée s’écrit source => traduction.',
           'Exemple :',
         ],
         code: ['# Mon glossaire', '[ja>en]', '猫耳 => oreilles de chat', '先輩 => senpai'],
@@ -1158,7 +1158,7 @@ const JA_TOPICS: HelpTopic[] = [
       {
         heading: '用語集ファイル',
         paragraphs: [
-          'PLaMo とローカル翻訳は共通の用語集を使えます。~/Library/Application Support/LocalTranslate/glossary.txt に置きます。# で始まる行はコメント、[ja>en] で言語ペアの区切り、各項目は 元の語 => 訳語 と書きます。',
+          'PLaMo とローカル翻訳では用語集ファイルを使えます。~/Library/Application Support/entrelignes/glossary.txt に置きます。# で始まる行はコメント、[ja>en] で言語ペアの区切り、各項目は 元の語 => 訳語 と書きます。',
           '例:',
         ],
         code: ['# 用語集', '[ja>en]', '猫耳 => cat ears', '先輩 => senpai'],

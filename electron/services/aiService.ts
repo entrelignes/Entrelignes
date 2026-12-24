@@ -29,7 +29,7 @@ import {
   choosePlamoModel,
   glossaryFor,
   listPlamoModels,
-  loadGlossaryFile,
+  loadGlossaryEntries,
   translateLinePlamo,
 } from './plamoService';
 
@@ -1183,6 +1183,7 @@ async function runTranslateDocumentLangs(
   secrets: ResolvedAiSecrets,
   taskState: AiTaskState,
   onProgressRaw: (ev: AiTaskProgressEvent) => void,
+  userDataDir?: string,
 ): Promise<TranslateLangsOutcome> {
   const onProgress = (ev: AiTaskProgressEvent) => onProgressRaw({ ...ev, bookId: doc.id });
   const translations: Record<string, Record<number, string>> = {};
@@ -1219,7 +1220,7 @@ async function runTranslateDocumentLangs(
       throw new Error(PLAMO_MISSING_MODEL_ERROR);
     }
 
-    const glossaryEntries = await loadGlossaryFile();
+    const glossaryEntries = await loadGlossaryEntries(userDataDir);
     const plamoSourceLang = primaryLangCode(sourceLang);
     const total = candidates.length;
 
@@ -1515,6 +1516,7 @@ export async function runTranslateDocument(
   req: TranslateDocumentRequest,
   secrets: ResolvedAiSecrets,
   onProgress: (ev: AiTaskProgressEvent) => void,
+  userDataDir?: string,
 ): Promise<TranslateDocumentResult> {
   const taskState = beginAiTask();
   const { document: doc, targetLang, onlyMissing = true, startIndex } = req;
@@ -1526,6 +1528,7 @@ export async function runTranslateDocument(
     secrets,
     taskState,
     onProgress,
+    userDataDir,
   );
   const translations = outcome.translations[targetLang] ?? {};
   return {
@@ -1541,6 +1544,7 @@ export async function runTranslateDocumentMulti(
   req: TranslateDocumentMultiRequest,
   secrets: ResolvedAiSecrets,
   onProgress: (ev: AiTaskProgressEvent) => void,
+  userDataDir?: string,
 ): Promise<TranslateDocumentMultiResult> {
   const taskState = beginAiTask();
   const { document: doc, targetLangs: rawTargetLangs, onlyMissing = true, startIndex } = req;
@@ -1553,6 +1557,7 @@ export async function runTranslateDocumentMulti(
     secrets,
     taskState,
     onProgress,
+    userDataDir,
   );
   const translatedCounts: Record<string, number> = {};
   let translatedCount = 0;

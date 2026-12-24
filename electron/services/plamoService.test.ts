@@ -1,9 +1,14 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildPlamoSystemBlock,
   choosePlamoModel,
+  entrelignesGlossaryPath,
   glossaryFor,
   listPlamoModels,
+  loadGlossaryEntries,
   parseGlossary,
   translateLinePlamo,
 } from './plamoService';
@@ -194,5 +199,54 @@ describe('translateLinePlamo', () => {
 
     await translateLinePlamo('http://127.0.0.1:11434', MODEL_8B, '猫', 'ja', 'en', [], 'Title');
     expect(translateSignal).toBeUndefined();
+  });
+});
+
+describe('Entrelignes glossary path & personal info cleanup (#70)', () => {
+  it('reads Entrelignes glossary.txt first and still reads legacy glossary as fallback with Entrelignes taking priority', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'entrelignes-glossary-'));
+    try {
+      const userDataDir = path.join(tmp, 'entrelignes');
+      const legacyFile = path.join(tmp, 'legacy', 'glossary.txt');
+      await fs.mkdir(userDataDir, { recursive: true });
+      await fs.mkdir(path.dirname(legacyFile), { recursive: true });
+
+      expect(entrelignesGlossaryPath(userDataDir)).toBe(path.join(userDataDir, 'glossary.txt'));
+
+      // Only legacy file exists -> still read
+      await fs.writeFile(legacyFile, '[ja>en]\n猫 => legacy cat\n犬 => legacy dog\n', 'utf8');
+      const fromLegacy = await loadGlossaryEntries(userDataDir, legacyFile);
+      expect(glossaryFor(fromLegacy, 'ja', 'en', '猫と犬')).toEqual([
+        ['猫', 'legacy cat'],
+        ['犬', 'legacy dog'],
+      ]);
+
+      // Entrelignes glossary added -> overrides matching keys while keeping non-conflicting legacy entries
+      await fs.writeFile(
+        path.join(userDataDir, 'glossary.txt'),
+        '[ja>en]\n猫 => entrelignes cat\n鳥 => bird\n',
+        'utf8',
+      );
+      const merged = await loadGlossaryEntries(userDataDir, legacyFile);
+      expect(glossaryFor(merged, 'ja', 'en', '猫と犬と鳥')).toEqual([
+        ['猫', 'entrelignes cat'],
+        ['鳥', 'bird'],
+        ['犬', 'legacy dog'],
+      ]);
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('removes personal workspace paths from dictionary scripts and LocalTranslate from Help content', async () => {
+    const root = path.resolve(__dirname, '../..');
+    const buildDicts = await fs.readFile(path.join(root, 'scripts/build-dictionaries.mjs'), 'utf8');
+    const buildGlosses = await fs.readFile(path.join(root, 'scripts/build_ai_glosses.py'), 'utf8');
+    const helpContent = await fs.readFile(path.join(root, 'src/renderer/help/helpContent.ts'), 'utf8');
+
+    expect(buildDicts).not.toContain('work-local');
+    expect(buildGlosses).not.toContain('work-local');
+    expect(helpContent).not.toContain('LocalTranslate');
+    expect(helpContent).toContain('~/Library/Application Support/entrelignes/glossary.txt');
   });
 });
