@@ -1337,7 +1337,7 @@ export async function synthesizeSpeech(
     const speed = Math.max(0.25, Math.min(4.0, req.speedScale));
 
     const synthRes = await cloudTtsFetch(
-      `${target}/audio/speech`,
+      'https://api.openai.com/v1/audio/speech',
       {
         method: 'POST',
         headers: {

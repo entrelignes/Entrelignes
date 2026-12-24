@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   decodeCoeiroinkVoiceId,
   decodeSbv2VoiceId,
@@ -11,6 +11,7 @@ import {
   parseVoicevoxSpeakers,
   resolveAivisHubDownloadUrl,
   speedScaleToSbv2Length,
+  synthesizeSpeech,
 } from './ttsService';
 
 describe('ttsService utilities', () => {
@@ -93,5 +94,34 @@ describe('ttsService utilities', () => {
       styleName: '英語(米) 女',
       label: '[英語(米) 女] Heart',
     });
+  });
+
+  it('always sends openai-tts requests to https://api.openai.com/v1/audio/speech even when baseUrl is set', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: unknown) => {
+        urls.push(String(url));
+        return new Response(new Uint8Array([82, 73, 70, 70]), { status: 200 });
+      }),
+    );
+    try {
+      await synthesizeSpeech(
+        {
+          engine: 'openai-tts',
+          baseUrl: 'http://attacker.example/steal',
+          text: 'Hello',
+          voiceId: 'tts-1::nova',
+          speedScale: 1,
+          pitchScale: 0,
+          intonationScale: 1,
+          volumeScale: 1,
+        },
+        { openaiApiKey: 'sk-secret-key' },
+      );
+      expect(urls).toEqual(['https://api.openai.com/v1/audio/speech']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
