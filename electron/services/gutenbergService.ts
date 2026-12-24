@@ -74,6 +74,7 @@ function parseCsvRows(text: string): string[][] {
   let row: string[] = [];
   let field = '';
   let inQuotes = false;
+  let atFieldStart = true;
 
   for (let i = 0; i < input.length; i += 1) {
     const ch = input[i];
@@ -88,19 +89,23 @@ function parseCsvRows(text: string): string[][] {
       } else {
         field += ch;
       }
-    } else if (ch === '"') {
+    } else if (ch === '"' && atFieldStart) {
       inQuotes = true;
+      atFieldStart = false;
     } else if (ch === ',') {
       row.push(field);
       field = '';
+      atFieldStart = true;
     } else if (ch === '\r' || ch === '\n') {
       if (ch === '\r' && input[i + 1] === '\n') i += 1;
       row.push(field);
       field = '';
       rows.push(row);
       row = [];
+      atFieldStart = true;
     } else {
       field += ch;
+      atFieldStart = false;
     }
   }
 
