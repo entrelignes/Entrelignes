@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  copyMissingNotes,
   deleteInternalNotes,
   getInternalNotesDir,
   listNotes,
@@ -87,5 +88,25 @@ describe('bookNotesService', () => {
     const entries = await fs.readdir(trash);
     expect(entries).toHaveLength(1);
     expect(await readNotes(path.join(trash, entries[0]))).toEqual({ en: 'note' });
+  });
+
+  it('copies internal notes only for languages missing in the folder and leaves internal files intact', async () => {
+    const internalDir = await makeTempDir();
+    const folderDir = await makeTempDir();
+    await writeNote(internalDir, 'fr', 'v1 internal');
+    await writeNote(internalDir, 'en', 'hello internal');
+    await writeNote(folderDir, 'fr', 'v2 folder');
+
+    const copied = await copyMissingNotes(internalDir, folderDir);
+
+    expect(copied).toEqual(['en']);
+    expect(await readNotes(folderDir)).toEqual({
+      fr: 'v2 folder',
+      en: 'hello internal',
+    });
+    expect(await readNotes(internalDir)).toEqual({
+      fr: 'v1 internal',
+      en: 'hello internal',
+    });
   });
 });

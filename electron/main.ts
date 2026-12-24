@@ -137,6 +137,7 @@ import {
   type CopyBooksAudioByBook,
 } from './services/bookFolderStore';
 import {
+  copyMissingNotes,
   deleteInternalNotes,
   getFolderBookNotesDir,
   getInternalNotesDir,
@@ -1270,13 +1271,13 @@ function registerIpcHandlers() {
         try {
           const bookFolder = await findBookFolder(folder, project.id);
           if (bookFolder) {
-            const internalNotes = await readNotes(getInternalNotesDir(getUserData(), project.id));
-            for (const [lang, text] of Object.entries(internalNotes)) {
-              await writeNote(getFolderBookNotesDir(bookFolder), lang, text);
-            }
+            await copyMissingNotes(
+              getInternalNotesDir(getUserData(), project.id),
+              getFolderBookNotesDir(bookFolder),
+            );
           }
         } catch {
-          // Notes stay where they are if they cannot be moved.
+          // Notes stay where they are if they cannot be copied.
         }
         if (audioItems && audioItems.length > 0) {
           void exportAudioForBookInFolder(folder, project.id, {

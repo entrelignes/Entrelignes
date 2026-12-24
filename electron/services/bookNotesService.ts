@@ -105,6 +105,22 @@ export async function writeNote(dir: string, lang: string, text: string): Promis
   }
 }
 
+export async function copyMissingNotes(
+  sourceDir: string,
+  targetDir: string,
+): Promise<string[]> {
+  const sourceNotes = await readNotes(sourceDir);
+  const copied: string[] = [];
+  for (const [lang, text] of Object.entries(sourceNotes)) {
+    if (!isValidNoteLang(lang) || !text) continue;
+    const targetPath = path.join(targetDir, `${lang}.md`);
+    if (await pathExists(targetPath)) continue;
+    await writeNote(targetDir, lang, text);
+    copied.push(lang);
+  }
+  return copied;
+}
+
 export async function deleteInternalNotes(
   userData: string,
   bookId: string,
