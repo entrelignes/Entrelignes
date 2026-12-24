@@ -2,10 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'sha256-jo5zqd+D1nLQwJQzBqE8qcLJM2YrO8qCH8XNb2OO344='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self';"
+    />
     <script>
-      // Served under a sub-path (e.g. /avreader): without the trailing slash, relative URLs would point one level too high.
-      if (!location.pathname.endsWith("/") && !/\.[a-z0-9]+$/i.test(location.pathname)) {
-        location.replace(location.pathname + "/" + location.search + location.hash);
+      if (location.origin && location.origin !== "null" && !location.pathname.endsWith("/") && !/\.html?$/i.test(location.pathname)) {
+        const safePath = "/" + location.pathname.replace(/^\/+/, "") + "/";
+        const next = new URL(safePath + location.search + location.hash, location.origin);
+        if (next.origin === location.origin) location.replace(next.href);
       }
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -20,19 +25,6 @@
   <body>
     <div id="app"></div>
     <noscript>Entrelignes Reader needs JavaScript to open .elbook packages.</noscript>
-    <script type="module">
-      import './app.js';
-      if (
-        location.protocol === 'https:' ||
-        location.hostname === 'localhost' ||
-        location.hostname === '127.0.0.1'
-      ) {
-        if ('serviceWorker' in navigator) {
-          window.addEventListener('load', () => {
-            navigator.serviceWorker.register('./sw.js').catch(() => {});
-          });
-        }
-      }
-    </script>
+    <script type="module" src="./boot.js"></script>
   </body>
 </html>

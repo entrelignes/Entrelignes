@@ -3,6 +3,7 @@ const APP_SHELL = [
   './',
   './index.html',
   './style.css',
+  './boot.js',
   './app.js',
   './db.js',
   './zip.js',
