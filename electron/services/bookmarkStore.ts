@@ -15,6 +15,7 @@ import {
   writeFileAtomic,
 } from './bookFolderStore';
 import { getMachineName } from './machineName';
+import { sanitizeId } from './libraryService';
 
 export interface BookmarkStoreOptions {
   libraryFolder?: string | null;
@@ -102,13 +103,26 @@ function nextTimestamp(previous?: string): string {
   return new Date(ms).toISOString();
 }
 
+function safeSanitizeId(id: string): string {
+  try {
+    return sanitizeId(id);
+  } catch {
+    return id;
+  }
+}
+
 export async function listBookmarks(
   opts: BookmarkStoreOptions & { bookId?: string },
 ): Promise<Bookmark[]> {
   const files = await readAllBookmarkRecords(bookmarksDir(opts));
-  return mergeActiveBookmarks(
-    files.map((file) => file.records),
-    opts.bookId,
+  if (!opts.bookId) {
+    return mergeActiveBookmarks(files.map((file) => file.records));
+  }
+  const targetId = opts.bookId;
+  const targetSafeId = safeSanitizeId(targetId);
+  return mergeActiveBookmarks(files.map((file) => file.records)).filter(
+    (bookmark) =>
+      bookmark.bookId === targetId || safeSanitizeId(bookmark.bookId) === targetSafeId,
   );
 }
 

@@ -21,7 +21,7 @@ import {
   saveBookToFolder,
   updatePositionInFolder,
 } from './bookFolderStore';
-import { saveLibraryBook } from './libraryService';
+import { sanitizeId, saveLibraryBook } from './libraryService';
 import { speechCacheKey } from './speechCache';
 
 const tempDirs: string[] = [];
@@ -420,5 +420,24 @@ describe('bookFolderStore', () => {
     expect(result).toEqual({ copied: 1, skipped: 1 });
     expect(await listBooksInFolder(targetRoot)).toHaveLength(2);
     expect(await listBooksInFolder(sourceRoot)).toHaveLength(2);
+  });
+
+  it('aligns document.id when opening an existing folder book whose document.id was unsanitized', async () => {
+    const root = await makeTempDir('book-folder-legacy-id-');
+    const project = makeProject({ id: 'my.book', lastLineIndex: 7 });
+    const saved = await saveBookToFolder(root, project);
+    const safeId = sanitizeId('my.book');
+    expect(saved.id).toBe(safeId);
+
+    // Simulate an existing book saved before this fix (project.id sanitized, document.id raw).
+    const folder = path.join(root, (await fs.readdir(root))[0]);
+    const raw = JSON.parse(await fs.readFile(path.join(folder, 'book.json'), 'utf-8'));
+    raw.document.id = 'my.book';
+    await fs.writeFile(path.join(folder, 'book.json'), JSON.stringify(raw, null, 2), 'utf-8');
+
+    const loaded = await loadBookFromFolder(root, safeId);
+    expect(loaded.id).toBe(safeId);
+    expect(loaded.document.id).toBe(safeId);
+    expect(loaded.lastLineIndex).toBe(7);
   });
 });

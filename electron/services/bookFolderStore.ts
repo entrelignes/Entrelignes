@@ -225,6 +225,9 @@ function parseBookProject(raw: string): SavedBookProject | null {
     ) {
       return null;
     }
+    if (typeof parsed.id === 'string' && parsed.document.id !== parsed.id) {
+      return { ...parsed, document: { ...parsed.document, id: parsed.id } };
+    }
     return parsed;
   } catch {
     return null;

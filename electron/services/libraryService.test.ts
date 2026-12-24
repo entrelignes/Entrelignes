@@ -7,6 +7,7 @@ import {
   deleteLibraryBook,
   listLibraryBooks,
   loadLibraryBook,
+  sanitizeId,
   saveLibraryBook,
   updateLibraryBookPosition,
 } from './libraryService';
@@ -106,5 +107,40 @@ describe('libraryService', () => {
     await updateLibraryBookPosition(dir, 'no-such-book', 1);
     await updateLibraryBookPosition(dir, 'book-pos', -1);
     expect((await loadLibraryBook(dir, 'book-pos')).lastLineIndex).toBe(42);
+  });
+
+  it('aligns document.id with sanitized project.id on save and on loading legacy books', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'aozora-lib-id-'));
+    tempDirs.push(dir);
+    const project: SavedBookProject = {
+      id: 'my.book',
+      savedAt: new Date().toISOString(),
+      document: {
+        id: 'my.book',
+        title: 'Dot Book',
+        author: 'Author',
+        sourceType: 'sample',
+        chapters: [],
+        lines: [],
+      },
+      characters: [],
+      characterVoiceMap: {},
+      dictionary: [],
+      engine: 'voicevox',
+      voiceId: '3',
+    };
+    const summary = await saveLibraryBook(dir, project);
+    const safeId = sanitizeId('my.book');
+    expect(summary.id).toBe(safeId);
+    const loaded = await loadLibraryBook(dir, safeId);
+    expect(loaded.id).toBe(safeId);
+    expect(loaded.document.id).toBe(safeId);
+
+    // Legacy file already on disk where project.id was sanitized but document.id was not.
+    const legacy = { ...loaded, document: { ...loaded.document, id: 'my.book' } };
+    await fs.writeFile(path.join(dir, `${safeId}.json`), JSON.stringify(legacy, null, 2), 'utf-8');
+    const reopened = await loadLibraryBook(dir, safeId);
+    expect(reopened.id).toBe(safeId);
+    expect(reopened.document.id).toBe(safeId);
   });
 });

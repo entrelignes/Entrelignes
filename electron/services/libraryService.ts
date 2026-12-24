@@ -68,7 +68,7 @@ export async function normalizeSavedBookProject(
   catalogCacheDir?: string,
 ): Promise<SavedBookProject> {
   const safeId = sanitizeId(project.id);
-  let doc = project.document;
+  let doc = project.document.id === safeId ? project.document : { ...project.document, id: safeId };
   if (catalogCacheDir && (!doc.titleRomaji || !doc.authorRomaji)) {
     const looked = await lookupCatalogRomaji(catalogCacheDir, {
       title: doc.title,
@@ -182,6 +182,9 @@ export async function loadLibraryBook(
     !Array.isArray(parsed.characters)
   ) {
     throw new Error('ライブラリの本データの形式が正しくありません。');
+  }
+  if (typeof parsed.id === 'string' && parsed.document.id !== parsed.id) {
+    return { ...parsed, document: { ...parsed.document, id: parsed.id } };
   }
   return parsed;
 }

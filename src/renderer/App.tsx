@@ -1321,7 +1321,7 @@ export default function App() {
           if (!project) return true;
           const { audio, voice } = buildAudioPayloadForProject(project);
           const result = await window.aozoraApi.saveLibraryBook(project, audio, voice);
-          saveLastOpenedBook({ kind: 'library', id: project.id });
+          saveLastOpenedBook({ kind: 'library', id: result.id });
           // 保存している間に編集が入っていたら、その編集はまだ保存されていないので「未保存」のままにする
           const unchangedDuringSave =
             documentRef.current === doc &&
@@ -1329,8 +1329,19 @@ export default function App() {
             bookDictionaryRef.current === project.dictionary &&
             voiceSettingsRef.current.characterVoiceMap === settings.characterVoiceMap;
           if (documentRef.current?.id === project.id) {
-            if (result.merged) applyMergedBook(project, result.merged);
-            bookRevisionRef.current = { id: project.id, revision: result.revision };
+            if (result.id !== project.id) {
+              const alignedDoc = { ...documentRef.current, id: result.id };
+              documentRef.current = alignedDoc;
+              setDocument((prev) => (prev && prev.id === project.id ? { ...prev, id: result.id } : prev));
+            }
+            if (result.merged) {
+              const alignedSent =
+                result.id !== project.id
+                  ? { ...project, id: result.id, document: { ...project.document, id: result.id } }
+                  : project;
+              applyMergedBook(alignedSent, result.merged);
+            }
+            bookRevisionRef.current = { id: result.id, revision: result.revision };
           }
           if (unchangedDuringSave) setHasUnsavedChanges(false);
           await refreshLibrary();
@@ -4380,9 +4391,7 @@ export default function App() {
         audio,
         voice,
         languages: availableTranslations(project.document),
-        bookmarkCount: bookmarksRef.current.filter(
-          (bookmark) => bookmark.bookId === project.id && !bookmark.deleted,
-        ).length,
+        bookmarkCount: bookmarksRef.current.filter((bookmark) => !bookmark.deleted).length,
       });
       void window.aozoraApi
         .estimateBookPackageAudio(audio, project.id)

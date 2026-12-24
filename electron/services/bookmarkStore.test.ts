@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Bookmark } from '../../src/shared/bookmarks';
+import { sanitizeId } from './libraryService';
 import {
   copyBookmarksFromUserData,
   deleteBookmark,
@@ -189,5 +190,14 @@ describe('bookmarkStore', () => {
     ]);
     expect(saved.map((bookmark) => bookmark.id)).toEqual(['imported']);
     expect(saved[0].machine).toBe('MacA_local');
+  });
+
+  it('finds existing bookmarks saved under an unsanitized bookId when queried by sanitized id', async () => {
+    const libraryFolder = await makeTempDir();
+    const opts = { libraryFolder, userDataDir: libraryFolder, machine: 'MacA_local' };
+    await saveBookmark(opts, makeBookmark({ id: 'legacy-bm', bookId: 'my.book' }));
+    const safeId = sanitizeId('my.book');
+    const found = await listBookmarks({ ...opts, bookId: safeId });
+    expect(found.map((b) => b.id)).toEqual(['legacy-bm']);
   });
 });
