@@ -543,16 +543,6 @@ export const SettingsPanels: React.FC<SettingsPanelsProps> = ({
             <div className="space-y-3 border-t border-slate-800 pt-4">
               <div className="text-xs font-semibold text-slate-300">{t('voice.paramsTitle')}</div>
 
-              <SliderRow
-                label={t('voice.speed')}
-                value={voiceSettings.speedScale}
-                min={0.5}
-                max={2.0}
-                step={0.05}
-                display={`${voiceSettings.speedScale.toFixed(2)}x`}
-                onChange={(v) => onVoiceSettingsChange({ ...voiceSettings, speedScale: v })}
-              />
-
               {currentPreset.supportsStyleWeight ? (
                 <SliderRow
                   label={t('voice.styleWeight')}
