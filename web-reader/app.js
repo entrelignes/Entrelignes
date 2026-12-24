@@ -1,8 +1,10 @@
 import { readZip } from './zip.js';
 import { parseMiniMarkdown } from './markdown.js';
 import {
+  applyPracticeFillPauseState,
   areValidDocumentLines,
   filterValidDocumentLines,
+  practiceElapsedMs,
   resolveEndedAudioPos,
   shouldSyncExternalPause,
   shouldSyncExternalPlay,
@@ -790,13 +792,26 @@ function renderPracticePauseUI(s) {
   const track = h('span', { class: 'practice-turn-track' });
   const fill = h('span', { class: 'practice-turn-fill' });
   fill.style.animationDuration = `${info.durationMs}ms`;
-  if (info.paused) {
-    fill.classList.add('paused');
-    fill.style.animationPlayState = 'paused';
+  const elapsed = practiceElapsedMs(info);
+  if (elapsed > 0) {
+    fill.style.animationDelay = `-${elapsed}ms`;
   }
+  applyPracticeFillPauseState(fill, info.paused);
   track.appendChild(fill);
   row.appendChild(track);
   body.appendChild(row);
+}
+
+function updatePracticePauseUIState(s) {
+  const info = s && s.practicePause;
+  if (!info || !s.screen) return;
+  const card = s.cards[info.pos];
+  const fill = card ? card.querySelector('.practice-turn-fill') : null;
+  if (fill) {
+    applyPracticeFillPauseState(fill, info.paused);
+  } else {
+    renderPracticePauseUI(s);
+  }
 }
 
 function schedulePracticePause(s) {
@@ -857,7 +872,7 @@ function pausePractice(s) {
   info.remainingMs = Math.max(0, info.remainingMs - (now - info.startedAt));
   info.paused = true;
   s.isPlaying = false;
-  renderPracticePauseUI(s);
+  updatePracticePauseUIState(s);
   updatePlayerUI();
 }
 
@@ -866,7 +881,7 @@ function resumePractice(s) {
   if (!info || !info.paused) return;
   info.paused = false;
   s.isPlaying = true;
-  renderPracticePauseUI(s);
+  updatePracticePauseUIState(s);
   updatePlayerUI();
   schedulePracticePause(s);
 }

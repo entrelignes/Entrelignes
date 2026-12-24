@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  applyPracticeFillPauseState,
   areValidDocumentLines,
   filterValidDocumentLines,
+  practiceElapsedMs,
   resolveEndedAudioPos,
   shouldSyncExternalPause,
   shouldSyncExternalPlay,
@@ -52,5 +54,44 @@ describe('web-reader playback & import helpers (#58)', () => {
     expect(src).toContain("audio.addEventListener('pause'");
     expect(src).toContain("audio.addEventListener('play'");
     expect(src).toContain('importingPackage');
+  });
+});
+
+describe('web-reader CSS safe-area & practice pause bar (#60)', () => {
+  it('applies safe-area-inset-top to .top-bar and top (not bottom) of .notes-header', () => {
+    const css = fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8');
+
+    const topBarMatch = css.match(/\.top-bar\s*\{[^}]+\}/);
+    expect(topBarMatch).not.toBeNull();
+    expect(topBarMatch[0]).toContain('safe-area-inset-top');
+
+    const notesHeaderMatch = css.match(/\.notes-header\s*\{[^}]+\}/);
+    expect(notesHeaderMatch).not.toBeNull();
+    expect(notesHeaderMatch[0]).toMatch(/padding:\s*calc\(8px \+ env\(safe-area-inset-top, 0px\)\)\s+12px\s+8px;/);
+    expect(notesHeaderMatch[0]).not.toMatch(/padding:\s*8px\s+12px\s+calc\(8px \+ env\(safe-area-inset-top/);
+  });
+
+  it('toggles animationPlayState in place on pause/resume without resetting progress', () => {
+    const classes = new Set();
+    const fill = {
+      classList: {
+        toggle(name, force) {
+          if (force) classes.add(name);
+          else classes.delete(name);
+        },
+      },
+      style: { animationPlayState: 'running' },
+    };
+
+    applyPracticeFillPauseState(fill, true);
+    expect(classes.has('paused')).toBe(true);
+    expect(fill.style.animationPlayState).toBe('paused');
+
+    applyPracticeFillPauseState(fill, false);
+    expect(classes.has('paused')).toBe(false);
+    expect(fill.style.animationPlayState).toBe('running');
+
+    expect(practiceElapsedMs({ durationMs: 4000, remainingMs: 1500 })).toBe(2500);
+    expect(practiceElapsedMs({ durationMs: 4000, remainingMs: 4000 })).toBe(0);
   });
 });

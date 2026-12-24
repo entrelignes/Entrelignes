@@ -349,7 +349,7 @@ input[type='checkbox'] {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 8px 4px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 4px 8px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
@@ -946,8 +946,7 @@ input[type='checkbox'] {
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
-  padding: 8px 12px calc(8px + env(safe-area-inset-top, 0px));
-  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
