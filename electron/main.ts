@@ -198,7 +198,7 @@ import {
 import { listPlamoModels } from './services/plamoService';
 import { hasUsableSpeech, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
-import { isSafeFolderToOpen } from './services/windowSecurity';
+import { isAllowedAppUrl, isSafeFolderToOpen } from './services/windowSecurity';
 import { listDictionaries, loadGlosses, lookupWord, setDictionaryDirs } from './services/wordDictService';
 
 const isDev = !app.isPackaged;
@@ -595,16 +595,13 @@ function createWindow() {
 
   // ファイルをウィンドウに落としたときなどに、アプリの画面がそのファイルに置き換わって
   // 作業中の内容が消えないよう、アプリ以外のページへの移動を止める
-  const appOrigin = isDev ? 'http://localhost:5173' : null;
-  const isAppUrl = (url: string) => {
-    try {
-      const parsed = new URL(url);
-      if (appOrigin) return parsed.origin === appOrigin;
-      return parsed.protocol === 'file:' && parsed.pathname.endsWith('/dist/index.html');
-    } catch {
-      return false;
-    }
-  };
+  const indexHtmlPath = path.join(__dirname, '../dist/index.html');
+  const isAppUrl = (url: string) =>
+    isAllowedAppUrl(url, {
+      isDev,
+      devOrigin: 'http://localhost:5173',
+      indexHtmlPath,
+    });
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });

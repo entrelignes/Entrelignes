@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isMacBundlePath, isSafeFolderToOpen } from './windowSecurity';
+import { isAllowedAppUrl, isMacBundlePath, isSafeFolderToOpen } from './windowSecurity';
 
 const tempDirs: string[] = [];
 afterEach(async () => {
@@ -43,5 +44,34 @@ describe('windowSecurity - openFolder', () => {
     expect(await isSafeFolderToOpen(linkToApp)).toBe(false);
     expect(await isSafeFolderToOpen(plainFile)).toBe(false);
     expect(await isSafeFolderToOpen(path.join(dir, 'missing'))).toBe(false);
+  });
+});
+
+describe('windowSecurity - isAllowedAppUrl', () => {
+  it('only allows the exact bundled dist/index.html in production and devOrigin in dev', () => {
+    const indexHtmlPath = '/Applications/Entrelignes.app/Contents/Resources/app/dist/index.html';
+    const expectedHref = pathToFileURL(indexHtmlPath).href;
+
+    expect(isAllowedAppUrl(expectedHref, { isDev: false, indexHtmlPath })).toBe(true);
+    expect(isAllowedAppUrl(`${expectedHref}#reader`, { isDev: false, indexHtmlPath })).toBe(true);
+    expect(
+      isAllowedAppUrl('file:///tmp/evil/dist/index.html', { isDev: false, indexHtmlPath }),
+    ).toBe(false);
+    expect(isAllowedAppUrl('https://example.com', { isDev: false, indexHtmlPath })).toBe(false);
+
+    expect(
+      isAllowedAppUrl('http://localhost:5173/', {
+        isDev: true,
+        devOrigin: 'http://localhost:5173',
+        indexHtmlPath,
+      }),
+    ).toBe(true);
+    expect(
+      isAllowedAppUrl('http://localhost:5174/', {
+        isDev: true,
+        devOrigin: 'http://localhost:5173',
+        indexHtmlPath,
+      }),
+    ).toBe(false);
   });
 });

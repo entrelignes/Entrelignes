@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const MAC_BUNDLE_EXTENSIONS = new Set([
   '.app',
@@ -39,6 +40,23 @@ export async function isSafeFolderToOpen(folderPath: string): Promise<boolean> {
     const real = await fs.realpath(folderPath);
     if (isMacBundlePath(real)) return false;
     return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isAllowedAppUrl(
+  url: string,
+  opts: { isDev: boolean; devOrigin?: string; indexHtmlPath: string },
+): boolean {
+  try {
+    const parsed = new URL(url);
+    if (opts.isDev) {
+      const origin = opts.devOrigin ?? 'http://localhost:5173';
+      return parsed.origin === origin;
+    }
+    const expected = pathToFileURL(path.resolve(opts.indexHtmlPath));
+    return parsed.protocol === 'file:' && parsed.pathname === expected.pathname;
   } catch {
     return false;
   }
