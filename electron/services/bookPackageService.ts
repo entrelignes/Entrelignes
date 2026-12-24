@@ -442,6 +442,27 @@ export async function exportBookPackage(opts: {
   }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isValidImportedProject(value: unknown): value is SavedBookProject {
+  if (!isPlainObject(value)) return false;
+  if (typeof value.id !== 'string' || !value.id.trim()) return false;
+  if (!Array.isArray(value.characters)) return false;
+  const doc = value.document;
+  if (!isPlainObject(doc)) return false;
+  if (typeof doc.title !== 'string') return false;
+  if (!Array.isArray(doc.chapters)) return false;
+  if (!Array.isArray(doc.lines)) return false;
+  for (const line of doc.lines) {
+    if (!isPlainObject(line)) return false;
+    if (typeof line.displayText !== 'string') return false;
+    if (line.readingText !== undefined && typeof line.readingText !== 'string') return false;
+  }
+  return true;
+}
+
 export async function importBookPackage(opts: {
   filePath: string;
   libraryDir: string;
@@ -530,14 +551,7 @@ export async function importBookPackage(opts: {
     } catch {
       throw new Error('パッケージの book.json を読み込めませんでした。');
     }
-    if (
-      !project ||
-      typeof project !== 'object' ||
-      typeof project.id !== 'string' ||
-      !project.id.trim() ||
-      !project.document ||
-      !Array.isArray(project.document.lines)
-    ) {
+    if (!isValidImportedProject(project)) {
       throw new Error('パッケージの本データの形式が正しくありません。');
     }
 

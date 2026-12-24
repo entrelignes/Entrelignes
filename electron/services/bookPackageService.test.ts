@@ -743,4 +743,53 @@ describe('bookPackageService', () => {
       }),
     ).rejects.toThrow(/大きすぎ|size|limit/i);
   });
+
+  it('rejects packages with malformed book.json schema (null lines, missing chapters/characters, non-string title/id)', async () => {
+    const dir = await makeTempDir();
+    const base = makeProject();
+    const badProjects: Array<[string, unknown]> = [
+      ['null-line', { ...base, document: { ...base.document, lines: [null] } }],
+      ['bad-line-text', { ...base, document: { ...base.document, lines: [{ index: 0, displayText: 42 }] } }],
+      ['missing-chapters', { ...base, document: { ...base.document, chapters: undefined } }],
+      ['missing-characters', { ...base, characters: undefined }],
+      ['non-string-title', { ...base, document: { ...base.document, title: 123 } }],
+      ['non-string-id', { ...base, id: 123 }],
+    ];
+
+    for (const [label, bad] of badProjects) {
+      const filePath = path.join(dir, `${label}.elbook`);
+      const zip = new AdmZip();
+      zip.addFile(
+        'manifest.json',
+        Buffer.from(
+          JSON.stringify({
+            format: 'entrelignes-book-package',
+            version: 1,
+            createdAt: new Date().toISOString(),
+            appVersion: '1.2.3',
+            title: 'Bad',
+            author: 'A',
+            language: 'ja',
+            translatedLangs: [],
+            voice,
+            audio: [],
+          }),
+          'utf8',
+        ),
+      );
+      zip.addFile('book.json', Buffer.from(JSON.stringify(bad), 'utf8'));
+      zip.writeZip(filePath);
+
+      await expect(
+        importBookPackage({
+          filePath,
+          libraryDir: await makeTempDir(),
+          cacheDir: await makeTempDir(),
+          existingIds: [],
+          save: async () => undefined,
+        }),
+        `expected ${label} to be rejected`,
+      ).rejects.toThrow(/形式が正しくありません/);
+    }
+  });
 });
