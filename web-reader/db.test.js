@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deleteBook, getBook, isQuotaExceededError, listBooks, saveBook } from './db.js';
+import {
+  deleteBook,
+  getBook,
+  isQuotaExceededError,
+  isValidAudioKey,
+  isValidBookId,
+  listBooks,
+  saveBook,
+} from './db.js';
 
 function createFakeIdb(openBehaviors) {
   let openCalls = 0;
@@ -350,6 +358,66 @@ describe('web-reader/db.js batched writes & quota handling (#52)', () => {
         new Map(),
       ),
     ).rejects.toMatchObject({ name: 'QuotaExceededError' });
+
+    expect(fake.stores.books.size).toBe(0);
+    expect(fake.stores.audio.size).toBe(0);
+
+    fake.resetDb();
+  });
+});
+
+describe('web-reader/db.js ID and key validation (#53)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('validates book IDs and audio keys to prevent colon key collisions and invalid types', () => {
+    expect(isValidBookId('my-book_01.v2')).toBe(true);
+    expect(isValidBookId('book1:part')).toBe(false);
+    expect(isValidBookId('../escape')).toBe(false);
+    expect(isValidBookId('')).toBe(false);
+    expect(isValidBookId({})).toBe(false);
+    expect(isValidBookId('a'.repeat(129))).toBe(false);
+
+    expect(isValidAudioKey('0123456789abcdef0123456789abcdef')).toBe(true);
+    expect(isValidAudioKey('part:1')).toBe(false);
+    expect(isValidAudioKey('')).toBe(false);
+  });
+
+  it('rejects saveBook when project.id or an audio key contains a colon or invalid type', async () => {
+    const fake = createInMemoryIdb();
+    vi.stubGlobal('indexedDB', fake.indexedDB);
+    vi.stubGlobal('IDBKeyRange', { only: (v) => ({ _only: v }) });
+
+    await expect(
+      saveBook(
+        { format: 'entrelignes-book-package', version: 1, title: 'Bad ID' },
+        { id: 'book1:part', document: { title: 'Bad ID', lines: [] } },
+        new Map(),
+        {},
+        new Map(),
+      ),
+    ).rejects.toThrow(/invalid book id/i);
+
+    await expect(
+      saveBook(
+        { format: 'entrelignes-book-package', version: 1, title: 'Object ID' },
+        { id: {}, document: { title: 'Object ID', lines: [] } },
+        new Map(),
+        {},
+        new Map(),
+      ),
+    ).rejects.toThrow(/invalid book id/i);
+
+    await expect(
+      saveBook(
+        { format: 'entrelignes-book-package', version: 1, title: 'Bad Audio Key' },
+        { id: 'valid-book', document: { title: 'Bad Audio Key', lines: [] } },
+        new Map([['bad:key', new Uint8Array([1, 2, 3])]]),
+        {},
+        new Map(),
+      ),
+    ).rejects.toThrow(/invalid audio key/i);
 
     expect(fake.stores.books.size).toBe(0);
     expect(fake.stores.audio.size).toBe(0);

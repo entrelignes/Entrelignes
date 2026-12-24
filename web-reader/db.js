@@ -1,7 +1,16 @@
 const DB_NAME = 'avreader';
 const DB_VERSION = 2;
 const BLOB_BATCH_SIZE = 40;
+const SAFE_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
 let dbPromise = null;
+
+export function isValidBookId(id) {
+  return typeof id === 'string' && SAFE_ID_RE.test(id);
+}
+
+export function isValidAudioKey(key) {
+  return typeof key === 'string' && SAFE_ID_RE.test(key);
+}
 
 export function isQuotaExceededError(err) {
   if (!err || typeof err !== 'object') return false;
@@ -151,14 +160,20 @@ async function deleteKeysInBatches(db, storeName, keys) {
 }
 
 export async function saveBook(manifest, project, audioMap, notes, imageMap) {
+  const id = project && project.id !== undefined ? project.id : null;
+  if (!isValidBookId(id)) {
+    throw new Error('Invalid book ID.');
+  }
   const db = await openDb();
-  const id = project && project.id ? project.id : String(Date.now());
   const audioRecords = [];
   let audioBytes = 0;
   if (audioMap) {
     const iterator = audioMap instanceof Map ? audioMap.entries() : Object.entries(audioMap);
     for (const [key, value] of iterator) {
       if (value == null) continue;
+      if (!isValidAudioKey(key)) {
+        throw new Error('Invalid audio key.');
+      }
       const blob = toAudioBlob(value);
       audioBytes += blob.size;
       audioRecords.push({ id: `${id}:${key}`, bookId: id, key: String(key), blob });

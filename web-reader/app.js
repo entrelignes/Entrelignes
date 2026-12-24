@@ -8,6 +8,8 @@ import {
   getImageBlob,
   deleteBook,
   isQuotaExceededError,
+  isValidBookId,
+  isValidAudioKey,
 } from './db.js';
 
 const STRINGS = {
@@ -29,6 +31,7 @@ const STRINGS = {
     open: 'Open',
     delete: 'Delete',
     deleteConfirm: 'Delete “{title}” from this device?',
+    replaceConfirm: '“{title}” is already saved on this device. Replace it?',
     deleteFailed: 'Could not delete the book: {error}',
     libraryError: 'Could not load the library: {error}',
     storageUsage: '{used} MB used of {quota} MB',
@@ -104,6 +107,7 @@ const STRINGS = {
     open: 'Ouvrir',
     delete: 'Supprimer',
     deleteConfirm: 'Supprimer « {title} » de cet appareil ?',
+    replaceConfirm: '« {title} » est déjà enregistré sur cet appareil. Le remplacer ?',
     deleteFailed: 'Impossible de supprimer le livre : {error}',
     libraryError: 'Impossible de charger la bibliothèque : {error}',
     storageUsage: '{used} Mo utilisés sur {quota} Mo',
@@ -179,6 +183,7 @@ const STRINGS = {
     open: '開く',
     delete: '削除',
     deleteConfirm: '「{title}」をこの端末から削除しますか？',
+    replaceConfirm: '「{title}」はすでにこの端末に保存されています。置き換えますか？',
     deleteFailed: '削除できませんでした: {error}',
     libraryError: '本の一覧を読み込めませんでした: {error}',
     storageUsage: '使用容量 {used} MB / {quota} MB',
@@ -2360,18 +2365,30 @@ async function handlePackageFile(file) {
     if (
       !project ||
       typeof project !== 'object' ||
-      !project.id ||
+      !isValidBookId(project.id) ||
       !project.document ||
       !Array.isArray(project.document.lines)
     ) {
       throw new Error(t('invalidFormat'));
     }
 
+    const existing = await getBook(project.id);
+    if (existing) {
+      const existingTitle = existing.title || manifest.title || project.document.title || project.id;
+      if (!window.confirm(t('replaceConfirm', { title: existingTitle }))) {
+        setLibraryStatus('');
+        return;
+      }
+    }
+
     const audioList = Array.isArray(manifest.audio) ? manifest.audio : [];
     const audioMap = new Map();
     const uniqueKeys = new Set();
     for (const item of audioList) {
-      if (item && typeof item.key === 'string' && !uniqueKeys.has(item.key)) uniqueKeys.add(item.key);
+      if (item && typeof item.key === 'string') {
+        if (!isValidAudioKey(item.key)) throw new Error(t('invalidFormat'));
+        if (!uniqueKeys.has(item.key)) uniqueKeys.add(item.key);
+      }
     }
     const total = uniqueKeys.size;
     let done = 0;
