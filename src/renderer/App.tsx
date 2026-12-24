@@ -89,7 +89,11 @@ import {
   shouldLeaveReaderAfterSave,
   type PendingNoteDraft,
 } from '@shared/noteDraft';
-import { completeNewBookSplit, shouldClearDocumentOnDelete } from '@shared/bookState';
+import {
+  completeNewBookSplit,
+  isBookStateUnchangedDuringSave,
+  shouldClearDocumentOnDelete,
+} from '@shared/bookState';
 import { nextAudioScheduleStep, orderFromStart } from '@shared/preparation';
 import { isQwenModelId, QWEN_MODEL_DEFAULT } from '@shared/qwenModels';
 import { translationModelForEngine } from './translationEngines';
@@ -1357,11 +1361,28 @@ export default function App() {
           const result = await window.aozoraApi.saveLibraryBook(project, audio, voice);
           saveLastOpenedBook({ kind: 'library', id: result.id });
           // 保存している間に編集が入っていたら、その編集はまだ保存されていないので「未保存」のままにする
-          const unchangedDuringSave =
-            documentRef.current === doc &&
-            charactersRef.current === project.characters &&
-            bookDictionaryRef.current === project.dictionary &&
-            voiceSettingsRef.current.characterVoiceMap === settings.characterVoiceMap;
+          const unchangedDuringSave = isBookStateUnchangedDuringSave(
+            {
+              document: doc,
+              characters: project.characters,
+              dictionary: project.dictionary,
+              characterVoiceMap: settings.characterVoiceMap,
+              engine: settings.engine,
+              voiceId: settings.voiceId,
+              dialogueVoiceId: settings.dialogueVoiceId,
+              speedScale: settings.speedScale,
+            },
+            {
+              document: documentRef.current,
+              characters: charactersRef.current,
+              dictionary: bookDictionaryRef.current,
+              characterVoiceMap: voiceSettingsRef.current.characterVoiceMap,
+              engine: voiceSettingsRef.current.engine,
+              voiceId: voiceSettingsRef.current.voiceId,
+              dialogueVoiceId: voiceSettingsRef.current.dialogueVoiceId,
+              speedScale: voiceSettingsRef.current.speedScale,
+            },
+          );
           if (documentRef.current?.id === project.id) {
             if (result.id !== project.id) {
               const alignedDoc = { ...documentRef.current, id: result.id };

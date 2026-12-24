@@ -19,3 +19,30 @@ export async function completeNewBookSplit(
   if (opened) actions.openWizard();
   return opened;
 }
+
+export interface SaveStateSnapshot {
+  document: unknown;
+  characters: unknown;
+  dictionary: unknown;
+  characterVoiceMap: unknown;
+  engine: unknown;
+  voiceId: unknown;
+  dialogueVoiceId: unknown;
+  speedScale: unknown;
+}
+
+export function isBookStateUnchangedDuringSave(
+  before: SaveStateSnapshot,
+  after: SaveStateSnapshot,
+): boolean {
+  return (
+    before.document === after.document &&
+    before.characters === after.characters &&
+    before.dictionary === after.dictionary &&
+    before.characterVoiceMap === after.characterVoiceMap &&
+    before.engine === after.engine &&
+    before.voiceId === after.voiceId &&
+    (before.dialogueVoiceId ?? null) === (after.dialogueVoiceId ?? null) &&
+    (before.speedScale ?? 1) === (after.speedScale ?? 1)
+  );
+}

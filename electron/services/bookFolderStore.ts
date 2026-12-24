@@ -843,8 +843,10 @@ async function exportAudioUnlocked(
       console.warn('Failed to export audio to book folder:', key, err);
       continue;
     }
-    entries.push({ lineIndex: item.lineIndex, key, file: `${AUDIO_DIR_NAME}/${key}.mp3` });
-    entryKeys.add(key);
+    if (!entryKeys.has(key)) {
+      entries.push({ lineIndex: item.lineIndex, key, file: `${AUDIO_DIR_NAME}/${key}.mp3` });
+      entryKeys.add(key);
+    }
     exported += 1;
     changed = true;
   }

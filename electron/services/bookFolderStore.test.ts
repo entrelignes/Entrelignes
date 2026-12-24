@@ -440,4 +440,47 @@ describe('bookFolderStore', () => {
     expect(loaded.document.id).toBe(safeId);
     expect(loaded.lastLineIndex).toBe(7);
   });
+
+  it('does not duplicate manifest.audio entries when re-encoding a retake', async () => {
+    const root = await makeTempDir('book-folder-retake-');
+    const cacheDir = await makeTempDir('book-folder-retake-cache-');
+    const project = makeProject({ id: 'book-retake' });
+    await saveBookToFolder(root, project);
+
+    const req: SynthesizeRequest = {
+      engine: 'voicevox',
+      text: '一行目',
+      voiceId: 'voice-default',
+      speedScale: 1,
+      pitchScale: 0,
+      intonationScale: 1,
+      volumeScale: 1,
+      styleWeight: 1,
+    };
+    const key = speechCacheKey(req);
+    const wavPath = path.join(cacheDir, `${key}.wav`);
+    // Initial long recording (3.0 s)
+    await fs.writeFile(wavPath, createSilenceWavBuffer(3000));
+    const first = await exportAudioForBookInFolder(root, 'book-retake', {
+      audio: [{ lineIndex: 0, request: req }],
+      voice,
+      cacheDir,
+      appVersion: '1.0.0',
+    });
+    expect(first.exported).toBe(1);
+
+    // Shorter retake (0.5 s) triggers re-encoding
+    await fs.writeFile(wavPath, createSilenceWavBuffer(500));
+    const retake = await exportAudioForBookInFolder(root, 'book-retake', {
+      audio: [{ lineIndex: 0, request: req }],
+      voice,
+      cacheDir,
+      appVersion: '1.0.0',
+    });
+    expect(retake.exported).toBe(1);
+
+    const folder = path.join(root, buildBookFolderName(project));
+    const manifest = JSON.parse(await fs.readFile(path.join(folder, 'manifest.json'), 'utf-8'));
+    expect(manifest.audio).toHaveLength(1);
+  });
 });
