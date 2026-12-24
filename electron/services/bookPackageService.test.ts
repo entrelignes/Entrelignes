@@ -316,6 +316,7 @@ describe('bookPackageService', () => {
     const payload = JSON.parse(zip.getEntry('bookmarks.json')!.getData().toString('utf8'));
     expect(payload.version).toBe(1);
     expect(payload.bookmarks.map((item: { id: string }) => item.id)).toEqual(['bm-export']);
+    expect(payload.bookmarks[0].machine).toBe('');
 
     const withoutPath = path.join(outDir, 'no-bookmarks.elbook');
     await exportBookPackage({
