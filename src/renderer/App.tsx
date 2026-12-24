@@ -3192,7 +3192,11 @@ export default function App() {
       }
       return true;
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : { key: 'notice.saveFailed' });
+      if (err instanceof Error && err.message.includes('KEYCHAIN_UNAVAILABLE')) {
+        setErrorMessage({ key: 'notice.keychainUnavailable' });
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : { key: 'notice.saveFailed' });
+      }
       return false;
     }
   };

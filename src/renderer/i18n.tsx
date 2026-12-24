@@ -356,6 +356,8 @@ export const JA_MESSAGES = {
   'notice.deletedLibrary': 'マイライブラリから削除しました。',
   'notice.confirmDeleteLibrary': '「{title}」をマイライブラリから削除しますか？',
   'notice.savedAiSettings': 'AI・APIキー設定を暗号化して保存しました。',
+  'notice.keychainUnavailable':
+    'OS の安全なストレージ（キーチェーン）が利用できないため、API キーを平文で保存せずに中止しました。キーチェーンのロックを解除してから再度お試しください。',
   'notice.castDone': '自動キャスティング完了：{count}人の登場人物を検出しました。',
   'notice.castCancelled': '自動キャスティングを中断しました（推定済みの行のみ反映しました）。',
   'notice.autoAssigned': '{count}人の登場人物に声を自動割り当てしました。',
@@ -1207,6 +1209,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'notice.deletedLibrary': 'Removed from My Library.',
   'notice.confirmDeleteLibrary': 'Remove "{title}" from My Library?',
   'notice.savedAiSettings': 'AI & API key settings encrypted and saved.',
+  'notice.keychainUnavailable':
+    'Could not save the API key because OS secure storage (Keychain) is unavailable. Keys are never saved in plaintext; unlock your keychain and try again.',
   'notice.castDone': 'Auto-casting complete: detected {count} characters.',
   'notice.castCancelled': 'Auto-casting cancelled (partial results applied).',
   'notice.autoAssigned': 'Automatically assigned voices to {count} characters.',

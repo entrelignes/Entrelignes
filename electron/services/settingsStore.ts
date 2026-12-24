@@ -87,11 +87,15 @@ const DEFAULT_STORED: StoredSettingsFile = {
   encryptedKeys: {},
 };
 
-function encryptSecret(value: string): { encrypted?: string; plain?: string } {
+export const KEYCHAIN_UNAVAILABLE_CODE = 'KEYCHAIN_UNAVAILABLE';
+
+function encryptSecret(value: string): { encrypted: string } {
   if (safeStorage.isEncryptionAvailable()) {
     return { encrypted: safeStorage.encryptString(value).toString('base64') };
   }
-  return { plain: value };
+  throw new Error(
+    `${KEYCHAIN_UNAVAILABLE_CODE}: OS secure storage is unavailable; refusing to store API keys in plaintext.`,
+  );
 }
 
 function decryptSecret(encrypted?: string, plain?: string): string | undefined {
@@ -164,7 +168,11 @@ async function readStoreForDisplay(filePath: string): Promise<StoredSettingsFile
 async function writeStoreAtomic(filePath: string, stored: StoredSettingsFile): Promise<void> {
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   try {
-    await fs.writeFile(tmpPath, JSON.stringify(stored, null, 2), 'utf-8');
+    await fs.writeFile(tmpPath, JSON.stringify(stored, null, 2), {
+      encoding: 'utf-8',
+      mode: 0o600,
+    });
+    await fs.chmod(tmpPath, 0o600).catch(() => {});
     await fs.rename(tmpPath, filePath);
   } catch (err) {
     await fs.rm(tmpPath, { force: true }).catch(() => {});
@@ -309,14 +317,8 @@ async function doSaveAiSettings(
       return;
     }
     const enc = encryptSecret(trimmed);
-    if (enc.encrypted) {
-      stored.encryptedKeys[slot] = enc.encrypted;
-      if (stored.plainKeys) delete stored.plainKeys[slot];
-    } else if (enc.plain) {
-      stored.plainKeys = stored.plainKeys ?? {};
-      stored.plainKeys[slot] = enc.plain;
-      delete stored.encryptedKeys[slot];
-    }
+    stored.encryptedKeys[slot] = enc.encrypted;
+    if (stored.plainKeys) delete stored.plainKeys[slot];
   };
 
   updateKey('gemini', req.geminiApiKey);

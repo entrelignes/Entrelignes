@@ -292,6 +292,8 @@ export const ZH_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.deletedLibrary': '已从我的书库删除。',
   'notice.confirmDeleteLibrary': '确定要从我的书库删除“{title}”吗？',
   'notice.savedAiSettings': '已加密保存 AI 与 API 密钥设置。',
+  'notice.keychainUnavailable':
+    '无法保存 API 密钥：系统安全存储（钥匙串）不可用。为避免明文保存密钥，操作已取消；请解锁钥匙串后重试。',
   'notice.castDone': '自动角色配音完成：共检测到 {count} 位角色。',
   'notice.castCancelled': '已取消自动配音（仅应用已完成部分）。',
   'notice.autoAssigned': '已为 {count} 位角色自动分配声音。',
@@ -601,6 +603,8 @@ export const ZH_TW_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.deletedLibrary': '已從我的書庫刪除。',
   'notice.confirmDeleteLibrary': '確定要從我的書庫刪除「{title}」嗎？',
   'notice.savedAiSettings': '已加密儲存 AI 與 API 金鑰設定。',
+  'notice.keychainUnavailable':
+    '無法儲存 API 金鑰：系統安全儲存區（鑰匙圈）無法使用。為避免明文儲存金鑰，操作已取消；請解鎖鑰匙圈後重試。',
   'notice.castDone': '自動角色配役完成：共偵測到 {count} 位角色。',
   'notice.castCancelled': '已取消自動配役（僅套用已完成部分）。',
   'notice.autoAssigned': '已為 {count} 位角色自動指派聲音。',
@@ -910,6 +914,8 @@ export const KO_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.deletedLibrary': '내 라이브러리에서 삭제했습니다.',
   'notice.confirmDeleteLibrary': '"{title}"을(를) 내 라이브러리에서 삭제할까요?',
   'notice.savedAiSettings': 'AI 및 API 키 설정을 암호화하여 저장했습니다.',
+  'notice.keychainUnavailable':
+    'OS 보안 저장소(키체인)를 사용할 수 없어 API 키를 저장하지 못했습니다. 키를 평문으로 저장하지 않으므로 키체인 잠금을 해제한 뒤 다시 시도해 주세요.',
   'notice.castDone': '자동 캐스팅 완료: 등장인물 {count}명을 감지했습니다.',
   'notice.castCancelled': '자동 캐스팅을 중단했습니다(완료된 부분만 반영).',
   'notice.autoAssigned': '등장인물 {count}명에게 음성을 자동 배정했습니다.',

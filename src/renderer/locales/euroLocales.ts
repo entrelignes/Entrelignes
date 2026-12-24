@@ -305,6 +305,8 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'notice.deletedLibrary': 'Supprimé de Ma bibliothèque.',
   'notice.confirmDeleteLibrary': 'Supprimer « {title} » de Ma bibliothèque ?',
   'notice.savedAiSettings': 'Paramètres IA et clés API chiffrés et enregistrés.',
+  'notice.keychainUnavailable':
+    'Impossible d’enregistrer la clé API car le trousseau sécurisé du système est indisponible. Les clés ne sont jamais enregistrées en clair ; déverrouillez votre trousseau et réessayez.',
   'notice.castDone': 'Casting auto terminé : {count} personnages détectés.',
   'notice.castCancelled': 'Casting auto annulé (résultats partiels appliqués).',
   'notice.autoAssigned': 'Voix attribuées automatiquement à {count} personnages.',
@@ -1024,6 +1026,8 @@ export const ES_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.deletedLibrary': 'Eliminado de Mi biblioteca.',
   'notice.confirmDeleteLibrary': '¿Eliminar «{title}» de Mi biblioteca?',
   'notice.savedAiSettings': 'Ajustes de IA y claves API cifrados y guardados.',
+  'notice.keychainUnavailable':
+    'No se pudo guardar la clave API porque el almacenamiento seguro del sistema (llavero) no está disponible. Las claves nunca se guardan en texto plano; desbloquea tu llavero e inténtalo de nuevo.',
   'notice.castDone': 'Reparto automático completo: {count} personajes detectados.',
   'notice.castCancelled': 'Reparto automático cancelado (resultados parciales aplicados).',
   'notice.autoAssigned': 'Voces asignadas automáticamente a {count} personajes.',
@@ -1336,6 +1340,8 @@ export const DE_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.deletedLibrary': 'Aus Meine Bibliothek entfernt.',
   'notice.confirmDeleteLibrary': '„{title}“ aus Meine Bibliothek entfernen?',
   'notice.savedAiSettings': 'KI- & API-Schlüssel verschlüsselt gespeichert.',
+  'notice.keychainUnavailable':
+    'Der API-Schlüssel konnte nicht gespeichert werden, da der sichere Systemspeicher (Schlüsselbund) nicht verfügbar ist. Schlüssel werden nicht im Klartext gespeichert; bitte entsperren Sie den Schlüsselbund und versuchen Sie es erneut.',
   'notice.castDone': 'Auto-Casting abgeschlossen: {count} Figuren erkannt.',
   'notice.castCancelled': 'Auto-Casting abgebrochen (Teilergebnisse übernommen).',
   'notice.autoAssigned': 'Stimmen automatisch an {count} Figuren zugewiesen.',
@@ -1648,6 +1654,8 @@ export const IT_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.deletedLibrary': 'Rimosso da La mia libreria.',
   'notice.confirmDeleteLibrary': 'Rimuovere «{title}» da La mia libreria?',
   'notice.savedAiSettings': 'Impostazioni IA e chiavi API crittografate e salvate.',
+  'notice.keychainUnavailable':
+    'Impossibile salvare la chiave API perché l’archivio sicuro di sistema (Portachiavi) non è disponibile. Le chiavi non vengono mai salvate in chiaro; sblocca il portachiavi e riprova.',
   'notice.castDone': 'Casting automatico completato: rilevati {count} personaggi.',
   'notice.castCancelled': 'Casting automatico annullato (risultati parziali applicati).',
   'notice.autoAssigned': 'Voci assegnate automaticamente a {count} personaggi.',
@@ -1960,6 +1968,8 @@ export const PT_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.deletedLibrary': 'Removido de Minha biblioteca.',
   'notice.confirmDeleteLibrary': 'Remover «{title}» de Minha biblioteca?',
   'notice.savedAiSettings': 'Configurações de IA e chaves API criptografadas e salvas.',
+  'notice.keychainUnavailable':
+    'Não foi possível salvar a chave API porque o armazenamento seguro do sistema (Chaves) não está disponível. As chaves nunca são salvas em texto simples; desbloqueie o chaveiro e tente novamente.',
   'notice.castDone': 'Elenco automático concluído: {count} personagens detectados.',
   'notice.castCancelled': 'Elenco automático cancelado (resultados parciais aplicados).',
   'notice.autoAssigned': 'Vozes atribuídas automaticamente a {count} personagens.',
