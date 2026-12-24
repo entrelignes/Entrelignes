@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPlaybackSpeed, voiceSettingsForBook } from './bookVoice';
+import { bookVoiceChanged, isPlaybackSpeed, voiceSettingsForBook } from './bookVoice';
 import type { TtsVoiceSettings } from './types';
 
 const factory = { engine: 'voicevox' as const, voiceId: '3' };
@@ -43,4 +43,39 @@ it('accepts only sensible speeds', () => {
   expect(isPlaybackSpeed(1.5)).toBe(true);
   expect(isPlaybackSpeed(0)).toBe(false);
   expect(isPlaybackSpeed('2')).toBe(false);
+});
+
+describe('bookVoiceChanged', () => {
+  const base = {
+    engine: 'qwen-local' as const,
+    voiceId: 'qwen::ryan',
+    dialogueVoiceId: null,
+    speedScale: 1,
+    characterVoiceMap: { Melos: 'qwen::ryan' },
+  };
+
+  it('returns false when all voice fields match', () => {
+    expect(
+      bookVoiceChanged(base, {
+        ...base,
+        characterVoiceMap: { Melos: 'qwen::ryan' },
+      }),
+    ).toBe(false);
+  });
+
+  it('detects remote characterVoiceMap and speedScale changes', () => {
+    expect(
+      bookVoiceChanged(base, {
+        ...base,
+        characterVoiceMap: { Melos: 'qwen::serena' },
+      }),
+    ).toBe(true);
+    expect(
+      bookVoiceChanged(base, {
+        ...base,
+        characterVoiceMap: { Melos: 'qwen::ryan', Selinuntius: 'qwen::aiden' },
+      }),
+    ).toBe(true);
+    expect(bookVoiceChanged(base, { ...base, speedScale: 1.25 })).toBe(true);
+  });
 });

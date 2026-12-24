@@ -100,7 +100,7 @@ import {
 } from '@shared/repeatPractice';
 import { normalizeTheme } from './themes';
 import { findFurtherPosition } from '@shared/bookmarks';
-import { isPlaybackSpeed, voiceSettingsForBook } from '@shared/bookVoice';
+import { bookVoiceChanged, isPlaybackSpeed, voiceSettingsForBook } from '@shared/bookVoice';
 import { mergeProjects, sameContent } from '@shared/bookMerge';
 import { archiveReplacedTranslations, finishReplaceTranslation } from '@shared/bookVersions';
 import { LONG_BOOK_LINES, splitBook } from '@shared/splitBook';
@@ -1292,11 +1292,7 @@ export default function App() {
         bookDictionaryRef.current = next.dictionary;
         setBookDictionary(next.dictionary);
       }
-      if (
-        next.engine !== current.engine ||
-        next.voiceId !== current.voiceId ||
-        (next.dialogueVoiceId ?? null) !== (current.dialogueVoiceId ?? null)
-      ) {
+      if (bookVoiceChanged(next, current)) {
         applyBookVoice(next);
       }
       return changed;

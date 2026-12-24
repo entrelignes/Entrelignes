@@ -42,3 +42,21 @@ export function voiceSettingsForBook(
     characterVoiceMap: project.characterVoiceMap ?? {},
   };
 }
+
+type BookVoiceFields = Pick<
+  SavedBookProject,
+  'engine' | 'voiceId' | 'dialogueVoiceId' | 'characterVoiceMap' | 'speedScale'
+>;
+
+export function bookVoiceChanged(a: BookVoiceFields, b: BookVoiceFields): boolean {
+  if (a.engine !== b.engine) return true;
+  if (a.voiceId !== b.voiceId) return true;
+  if ((a.dialogueVoiceId ?? null) !== (b.dialogueVoiceId ?? null)) return true;
+  if ((a.speedScale ?? 1) !== (b.speedScale ?? 1)) return true;
+  const mapA = a.characterVoiceMap ?? {};
+  const mapB = b.characterVoiceMap ?? {};
+  const keysA = Object.keys(mapA);
+  const keysB = Object.keys(mapB);
+  if (keysA.length !== keysB.length) return true;
+  return keysA.some((key) => mapA[key] !== mapB[key]);
+}
