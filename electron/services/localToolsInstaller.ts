@@ -197,6 +197,35 @@ function registerChild(child: ChildProcess): () => void {
   return () => activeChildren.delete(child);
 }
 
+function terminateChildTree(child: ChildProcess): void {
+  if (process.platform !== 'win32' && typeof child.pid === 'number' && child.pid > 0) {
+    const pgid = -child.pid;
+    try {
+      process.kill(pgid, 'SIGTERM');
+    } catch {
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // already exited
+      }
+    }
+    const escalation = setTimeout(() => {
+      try {
+        process.kill(pgid, 'SIGKILL');
+      } catch {
+        // already exited
+      }
+    }, 1500);
+    escalation.unref?.();
+    return;
+  }
+  try {
+    child.kill();
+  } catch {
+    // ignore
+  }
+}
+
 export function cancelLocalToolInstall(): void {
   for (const controller of activeControllers) {
     try {
@@ -207,11 +236,7 @@ export function cancelLocalToolInstall(): void {
   }
   activeControllers.clear();
   for (const child of activeChildren) {
-    try {
-      child.kill();
-    } catch {
-      // ignore
-    }
+    terminateChildTree(child);
   }
   activeChildren.clear();
 }
@@ -272,7 +297,7 @@ function streamChildOutput(
   child.stderr?.on('data', handle);
 }
 
-function runLoggedCommand(
+export function runLoggedCommand(
   command: string,
   args: string[],
   options: {
@@ -288,6 +313,7 @@ function runLoggedCommand(
       child = spawn(command, args, {
         env: options.env,
         stdio: ['ignore', 'pipe', 'pipe'],
+        ...(process.platform !== 'win32' ? { detached: true } : {}),
       });
     } catch (err) {
       reject(err);

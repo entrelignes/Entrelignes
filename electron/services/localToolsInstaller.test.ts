@@ -4,11 +4,13 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { QWEN_MODEL_SMALL } from '../../src/shared/qwenModels';
 import {
+  cancelLocalToolInstall,
   createNdjsonParser,
   getLocalToolsStatus,
   installPlamoModel,
   parsePullProgressLine,
   plamoModelName,
+  runLoggedCommand,
   type PullProgressMessage,
 } from './localToolsInstaller';
 
@@ -202,6 +204,63 @@ describe('getLocalToolsStatus', () => {
       expect(status.qwenModelCached).toBe(false);
     } finally {
       await fsp.rm(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('cancelLocalToolInstall process-group cleanup (#24)', () => {
+  it('terminates piped child processes inside sh -c when cancelled', async () => {
+    if (process.platform === 'win32') return;
+
+    let grandchildPid: number | null = null;
+    let resolvePid!: () => void;
+    const pidReady = new Promise<void>((resolve) => {
+      resolvePid = resolve;
+    });
+
+    const nodeBin = JSON.stringify(process.execPath);
+    const script = `${nodeBin} -e "console.log(process.pid); setTimeout(() => {}, 30000)" | cat`;
+
+    const cmdPromise = runLoggedCommand('sh', ['-c', script], {
+      log: { logPath: '', append: () => {}, close: () => {} },
+      onLine: (line) => {
+        const parsed = Number.parseInt(line.trim(), 10);
+        if (Number.isFinite(parsed) && parsed > 0 && grandchildPid === null) {
+          grandchildPid = parsed;
+          resolvePid();
+        }
+      },
+    });
+
+    try {
+      await pidReady;
+      expect(grandchildPid).not.toBeNull();
+
+      cancelLocalToolInstall();
+      await Promise.race([
+        cmdPromise,
+        new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+      ]);
+      // Give the OS a moment to reap SIGTERM'd children
+      await new Promise<void>((resolve) => setTimeout(resolve, 150));
+
+      let stillAlive = false;
+      try {
+        process.kill(grandchildPid!, 0);
+        stillAlive = true;
+      } catch {
+        stillAlive = false;
+      }
+      expect(stillAlive).toBe(false);
+    } finally {
+      if (grandchildPid !== null) {
+        try {
+          process.kill(grandchildPid, 'SIGKILL');
+        } catch {
+          // already terminated
+        }
+      }
+      await cmdPromise.catch(() => {});
     }
   });
 });
