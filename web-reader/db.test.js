@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  createBlobLruCache,
   deleteBook,
   getBook,
   getBookBookmarks,
@@ -7,6 +8,8 @@ import {
   isValidAudioKey,
   isValidBookId,
   listBooks,
+  loadImageUrlCached,
+  releaseImageCache,
   requestPersistentStorage,
   saveBook,
   saveBookBookmarks,
@@ -485,5 +488,68 @@ describe('web-reader/db.js bookmarks store & storage.persist (#54)', () => {
     // Third call sees flag already set -> does not call persist() again
     expect(await requestPersistentStorage(storage, getFlag, setFlag)).toBe(true);
     expect(persist).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('web-reader/db.js blob & image cache helpers (#55)', () => {
+  it('bounds blobCache with LRU eviction', () => {
+    const cache = createBlobLruCache(2);
+    cache.set('a', 'blob-a');
+    cache.set('b', 'blob-b');
+    expect(cache.size).toBe(2);
+    // Access 'a' so 'b' becomes LRU
+    expect(cache.get('a')).toBe('blob-a');
+    cache.set('c', 'blob-c');
+    expect(cache.size).toBe(2);
+    expect(cache.has('b')).toBe(false);
+    expect(cache.has('a')).toBe(true);
+    expect(cache.has('c')).toBe(true);
+  });
+
+  it('revokes all image URLs and clears imagePromises when releasing image cache', () => {
+    const revoked = [];
+    const imageUrls = new Map([
+      ['img1.jpg', 'blob:img1'],
+      ['img2.png', 'blob:img2'],
+    ]);
+    const imagePromises = new Map([['img1.jpg', Promise.resolve('blob:img1')]]);
+
+    releaseImageCache(imageUrls, imagePromises, (url) => revoked.push(url));
+
+    expect(revoked).toEqual(['blob:img1', 'blob:img2']);
+    expect(imageUrls.size).toBe(0);
+    expect(imagePromises.size).toBe(0);
+  });
+
+  it('clears failed imagePromises so transient IDB errors can be retried', async () => {
+    const imageUrls = new Map();
+    const imagePromises = new Map();
+    const fetchBlob = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('IDB closed'))
+      .mockResolvedValueOnce('fake-blob');
+
+    const first = await loadImageUrlCached({
+      file: 'cover.jpg',
+      imageUrls,
+      imagePromises,
+      fetchBlob,
+      isActive: () => true,
+      createUrl: () => 'blob:cover-ok',
+    });
+    expect(first).toBeNull();
+    expect(imagePromises.has('cover.jpg')).toBe(false);
+
+    const second = await loadImageUrlCached({
+      file: 'cover.jpg',
+      imageUrls,
+      imagePromises,
+      fetchBlob,
+      isActive: () => true,
+      createUrl: () => 'blob:cover-ok',
+    });
+    expect(second).toBe('blob:cover-ok');
+    expect(imageUrls.get('cover.jpg')).toBe('blob:cover-ok');
+    expect(fetchBlob).toHaveBeenCalledTimes(2);
   });
 });

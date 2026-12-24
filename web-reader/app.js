@@ -9,6 +9,9 @@ import {
   getBookBookmarks,
   saveBookBookmarks,
   requestPersistentStorage,
+  createBlobLruCache,
+  releaseImageCache,
+  loadImageUrlCached,
   deleteBook,
   isQuotaExceededError,
   isValidBookId,
@@ -888,16 +891,8 @@ function endSession() {
       for (const observer of session.pictureObservers) observer.disconnect();
       session.pictureObservers = [];
     }
-    if (session.imageUrls) {
-      for (const url of session.imageUrls.values()) {
-        try {
-          URL.revokeObjectURL(url);
-        } catch {
-          // ignore
-        }
-      }
-      session.imageUrls.clear();
-    }
+    releaseImageCache(session.imageUrls, session.imagePromises, (url) => URL.revokeObjectURL(url));
+    if (session.blobCache) session.blobCache.clear();
   }
   session = null;
 }
@@ -1427,24 +1422,14 @@ function showPictureImage(s, picture, holder, url) {
 }
 
 function loadPicture(s, picture, holder) {
-  const cached = s.imageUrls.get(picture.file);
-  if (cached) {
-    showPictureImage(s, picture, holder, cached);
-    return;
-  }
-  let promise = s.imagePromises.get(picture.file);
-  if (!promise) {
-    promise = getImageBlob(s.book.id, picture.file)
-      .then((blob) => {
-        if (!blob || session !== s) return null;
-        const url = URL.createObjectURL(blob);
-        s.imageUrls.set(picture.file, url);
-        return url;
-      })
-      .catch(() => null);
-    s.imagePromises.set(picture.file, promise);
-  }
-  promise.then((url) => {
+  loadImageUrlCached({
+    file: picture.file,
+    imageUrls: s.imageUrls,
+    imagePromises: s.imagePromises,
+    fetchBlob: () => getImageBlob(s.book.id, picture.file),
+    isActive: () => session === s && s.settings.showPictures,
+    createUrl: (blob) => URL.createObjectURL(blob),
+  }).then((url) => {
     if (!url || session !== s || !holder.isConnected) return;
     showPictureImage(s, picture, holder, url);
   });
@@ -1686,6 +1671,10 @@ function renderReading() {
       change: (event) => {
         s.settings.showPictures = event.target.checked;
         saveSettings(s);
+        if (!s.settings.showPictures) {
+          closePictureViewer(s);
+          releaseImageCache(s.imageUrls, s.imagePromises, (url) => URL.revokeObjectURL(url));
+        }
         rerenderLinesPreservingPosition(s);
       },
     },
@@ -2198,7 +2187,7 @@ async function openBook(bookId) {
       language: book.language || doc.language || '',
       lineAudioKeys: new Map(),
       audioPositions: [],
-      blobCache: new Map(),
+      blobCache: createBlobLruCache(20),
       cards: [],
       currentPos: 0,
       audioPos: null,

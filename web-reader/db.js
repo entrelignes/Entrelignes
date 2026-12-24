@@ -364,3 +364,83 @@ export async function deleteBook(id) {
     await deleteKeysInBatches(db, 'images', imageKeys);
   }
 }
+
+export function createBlobLruCache(maxEntries = 20) {
+  const cap = Math.max(1, maxEntries);
+  const map = new Map();
+  return {
+    get size() {
+      return map.size;
+    },
+    has(key) {
+      return map.has(key);
+    },
+    get(key) {
+      if (!map.has(key)) return undefined;
+      const value = map.get(key);
+      map.delete(key);
+      map.set(key, value);
+      return value;
+    },
+    set(key, value) {
+      map.delete(key);
+      map.set(key, value);
+      while (map.size > cap) {
+        const oldest = map.keys().next().value;
+        if (oldest === undefined) break;
+        map.delete(oldest);
+      }
+    },
+    clear() {
+      map.clear();
+    },
+  };
+}
+
+export function releaseImageCache(imageUrls, imagePromises, revokeUrl) {
+  if (imageUrls) {
+    for (const url of imageUrls.values()) {
+      try {
+        revokeUrl(url);
+      } catch {
+        // ignore
+      }
+    }
+    imageUrls.clear();
+  }
+  if (imagePromises) {
+    imagePromises.clear();
+  }
+}
+
+export function loadImageUrlCached({
+  file,
+  imageUrls,
+  imagePromises,
+  fetchBlob,
+  isActive,
+  createUrl,
+}) {
+  const cached = imageUrls.get(file);
+  if (cached) return Promise.resolve(cached);
+  let promise = imagePromises.get(file);
+  if (!promise) {
+    promise = Promise.resolve()
+      .then(() => fetchBlob())
+      .then((blob) => {
+        if (!blob || !isActive()) {
+          if (imagePromises.get(file) === promise) imagePromises.delete(file);
+          return null;
+        }
+        const url = createUrl(blob);
+        imageUrls.set(file, url);
+        return url;
+      })
+      .catch(() => {
+        if (imagePromises.get(file) === promise) imagePromises.delete(file);
+        return null;
+      });
+    imagePromises.set(file, promise);
+  }
+  return promise;
+}
