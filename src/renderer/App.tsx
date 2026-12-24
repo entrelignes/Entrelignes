@@ -4176,6 +4176,18 @@ export default function App() {
     }
   };
 
+  const handleBeforeFolderChange = useCallback(async (): Promise<boolean> => {
+    if (view !== 'reader' || !documentRef.current) return true;
+    stopPlayback();
+    const stoppedNotice = await stopActiveBookJobsBeforeLeave();
+    const ok = await saveCurrentToLibrary({ silent: true });
+    if (!ok) return false;
+    bookRevisionRef.current = null;
+    setView('library');
+    if (stoppedNotice) setInfoMessage(stoppedNotice);
+    return true;
+  }, [view, stopPlayback, stopActiveBookJobsBeforeLeave, saveCurrentToLibrary]);
+
   const handleReturnToLibrary = useCallback(() => {
     stopPlayback();
     void (async () => {
@@ -4978,7 +4990,11 @@ export default function App() {
         libraryBooks={libraryBooks}
         onCopyBooksToFolder={handleCopyBooksToFolder}
         onLibraryChanged={refreshLibrary}
-        onFolderApplied={(folder) => setLibraryFolder(folder)}
+        onBeforeFolderChange={handleBeforeFolderChange}
+        onFolderApplied={(folder) => {
+          setLibraryFolder(folder);
+          bookRevisionRef.current = null;
+        }}
         onRunWelcomeGuide={() => {
           setSettingsOpen(false);
           setSettingsSection(null);
@@ -5046,6 +5062,11 @@ export default function App() {
         libraryBooks={libraryBooks}
         onCopyBooksToFolder={handleCopyBooksToFolder}
         onLibraryChanged={refreshLibrary}
+        onBeforeFolderChange={handleBeforeFolderChange}
+        onFolderApplied={(folder) => {
+          setLibraryFolder(folder);
+          bookRevisionRef.current = null;
+        }}
         aiSettings={aiSettings}
         onSaveAiSettings={handleSaveAiSettings}
         onApplyVoice={handleWelcomeApplyVoice}

@@ -7,6 +7,7 @@ interface UseLibraryStorageOptions {
   onCopyBooksToFolder: (target: string) => Promise<{ copied: number; skipped: number }>;
   onLibraryChanged: () => Promise<void> | void;
   active: boolean;
+  onBeforeFolderChange?: () => Promise<boolean | void>;
   onFolderApplied?: (folder: string | null) => void;
 }
 
@@ -15,6 +16,7 @@ export function useLibraryStorage({
   onCopyBooksToFolder,
   onLibraryChanged,
   active,
+  onBeforeFolderChange,
   onFolderApplied,
 }: UseLibraryStorageOptions) {
   const { t } = useI18n();
@@ -34,7 +36,11 @@ export function useLibraryStorage({
       .catch(() => setLibraryFolder(null));
   }, [active]);
 
-  const applyFolder = async (folder: string | null) => {
+  const applyFolder = async (folder: string | null, opts?: { skipBeforeCheck?: boolean }) => {
+    if (!opts?.skipBeforeCheck && onBeforeFolderChange) {
+      const ok = await onBeforeFolderChange();
+      if (ok === false) return;
+    }
     await window.aozoraApi.setLibraryFolder(folder);
     setLibraryFolder(folder);
     setPendingCopyFolder(null);
@@ -56,8 +62,12 @@ export function useLibraryStorage({
 
   const copyAndSetFolder = async (folder: string) => {
     try {
+      if (onBeforeFolderChange) {
+        const ok = await onBeforeFolderChange();
+        if (ok === false) return;
+      }
       const result = await onCopyBooksToFolder(folder);
-      await applyFolder(folder);
+      await applyFolder(folder, { skipBeforeCheck: true });
       setCopyNotice(t('libraryStorage.copied', { copied: result.copied, skipped: result.skipped }));
     } catch (err) {
       setCopyNotice(err instanceof Error ? err.message : String(err));

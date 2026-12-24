@@ -208,4 +208,43 @@ describe('one book, two Macs', () => {
     expect(texts(saved.merged!, 'fr')[2]).toBe('vieux');
     expect(texts(saved.merged!, 'en')[0]).toBe('new');
   });
+
+  it('merges instead of overwriting when a save arrives without a revision', async () => {
+    const { library, laptop, studio, open } = await setup();
+    const onLaptop = await open(laptop);
+    await saveBookToFolder(library, translate(onLaptop, 'ja', { 0: 'あ' }), {
+      userDataDir: laptop,
+    });
+
+    const withoutRev = translate(makeBook(), 'en', { 1: 'one' });
+    delete withoutRev.revision;
+    const ask = vi.fn();
+    const saved = await saveBookToFolder(library, withoutRev, {
+      userDataDir: studio,
+      ask,
+    });
+    expect(ask).not.toHaveBeenCalled();
+    expect(texts(saved.merged!, 'ja')).toEqual(['あ', null, null]);
+    expect(texts(saved.merged!, 'en')).toEqual([null, 'one', null]);
+  });
+
+  it('asks instead of overwriting when a save without a revision conflicts with book.json', async () => {
+    const { library, laptop, studio, open } = await setup();
+    const onLaptop = await open(laptop);
+    await saveBookToFolder(library, translate(onLaptop, 'en', { 0: 'from-laptop' }), {
+      userDataDir: laptop,
+    });
+
+    const withoutRev = translate(makeBook(), 'en', { 0: 'from-studio' });
+    delete withoutRev.revision;
+    const ask = vi.fn(async () => 'theirs' as const);
+    const saved = await saveBookToFolder(library, withoutRev, {
+      userDataDir: studio,
+      ask,
+    });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(texts(saved.merged!, 'en')[0]).toBe('from-laptop');
+    const aside = await fs.readdir(path.join(library, '.trash', 'changed-on-two-macs'));
+    expect(aside).toHaveLength(1);
+  });
 });

@@ -502,8 +502,15 @@ async function saveBookToFolderUnlocked(
     const mineRev = project.revision;
     const disk = await readDiskBook(path.join(folder, 'book.json'), history);
     ancestors = extendHistory(disk?.ancestors, mineRev, disk?.rev);
-    if (disk && mineRev && disk.rev !== mineRev) {
-      const result = await reconcile(folderRoot, history, normalized, mineRev, disk, opts?.ask);
+    if (disk && (!mineRev || disk.rev !== mineRev)) {
+      const result = await reconcile(
+        folderRoot,
+        history,
+        normalized,
+        mineRev ?? '',
+        disk,
+        opts?.ask,
+      );
       normalized = { ...result.merged, savedAt: normalized.savedAt };
       ancestors = result.ancestors;
       changedElsewhere = true;

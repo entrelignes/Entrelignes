@@ -51,6 +51,7 @@ export interface SettingsModalProps extends Omit<SettingsPanelsProps, 'panel'> {
   libraryBooks: LibraryBookSummary[];
   onCopyBooksToFolder: (target: string) => Promise<{ copied: number; skipped: number }>;
   onLibraryChanged: () => Promise<void> | void;
+  onBeforeFolderChange?: () => Promise<boolean | void>;
   onFolderApplied?: (folder: string | null) => void;
   onRunWelcomeGuide: () => void;
   onOpenHelp: (topicId?: string) => void;
@@ -242,6 +243,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
     libraryBooks,
     onCopyBooksToFolder,
     onLibraryChanged,
+    onBeforeFolderChange,
     onFolderApplied,
     onRunWelcomeGuide,
     onOpenHelp,
@@ -268,6 +270,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = (props) => {
     onCopyBooksToFolder,
     onLibraryChanged,
     active: open && section === 'library',
+    onBeforeFolderChange,
     onFolderApplied,
   });
 

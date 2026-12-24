@@ -33,6 +33,8 @@ interface WelcomeWizardProps {
   libraryBooks: LibraryBookSummary[];
   onCopyBooksToFolder: (target: string) => Promise<{ copied: number; skipped: number }>;
   onLibraryChanged: () => Promise<void> | void;
+  onBeforeFolderChange?: () => Promise<boolean | void>;
+  onFolderApplied?: (folder: string | null) => void;
   aiSettings: AiSettingsPublic;
   onSaveAiSettings: (req: SaveAiSettingsRequest) => Promise<boolean>;
   onApplyVoice: (engine: TtsEngineId, qwenModel?: QwenModelId) => void;
@@ -96,6 +98,8 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
   libraryBooks,
   onCopyBooksToFolder,
   onLibraryChanged,
+  onBeforeFolderChange,
+  onFolderApplied,
   aiSettings,
   onSaveAiSettings,
   onApplyVoice,
@@ -136,6 +140,8 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
     onCopyBooksToFolder,
     onLibraryChanged,
     active: open && canChooseLibrary,
+    onBeforeFolderChange,
+    onFolderApplied,
   });
 
   const steps = useMemo<WizardStepId[]>(() => {
