@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { AozoraDocument } from './types';
-import { mergePartialTranslations } from './translationPartial';
+import {
+  bookLeaveJobAction,
+  isProgressForBook,
+  mergePartialTranslations,
+  mergePartialTranslationsForBook,
+  shouldPublishPrepareAudio,
+} from './translationPartial';
 
 function makeDoc(): AozoraDocument {
   return {
@@ -53,5 +59,33 @@ describe('mergePartialTranslations', () => {
     const twice = mergePartialTranslations(once, 'en', { 0: 'Hello', 1: 'Goodbye' });
     expect(twice).toBe(once);
     expect(mergePartialTranslations(once, 'en', { 1: '   ' })).toBe(once);
+  });
+
+  it('ignores partial translations that belong to another book', () => {
+    const bookB = { ...makeDoc(), id: 'book-b' };
+    expect(isProgressForBook('book-a', 'book-b')).toBe(false);
+    expect(isProgressForBook('book-b', 'book-b')).toBe(true);
+    expect(isProgressForBook('book-a', null)).toBe(false);
+    const unchanged = mergePartialTranslationsForBook(bookB, 'book-a', 'fr', {
+      0: 'From Book A',
+    });
+    expect(unchanged).toBe(bookB);
+    expect(unchanged?.lines[0].translations?.fr).toBeUndefined();
+
+    const merged = mergePartialTranslationsForBook(bookB, 'book-b', 'fr', {
+      0: 'From Book B',
+    });
+    expect(merged?.lines[0].translations?.fr).toBe('From Book B');
+  });
+
+  it('guards audio preparation UI updates against book switches and chooses leave action', () => {
+    expect(shouldPublishPrepareAudio('book-a', 'book-a')).toBe(true);
+    expect(shouldPublishPrepareAudio('book-a', 'book-b')).toBe(false);
+    expect(shouldPublishPrepareAudio('book-a', null)).toBe(false);
+
+    expect(bookLeaveJobAction({ translationActive: false, audioActive: false })).toBe('none');
+    expect(bookLeaveJobAction({ translationActive: true, audioActive: false })).toBe('translation');
+    expect(bookLeaveJobAction({ translationActive: false, audioActive: true })).toBe('audio');
+    expect(bookLeaveJobAction({ translationActive: true, audioActive: true })).toBe('both');
   });
 });

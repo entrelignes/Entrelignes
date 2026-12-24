@@ -401,6 +401,8 @@ export interface SuggestReadingsResult {
 
 export interface AiTaskProgressEvent {
   task: 'cast' | 'translate' | 'readings';
+  /** Document ID this event belongs to, so the renderer ignores stale events after switching books. */
+  bookId?: string;
   current: number;
   total: number;
   message: string;

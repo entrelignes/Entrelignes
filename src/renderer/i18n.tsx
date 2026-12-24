@@ -361,6 +361,9 @@ export const JA_MESSAGES = {
   'notice.autoAssigned': '{count}人の登場人物に声を自動割り当てしました。',
   'notice.translateDone': '翻訳が完了しました（{count}行を {lang} に翻訳）。',
   'notice.translateCancelled': '翻訳を中断しました（{count}行まで保存しました）。',
+  'notice.translationStoppedOnLeave': '「{title}」の翻訳を停止しました。届いていた行は保存しました。',
+  'notice.audioPrepareStoppedOnLeave': '「{title}」の音声準備を停止しました。',
+  'notice.bookJobStoppedOnLeave': '「{title}」の翻訳と音声準備を停止しました。届いていた行は保存しました。',
   'notice.translatePartialError':
     '{count}行まで翻訳して反映しました（途中で一時エラー: {error}）。少し待ってから「未翻訳を翻訳」を押すと続きから再開できます。',
   'notice.audioPlayError': '音声の再生中にエラーが発生しました。',
@@ -1207,6 +1210,11 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'notice.autoAssigned': 'Automatically assigned voices to {count} characters.',
   'notice.translateDone': 'Translation complete ({count} lines translated to {lang}).',
   'notice.translateCancelled': 'Translation cancelled ({count} lines saved).',
+  'notice.translationStoppedOnLeave':
+    'Translation of "{title}" was stopped. The lines already received were saved.',
+  'notice.audioPrepareStoppedOnLeave': 'Audio preparation for "{title}" was stopped.',
+  'notice.bookJobStoppedOnLeave':
+    'Translation and audio preparation for "{title}" were stopped. The lines already received were saved.',
   'notice.translatePartialError':
     'Translated {count} lines (temporary error: {error}). Wait a moment and click "Translate Remaining" to resume.',
   'notice.audioPlayError': 'An error occurred during audio playback.',

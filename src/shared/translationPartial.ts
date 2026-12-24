@@ -1,5 +1,14 @@
 import type { AozoraDocument } from './types';
 
+export function isProgressForBook(
+  eventBookId: string | undefined,
+  currentBookId: string | null | undefined,
+): boolean {
+  if (!currentBookId) return false;
+  if (!eventBookId) return true;
+  return eventBookId === currentBookId;
+}
+
 export function mergePartialTranslations(
   doc: AozoraDocument,
   lang: string,
@@ -31,4 +40,35 @@ export function mergePartialTranslations(
     };
   });
   return changed ? { ...doc, lines } : doc;
+}
+
+export function mergePartialTranslationsForBook(
+  doc: AozoraDocument | null,
+  eventBookId: string | undefined,
+  lang: string,
+  partial: Record<number, string>,
+): AozoraDocument | null {
+  if (!doc || !isProgressForBook(eventBookId, doc.id)) return doc;
+  return mergePartialTranslations(doc, lang, partial);
+}
+
+export function shouldPublishPrepareAudio(
+  docIdAtStart: string | null,
+  currentBookId: string | null | undefined,
+): boolean {
+  if (!currentBookId) return false;
+  if (!docIdAtStart) return true;
+  return docIdAtStart === currentBookId;
+}
+
+export type BookLeaveJobAction = 'none' | 'translation' | 'audio' | 'both';
+
+export function bookLeaveJobAction(state: {
+  translationActive: boolean;
+  audioActive: boolean;
+}): BookLeaveJobAction {
+  if (state.translationActive && state.audioActive) return 'both';
+  if (state.translationActive) return 'translation';
+  if (state.audioActive) return 'audio';
+  return 'none';
 }

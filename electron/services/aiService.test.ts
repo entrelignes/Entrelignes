@@ -173,6 +173,7 @@ describe('runTranslateDocument PLaMo branch', () => {
     expect(result.translatedCount).toBe(2);
     expect(result.targetLang).toBe('en');
     expect(progress.filter((p) => p.task === 'translate').length).toBeGreaterThanOrEqual(2);
+    expect(progress.every((p) => p.bookId === doc.id)).toBe(true);
   });
 
   it('translates two languages together line by line and emits partial results per language', async () => {
@@ -258,6 +259,7 @@ describe('runTranslateDocument PLaMo branch', () => {
     const partials = progress.filter((p) => p.partial);
     expect(partials.map((p) => p.lang)).toEqual(['en', 'fr', 'en', 'fr']);
     expect(partials[1].partial).toEqual({ 0: 'fr:こんにちは' });
+    expect(progress.every((p) => p.bookId === doc.id)).toBe(true);
   });
 
   it('respects startIndex ordering in multi-language translation', async () => {

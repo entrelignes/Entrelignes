@@ -883,9 +883,10 @@ async function fillCharacterRomajiNames(characters: CastCharacter[]): Promise<vo
 export async function runAutoCast(
   doc: AozoraDocument,
   secrets: ResolvedAiSecrets,
-  onProgress: (ev: AiTaskProgressEvent) => void,
+  onProgressRaw: (ev: AiTaskProgressEvent) => void,
   targetLang?: string,
 ): Promise<AutoCastResult> {
+  const onProgress = (ev: AiTaskProgressEvent) => onProgressRaw({ ...ev, bookId: doc.id });
   const taskState = beginAiTask();
 
   const dialogueIndices = doc.lines.filter((l) => l.type === 'dialogue').map((l) => l.index);
@@ -1149,8 +1150,9 @@ async function runTranslateDocumentLangs(
   startIndex: number | undefined,
   secrets: ResolvedAiSecrets,
   taskState: AiTaskState,
-  onProgress: (ev: AiTaskProgressEvent) => void,
+  onProgressRaw: (ev: AiTaskProgressEvent) => void,
 ): Promise<TranslateLangsOutcome> {
+  const onProgress = (ev: AiTaskProgressEvent) => onProgressRaw({ ...ev, bookId: doc.id });
   const translations: Record<string, Record<number, string>> = {};
   for (const lang of targetLangs) translations[lang] = {};
   if (targetLangs.length === 0) return { translations };
@@ -1553,8 +1555,9 @@ interface SuggestReadingsChunkResponse {
 export async function runSuggestReadings(
   doc: AozoraDocument,
   secrets: ResolvedAiSecrets,
-  onProgress: (ev: AiTaskProgressEvent) => void,
+  onProgressRaw: (ev: AiTaskProgressEvent) => void,
 ): Promise<SuggestReadingsResult> {
+  const onProgress = (ev: AiTaskProgressEvent) => onProgressRaw({ ...ev, bookId: doc.id });
   const taskState = beginAiTask();
 
   const KANJI_RE = /[\u4E00-\u9FFF\u3400-\u4DBF々ヶ〇]/;

@@ -76,7 +76,13 @@ import type { FindBookFocusRequest } from './searchFocus';
 import { bookLanguage } from '@shared/bookLanguage';
 import { availableTranslations, resolveShown, shownForBook } from '@shared/shownTranslations';
 import { hasSpeakableText } from '@shared/speakable';
-import { mergePartialTranslations } from '@shared/translationPartial';
+import {
+  bookLeaveJobAction,
+  isProgressForBook,
+  mergePartialTranslations,
+  mergePartialTranslationsForBook,
+  shouldPublishPrepareAudio,
+} from '@shared/translationPartial';
 import { nextAudioScheduleStep, orderFromStart } from '@shared/preparation';
 import { isQwenModelId, QWEN_MODEL_DEFAULT } from '@shared/qwenModels';
 import { translationModelForEngine } from './translationEngines';
@@ -747,7 +753,10 @@ export default function App() {
   const translationActiveRef = useRef(false);
   const jobTranslatedSetsRef = useRef<Map<string, Set<number>>>(new Map());
   const pendingPartialsRef = useRef<Map<string, Record<number, string>>>(new Map());
+  const pendingPartialsBookIdRef = useRef<string | null>(null);
   const partialFlushHandleRef = useRef<number | null>(null);
+  const activeBookJobPromiseRef = useRef<Promise<unknown> | null>(null);
+  const stoppedByLeaveRef = useRef(false);
   const autosaveRunningRef = useRef(false);
   const autosaveAgainRef = useRef(false);
   const autosavePendingNewLinesRef = useRef(0);
@@ -1514,12 +1523,21 @@ export default function App() {
   }, []);
 
   const flushPendingPartials = useCallback((): boolean => {
+    if (partialFlushHandleRef.current !== null) {
+      if (typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(partialFlushHandleRef.current);
+      }
+      window.clearTimeout(partialFlushHandleRef.current);
+      partialFlushHandleRef.current = null;
+    }
     const pending = pendingPartialsRef.current;
     if (pending.size === 0) return false;
+    const pendingBookId = pendingPartialsBookIdRef.current;
     const snapshot = Array.from(pending.entries());
     pending.clear();
+    pendingPartialsBookIdRef.current = null;
     const base = documentRef.current;
-    if (!base) return false;
+    if (!base || (pendingBookId && !isProgressForBook(pendingBookId, base.id))) return false;
 
     let merged = base;
     let newCount = 0;
@@ -1537,7 +1555,9 @@ export default function App() {
           newCount += 1;
         }
       }
-      merged = mergePartialTranslations(merged, lang, partial);
+      merged =
+        mergePartialTranslationsForBook(merged, pendingBookId ?? undefined, lang, partial) ??
+        merged;
     }
 
     if (merged !== base) {
@@ -1547,7 +1567,9 @@ export default function App() {
         if (!prev || prev.id !== merged.id) return prev;
         let next = prev;
         for (const [lang, partial] of snapshot) {
-          next = mergePartialTranslations(next, lang, partial);
+          next =
+            mergePartialTranslationsForBook(next, pendingBookId ?? undefined, lang, partial) ??
+            next;
         }
         return next;
       });
@@ -1575,8 +1597,17 @@ export default function App() {
   }, [triggerAutosave]);
 
   const queuePartialTranslations = useCallback(
-    (lang: string, partial: Record<number, string>) => {
+    (bookId: string | undefined, lang: string, partial: Record<number, string>) => {
+      const currentId = documentRef.current?.id;
+      if (!isProgressForBook(bookId, currentId)) return;
       const pending = pendingPartialsRef.current;
+      if (
+        pendingPartialsBookIdRef.current !== null &&
+        pendingPartialsBookIdRef.current !== currentId
+      ) {
+        pending.clear();
+      }
+      pendingPartialsBookIdRef.current = currentId ?? null;
       const previous = pending.get(lang) ?? {};
       pending.set(lang, { ...previous, ...partial });
       if (partialFlushHandleRef.current !== null) return;
@@ -1907,9 +1938,10 @@ export default function App() {
     })();
 
     const unsubscribeAi = window.aozoraApi.onAiProgress((ev) => {
+      if (!isProgressForBook(ev.bookId, documentRef.current?.id)) return;
       setAiProgress(ev);
       if (ev.partial && ev.lang) {
-        queuePartialTranslations(ev.lang, ev.partial);
+        queuePartialTranslations(ev.bookId, ev.lang, ev.partial);
       }
     });
 
@@ -2218,6 +2250,7 @@ export default function App() {
           : prev,
       );
       const publish = (running: boolean) => {
+        if (!shouldPublishPrepareAudio(docIdAtStart, documentRef.current?.id)) return;
         setPrepareAudio({ running, done, total, cached, errors });
         setJob((prev) =>
           prev && prev.audio
@@ -2327,11 +2360,11 @@ export default function App() {
         publish(false);
       }
 
-      if (fatalError) {
+      if (fatalError && shouldPublishPrepareAudio(docIdAtStart, documentRef.current?.id)) {
         setErrorMessage(fatalError);
       }
 
-      if (!prepareAudioCancelRef.current) {
+      if (!fatalError && done > 0 && shouldPublishPrepareAudio(docIdAtStart, documentRef.current?.id)) {
         const finalDoc = documentRef.current;
         const project = buildCurrentProject();
         if (finalDoc && project && (!docIdAtStart || finalDoc.id === docIdAtStart)) {
@@ -2383,9 +2416,14 @@ export default function App() {
       startedAt: Date.now(),
       progress: { translated: {}, audio: 0, total: doc.lines.length },
     });
+    const task = runPrepareAudioCore({ startIndex });
+    activeBookJobPromiseRef.current = task;
     try {
-      await runPrepareAudioCore({ startIndex });
+      await task;
     } finally {
+      if (activeBookJobPromiseRef.current === task) {
+        activeBookJobPromiseRef.current = null;
+      }
       jobRunningRef.current = false;
       setJob(null);
     }
@@ -3291,7 +3329,7 @@ export default function App() {
               key: 'notice.translatePartialError',
               params: { count: res.translatedCount, error: res.partialError },
             });
-          } else {
+          } else if (!stoppedByLeaveRef.current) {
             setInfoMessage(
               res.cancelled
                 ? { key: 'notice.translateCancelled', params: { count: res.translatedCount } }
@@ -3372,7 +3410,7 @@ export default function App() {
             key: 'notice.translatePartialError',
             params: { count: totalTranslated, error: res.partialError },
           });
-        } else {
+        } else if (!stoppedByLeaveRef.current) {
           setInfoMessage(
             res.cancelled
               ? { key: 'notice.translateCancelled', params: { count: totalTranslated } }
@@ -3386,7 +3424,9 @@ export default function App() {
           );
         }
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
+        if (documentRef.current?.id === sourceDocId) {
+          setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
+        }
       } finally {
         aiRunningRef.current = false;
         setAiRunning(false);
@@ -3435,15 +3475,20 @@ export default function App() {
         total: sourceDoc.lines.length,
       },
     });
+    const task = runTranslationJobLanguages({
+      sourceDocId: sourceDoc.id,
+      langs,
+      provider,
+      onlyMissing,
+      startIndex,
+    });
+    activeBookJobPromiseRef.current = task;
     try {
-      await runTranslationJobLanguages({
-        sourceDocId: sourceDoc.id,
-        langs,
-        provider,
-        onlyMissing,
-        startIndex,
-      });
+      await task;
     } finally {
+      if (activeBookJobPromiseRef.current === task) {
+        activeBookJobPromiseRef.current = null;
+      }
       jobRunningRef.current = false;
       setJob(null);
     }
@@ -3494,6 +3539,63 @@ export default function App() {
   const handleCancelAiTask = async () => {
     await window.aozoraApi.cancelAiTask();
   };
+
+  const stopActiveBookJobsBeforeLeave = useCallback(async (): Promise<NoticePayload> => {
+    const leavingDoc = documentRef.current;
+    const action = bookLeaveJobAction({
+      translationActive:
+        translationActiveRef.current ||
+        aiRunningRef.current ||
+        Boolean(jobRef.current && jobRef.current.langs.length > 0),
+      audioActive: prepareAudioRunningRef.current || Boolean(jobRef.current?.audio),
+    });
+    const flushedBefore = flushPendingPartials();
+    if (action === 'none') {
+      if (flushedBefore && leavingDoc) {
+        await saveCurrentToLibrary({ silent: true });
+      }
+      return null;
+    }
+    stoppedByLeaveRef.current = true;
+    try {
+      if (action === 'translation' || action === 'both') {
+        await window.aozoraApi.cancelAiTask().catch(() => undefined);
+      }
+      if (action === 'audio' || action === 'both') {
+        prepareAudioCancelRef.current = true;
+      }
+      const activePromise = activeBookJobPromiseRef.current;
+      if (activePromise) {
+        await Promise.race([
+          activePromise.catch(() => undefined),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 2000)),
+        ]);
+      }
+      const flushedAfter = flushPendingPartials();
+      if (
+        documentRef.current &&
+        leavingDoc &&
+        documentRef.current.id === leavingDoc.id &&
+        (flushedBefore || flushedAfter || action === 'translation' || action === 'both')
+      ) {
+        await saveCurrentToLibrary({ silent: true });
+      }
+    } finally {
+      stoppedByLeaveRef.current = false;
+      pendingPartialsRef.current.clear();
+      pendingPartialsBookIdRef.current = null;
+      setAiProgress(null);
+      setPrepareAudio(null);
+    }
+    const title = leavingDoc?.title ?? '';
+    const key: MessageKey =
+      action === 'both'
+        ? 'notice.bookJobStoppedOnLeave'
+        : action === 'translation'
+          ? 'notice.translationStoppedOnLeave'
+          : 'notice.audioPrepareStoppedOnLeave';
+    return { key, params: { title } };
+  }, [flushPendingPartials, saveCurrentToLibrary]);
 
   const handleStopBookJob = useCallback(() => {
     const activeJob = jobRef.current;
@@ -3560,6 +3662,10 @@ export default function App() {
 
   const resetForNewDocument = (doc: AozoraDocument, markUnsaved = false) => {
     clearAudioCache();
+    pendingPartialsRef.current.clear();
+    pendingPartialsBookIdRef.current = null;
+    setPrepareAudio(null);
+    setAiProgress(null);
     bookRevisionRef.current = null;
     documentRef.current = doc;
     setDocument(doc);
@@ -3696,8 +3802,18 @@ export default function App() {
       if (willAudio) {
         tasks.push(runPrepareAudioCore({ startIndex }));
       }
-      await Promise.allSettled(tasks);
-      await saveCurrentToLibrary({ silent: true });
+      const combined = Promise.allSettled(tasks);
+      activeBookJobPromiseRef.current = combined;
+      try {
+        await combined;
+      } finally {
+        if (activeBookJobPromiseRef.current === combined) {
+          activeBookJobPromiseRef.current = null;
+        }
+      }
+      if (documentRef.current?.id === docNow.id) {
+        await saveCurrentToLibrary({ silent: true });
+      }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : { key: 'notice.loadFailed' });
     } finally {
@@ -3758,6 +3874,7 @@ export default function App() {
   const loadWebInput = async (input: string) => {
     const seq = ++loadSeqRef.current;
     stopPlayback();
+    const stoppedNotice = await stopActiveBookJobsBeforeLeave();
     setLoadingDoc(true);
     setErrorMessage(null);
     const trimmed = input.trim();
@@ -3769,6 +3886,7 @@ export default function App() {
         : await window.aozoraApi.loadPastedText(trimmed);
       if (seq !== loadSeqRef.current) return;
       resetForNewDocument(doc, false);
+      if (stoppedNotice) setInfoMessage(stoppedNotice);
       if (isUrl) saveLastOpenedBook({ kind: 'url', url: trimmed });
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
@@ -3801,6 +3919,7 @@ export default function App() {
     guardUnsaved(async () => {
       const seq = ++loadSeqRef.current;
       stopPlayback();
+      const stoppedNotice = await stopActiveBookJobsBeforeLeave();
       setLoadingDoc(true);
       setErrorMessage(null);
       try {
@@ -3808,10 +3927,13 @@ export default function App() {
         if (seq !== loadSeqRef.current) return;
         if (doc) {
           resetForNewDocument(doc, false);
+          if (stoppedNotice) setInfoMessage(stoppedNotice);
           // 次回起動時に同じファイル・再生位置から開き直せるよう覚えておく
           if (doc.sourceType === 'local-file' && doc.sourceUrl) {
             saveLastOpenedBook({ kind: 'local-file', path: doc.sourceUrl });
           }
+        } else if (stoppedNotice) {
+          setInfoMessage(stoppedNotice);
         }
       } catch (err) {
         if (seq !== loadSeqRef.current) return;
@@ -3828,12 +3950,14 @@ export default function App() {
     guardUnsaved(async () => {
       const seq = ++loadSeqRef.current;
       stopPlayback();
+      const stoppedNotice = await stopActiveBookJobsBeforeLeave();
       setLoadingDoc(true);
       setErrorMessage(null);
       try {
         const doc = await window.aozoraApi.loadBuiltInDemo();
         if (seq !== loadSeqRef.current) return;
         resetForNewDocument(doc, false);
+        if (stoppedNotice) setInfoMessage(stoppedNotice);
         saveLastOpenedBook({ kind: 'demo' });
       } catch (err) {
         if (seq !== loadSeqRef.current) return;
@@ -3853,6 +3977,10 @@ export default function App() {
   ): Promise<boolean> => {
     const seq = ++loadSeqRef.current;
     stopPlayback();
+    const stoppedNotice =
+      documentRef.current && documentRef.current.id !== id
+        ? await stopActiveBookJobsBeforeLeave()
+        : null;
     setLoadingDoc(true);
     setErrorMessage(null);
     try {
@@ -3862,6 +3990,10 @@ export default function App() {
         .catch(() => [] as ReadingPosition[]);
       if (seq !== loadSeqRef.current) return false;
       clearAudioCache();
+      pendingPartialsRef.current.clear();
+      pendingPartialsBookIdRef.current = null;
+      setPrepareAudio(null);
+      setAiProgress(null);
       bookRevisionRef.current = { id: project.id, revision: project.revision };
       documentRef.current = project.document;
       setDocument(project.document);
@@ -3920,10 +4052,11 @@ export default function App() {
       setView('reader');
       saveLastOpenedBook({ kind: 'library', id: project.id });
       setInfoMessage(
-        notice ?? {
-          key: 'notice.openedLibrary',
-          params: { title: project.document.title },
-        },
+        stoppedNotice ??
+          notice ?? {
+            key: 'notice.openedLibrary',
+            params: { title: project.document.title },
+          },
       );
       return true;
     } catch (err) {
@@ -4046,13 +4179,17 @@ export default function App() {
   const handleReturnToLibrary = useCallback(() => {
     stopPlayback();
     void (async () => {
+      const stoppedNotice = await stopActiveBookJobsBeforeLeave();
       if (documentRef.current && hasUnsavedChanges) {
         await saveCurrentToLibrary({ silent: true });
       }
       setView('library');
       await refreshLibrary();
+      if (stoppedNotice) {
+        setInfoMessage(stoppedNotice);
+      }
     })();
-  }, [stopPlayback, hasUnsavedChanges, saveCurrentToLibrary, refreshLibrary]);
+  }, [stopPlayback, stopActiveBookJobsBeforeLeave, hasUnsavedChanges, saveCurrentToLibrary, refreshLibrary]);
 
   const handleRemoveCurrentFromLibrary = useCallback(() => {
     const doc = documentRef.current;
@@ -4303,9 +4440,11 @@ export default function App() {
       return;
     }
     const doc = result.document;
-    guardUnsaved(() => {
+    guardUnsaved(async () => {
       stopPlayback();
+      const stoppedNotice = await stopActiveBookJobsBeforeLeave();
       resetForNewDocument(doc, false);
+      if (stoppedNotice) setInfoMessage(stoppedNotice);
       if (doc.sourceType === 'local-file' && doc.sourceUrl) {
         saveLastOpenedBook({ kind: 'local-file', path: doc.sourceUrl });
       }

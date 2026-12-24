@@ -310,6 +310,11 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'notice.autoAssigned': 'Voix attribuées automatiquement à {count} personnages.',
   'notice.translateDone': 'Traduction terminée ({count} lignes traduites en {lang}).',
   'notice.translateCancelled': 'Traduction annulée ({count} lignes enregistrées).',
+  'notice.translationStoppedOnLeave':
+    'La traduction de « {title} » a été arrêtée. Les lignes déjà reçues ont été enregistrées.',
+  'notice.audioPrepareStoppedOnLeave': 'La préparation audio de « {title} » a été arrêtée.',
+  'notice.bookJobStoppedOnLeave':
+    'La traduction et la préparation audio de « {title} » ont été arrêtées. Les lignes déjà reçues ont été enregistrées.',
   'notice.translatePartialError': '{count} lignes traduites (erreur temporaire : {error}). Réessayez avec « Traduire le reste ».',
   'notice.audioPlayError': 'Erreur lors de la lecture audio.',
   'notice.ttsError': 'Erreur de synthèse vocale ({engine}) : {error}',
@@ -1022,6 +1027,11 @@ export const ES_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.autoAssigned': 'Voces asignadas automáticamente a {count} personajes.',
   'notice.translateDone': 'Traducción completa ({count} líneas traducidas a {lang}).',
   'notice.translateCancelled': 'Traducción cancelada ({count} líneas guardadas).',
+  'notice.translationStoppedOnLeave':
+    'Se detuvo la traducción de «{title}». Las líneas ya recibidas se han guardado.',
+  'notice.audioPrepareStoppedOnLeave': 'Se detuvo la preparación de audio de «{title}».',
+  'notice.bookJobStoppedOnLeave':
+    'Se detuvieron la traducción y la preparación de audio de «{title}». Las líneas ya recibidas se han guardado.',
   'notice.translatePartialError': '{count} líneas traducidas (error temporal: {error}). Pulsa «Traducir pendientes» para continuar.',
   'notice.audioPlayError': 'Error durante la reproducción de audio.',
   'notice.ttsError': 'Error de síntesis de voz ({engine}): {error}',
@@ -1327,6 +1337,11 @@ export const DE_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.autoAssigned': 'Stimmen automatisch an {count} Figuren zugewiesen.',
   'notice.translateDone': 'Übersetzung abgeschlossen ({count} Zeilen nach {lang}).',
   'notice.translateCancelled': 'Übersetzung abgebrochen ({count} Zeilen gespeichert).',
+  'notice.translationStoppedOnLeave':
+    'Die Übersetzung von „{title}“ wurde gestoppt. Bereits empfangene Zeilen wurden gespeichert.',
+  'notice.audioPrepareStoppedOnLeave': 'Die Audiovorbereitung für „{title}“ wurde gestoppt.',
+  'notice.bookJobStoppedOnLeave':
+    'Übersetzung und Audiovorbereitung für „{title}“ wurden gestoppt. Bereits empfangene Zeilen wurden gespeichert.',
   'notice.translatePartialError': '{count} Zeilen übersetzt (temporärer Fehler: {error}). Mit „Rest übersetzen“ fortsetzen.',
   'notice.audioPlayError': 'Fehler bei der Audiowiedergabe.',
   'notice.ttsError': 'Sprachsynthese-Fehler ({engine}): {error}',
@@ -1632,6 +1647,11 @@ export const IT_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.autoAssigned': 'Voci assegnate automaticamente a {count} personaggi.',
   'notice.translateDone': 'Traduzione completata ({count} righe tradotte in {lang}).',
   'notice.translateCancelled': 'Traduzione annullata ({count} righe salvate).',
+  'notice.translationStoppedOnLeave':
+    'La traduzione di «{title}» è stata interrotta. Le righe già ricevute sono state salvate.',
+  'notice.audioPrepareStoppedOnLeave': 'La preparazione audio di «{title}» è stata interrotta.',
+  'notice.bookJobStoppedOnLeave':
+    'La traduzione e la preparazione audio di «{title}» sono state interrotte. Le righe già ricevute sono state salvate.',
   'notice.translatePartialError': '{count} righe tradotte (errore temporaneo: {error}). Clicca «Traduci rimanenti» per riprendere.',
   'notice.audioPlayError': 'Errore durante la riproduzione audio.',
   'notice.ttsError': 'Errore sintesi vocale ({engine}): {error}',
@@ -1937,6 +1957,11 @@ export const PT_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.autoAssigned': 'Vozes atribuídas automaticamente a {count} personagens.',
   'notice.translateDone': 'Tradução concluída ({count} linhas traduzidas para {lang}).',
   'notice.translateCancelled': 'Tradução cancelada ({count} linhas salvas).',
+  'notice.translationStoppedOnLeave':
+    'A tradução de «{title}» foi interrompida. As linhas já recebidas foram salvas.',
+  'notice.audioPrepareStoppedOnLeave': 'A preparação de áudio de «{title}» foi interrompida.',
+  'notice.bookJobStoppedOnLeave':
+    'A tradução e a preparação de áudio de «{title}» foram interrompidas. As linhas já recebidas foram salvas.',
   'notice.translatePartialError': '{count} linhas traduzidas (erro temporário: {error}). Clique em «Traduzir restantes» para continuar.',
   'notice.audioPlayError': 'Ocorreu um erro durante a reprodução de áudio.',
   'notice.ttsError': 'Erro de síntese de voz ({engine}): {error}',
