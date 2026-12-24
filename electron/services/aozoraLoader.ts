@@ -194,10 +194,23 @@ function parseAozoraZipBuffer(zipBuf: Buffer, sourceUrl: string): AozoraDocument
   });
 }
 
+export const MAX_LOCAL_BOOK_BYTES = 200 * 1024 * 1024;
+
 /**
  * ローカルの .txt または .html / .zip ファイルを読み込む
  */
-export async function loadLocalAozoraFile(filePath: string): Promise<AozoraDocument> {
+export async function loadLocalAozoraFile(
+  filePath: string,
+  opts?: { maxBytes?: number },
+): Promise<AozoraDocument> {
+  const maxBytes = opts?.maxBytes ?? MAX_LOCAL_BOOK_BYTES;
+  const stat = await fs.stat(filePath);
+  if (!stat.isFile()) {
+    throw new Error('読み込めるファイルではありません。');
+  }
+  if (stat.size > maxBytes) {
+    throw new Error('ファイルサイズが大きすぎます（上限を超えています）。');
+  }
   const ext = path.extname(filePath).toLowerCase();
   const buf = await fs.readFile(filePath);
   const baseName = path.basename(filePath, ext);

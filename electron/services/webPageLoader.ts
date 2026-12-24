@@ -306,13 +306,15 @@ function charsetFromContentType(contentType: string): string | null {
   return match?.[1] ?? null;
 }
 
-function isEpubZipBuffer(buf: Buffer): boolean {
+export function isEpubZipBuffer(buf: Buffer): boolean {
   if (buf.length < 4 || buf[0] !== 0x50 || buf[1] !== 0x4b) return false;
   try {
     const zip = new AdmZip(buf);
     const entry = zip.getEntry('mimetype');
-    if (!entry) return false;
-    return entry.getData().toString('utf8').trim() === 'application/epub+zip';
+    if (!entry || entry.isDirectory || entry.header.size > 256) return false;
+    const data = entry.getData();
+    if (data.byteLength > 256) return false;
+    return data.toString('utf8').trim() === 'application/epub+zip';
   } catch {
     return false;
   }

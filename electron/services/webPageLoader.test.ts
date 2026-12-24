@@ -11,6 +11,7 @@ import {
   GOOGLE_DOC_PRIVATE_MESSAGE,
   NO_READABLE_TEXT_MESSAGE,
   detectLanguage,
+  isEpubZipBuffer,
   loadWebPage,
   parsePastedText,
   splitTitleByline,
@@ -342,5 +343,15 @@ describe('real-page corrections', () => {
     );
     expect(doc.chapters.map((c) => c.title)).toEqual(expect.arrayContaining(['Partie Un', 'Partie Deux', 'Partie Trois']));
     expect(doc.lines.some((l) => l.displayText.includes('Accueil du site'))).toBe(false);
+  });
+
+  it('rejects oversized mimetype entries in isEpubZipBuffer without inflating them', () => {
+    const zip = new AdmZip();
+    const padded = Buffer.concat([
+      Buffer.from('application/epub+zip', 'utf8'),
+      Buffer.alloc(1024 * 1024, 0x20),
+    ]);
+    zip.addFile('mimetype', padded);
+    expect(isEpubZipBuffer(zip.toBuffer())).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ import path from 'node:path';
 import AdmZip from 'adm-zip';
 import iconv from 'iconv-lite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadLocalAozoraFile } from './aozoraLoader';
+import { loadLocalAozoraFile, MAX_LOCAL_BOOK_BYTES } from './aozoraLoader';
 import { createSilenceWavBuffer, writeCacheFileAtomic } from './audiobookExporter';
 
 const AOZORA_TEXT = [
@@ -58,6 +58,13 @@ describe('loadLocalAozoraFile', () => {
       expect(doc.title).toBe('走れメロス');
       expect(doc.lines[0]?.displayText).toBe('メロスは激怒した。');
     }
+  });
+
+  it('上限を超えるローカルファイルは読み込まずに拒否する', async () => {
+    expect(MAX_LOCAL_BOOK_BYTES).toBeGreaterThanOrEqual(100 * 1024 * 1024);
+    const file = path.join(dir, 'too-big.txt');
+    await fs.writeFile(file, 'a'.repeat(2048), 'utf-8');
+    await expect(loadLocalAozoraFile(file, { maxBytes: 1024 })).rejects.toThrow(/大きすぎ|size|limit/i);
   });
 });
 
