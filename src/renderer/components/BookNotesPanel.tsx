@@ -22,6 +22,7 @@ export interface BookNotesPanelProps {
   language: string;
   translationLanguages: string[];
   notes: Record<string, string>;
+  conflictFiles?: string[];
   loading: boolean;
   onSave: (lang: string, text: string) => Promise<void>;
   onPendingDraftChange?: (draft: PendingNoteDraft | null) => void;
@@ -44,6 +45,7 @@ export const BookNotesPanel: React.FC<BookNotesPanelProps> = ({
   language,
   translationLanguages,
   notes,
+  conflictFiles = [],
   loading,
   onSave,
   onPendingDraftChange,
@@ -353,6 +355,15 @@ export const BookNotesPanel: React.FC<BookNotesPanelProps> = ({
           </div>
         )}
       </div>
+
+      {conflictFiles.length > 0 && (
+        <div
+          className="shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
+          role="status"
+        >
+          {t('notes.conflictFiles', { files: conflictFiles.join(', ') })}
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {editing ? (

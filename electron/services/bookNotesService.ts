@@ -8,6 +8,16 @@ export const NOTES_DIR_NAME = 'notes';
 export const NOTES_TRASH_DIR_NAME = '.trash';
 
 const NOTE_LANG_RE = /^[a-z]{2,3}$/;
+const NOTE_CONFLICT_RE = /^([a-z]{2,3})(?: \d+|\.sync-conflict-.*)\.md$/;
+
+export interface WriteNoteOptions {
+  /** Content last seen on disk before editing; if disk differs now, back up disk version first. */
+  expectedContent?: string;
+  /** Root directory that holds `.trash/changed-on-two-macs` (library folder or internal notes root). */
+  trashRoot?: string;
+  /** Label for the book used in backup filenames. */
+  bookLabel?: string;
+}
 
 export function isValidNoteLang(value: unknown): value is string {
   return typeof value === 'string' && NOTE_LANG_RE.test(value);
@@ -48,6 +58,28 @@ async function listNoteEntries(
   return found.slice(0, MAX_NOTE_FILES);
 }
 
+export async function listNoteConflictFiles(dir: string): Promise<string[]> {
+  let entries: import('node:fs').Dirent[];
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const found: string[] = [];
+  for (const entry of entries) {
+    if (!NOTE_CONFLICT_RE.test(entry.name)) continue;
+    const file = path.join(dir, entry.name);
+    try {
+      const stat = await fs.stat(file);
+      if (stat.isFile()) found.push(entry.name);
+    } catch {
+      continue;
+    }
+  }
+  found.sort((a, b) => a.localeCompare(b));
+  return found;
+}
+
 export async function listNotes(dir: string): Promise<string[]> {
   const entries = await listNoteEntries(dir);
   return entries.map((entry) => entry.lang);
@@ -68,7 +100,32 @@ export async function readNotes(dir: string): Promise<Record<string, string>> {
   return result;
 }
 
-export async function writeNote(dir: string, lang: string, text: string): Promise<void> {
+async function backupChangedNote(
+  trashRoot: string,
+  bookLabel: string,
+  lang: string,
+  diskContent: string,
+): Promise<string> {
+  const asideDir = path.join(trashRoot, NOTES_TRASH_DIR_NAME, 'changed-on-two-macs');
+  await fs.mkdir(asideDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const safeLabel = (bookLabel || 'notes').replace(/[/\\:*?"<>|]/g, '_').trim() || 'notes';
+  let target = path.join(asideDir, `${safeLabel} — ${lang} — ${stamp}.md`);
+  let counter = 2;
+  while (await pathExists(target)) {
+    target = path.join(asideDir, `${safeLabel} — ${lang} — ${stamp}-${counter}.md`);
+    counter += 1;
+  }
+  await fs.writeFile(target, diskContent, 'utf8');
+  return target;
+}
+
+export async function writeNote(
+  dir: string,
+  lang: string,
+  text: string,
+  opts?: WriteNoteOptions,
+): Promise<void> {
   if (!isValidNoteLang(lang)) {
     throw new Error(`Invalid notes language: ${String(lang)}`);
   }
@@ -76,6 +133,22 @@ export async function writeNote(dir: string, lang: string, text: string): Promis
     throw new Error('Invalid notes text.');
   }
   const targetPath = path.join(dir, `${lang}.md`);
+  if (opts?.expectedContent !== undefined) {
+    let diskContent = '';
+    try {
+      diskContent = await fs.readFile(targetPath, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+    }
+    if (diskContent !== '' && diskContent !== opts.expectedContent && diskContent !== text) {
+      await backupChangedNote(
+        opts.trashRoot ?? dir,
+        opts.bookLabel ?? path.basename(path.dirname(dir)),
+        lang,
+        diskContent,
+      );
+    }
+  }
   if (text === '') {
     try {
       await fs.unlink(targetPath);

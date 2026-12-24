@@ -839,6 +839,8 @@ export const JA_MESSAGES = {
   'notes.saveFailed': '保存できませんでした',
   'notes.loading': '読み込み中…',
   'notes.language': 'ノートの言語',
+  'notes.conflictFiles':
+    '別のMacで作られたノートのコピーが見つかりました（{files}）。本の notes フォルダにそのまま残してあります。',
   'home.unknownAuthor': '著者不明',
   'bookSettings.titleAndAuthor': '書名と著者',
   'bookSettings.bookTitle': '書名',
@@ -1702,6 +1704,8 @@ export const EN_MESSAGES: Record<MessageKey, string> = {
   'notes.saveFailed': 'Could not save',
   'notes.loading': 'Loading…',
   'notes.language': 'Notes language',
+  'notes.conflictFiles':
+    'Another copy of these notes was found ({files}). It has been kept in the book’s notes folder.',
   'home.unknownAuthor': 'Unknown author',
   'bookSettings.titleAndAuthor': 'Title and author',
   'bookSettings.bookTitle': 'Title',

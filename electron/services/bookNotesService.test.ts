@@ -6,6 +6,7 @@ import {
   copyMissingNotes,
   deleteInternalNotes,
   getInternalNotesDir,
+  listNoteConflictFiles,
   listNotes,
   MAX_NOTE_BYTES,
   readNotes,
@@ -108,5 +109,48 @@ describe('bookNotesService', () => {
       fr: 'v1 internal',
       en: 'hello internal',
     });
+  });
+
+  it('keeps the other version in .trash/changed-on-two-macs when the note changed on disk since read', async () => {
+    const libraryRoot = await makeTempDir();
+    const notesDir = path.join(libraryRoot, 'Book — id', 'notes');
+    await writeNote(notesDir, 'fr', 'v1');
+    // Another Mac updates fr.md behind our back.
+    await writeNote(notesDir, 'fr', 'v2 from other Mac');
+
+    // Saving with expectedContent === 'v1' backs up 'v2 from other Mac' before writing.
+    await writeNote(notesDir, 'fr', 'v3 from this Mac', {
+      expectedContent: 'v1',
+      trashRoot: libraryRoot,
+      bookLabel: 'Book — id',
+    });
+
+    expect(await readNotes(notesDir)).toEqual({ fr: 'v3 from this Mac' });
+    const asideDir = path.join(libraryRoot, '.trash', 'changed-on-two-macs');
+    const backups = await fs.readdir(asideDir);
+    expect(backups).toHaveLength(1);
+    expect(await fs.readFile(path.join(asideDir, backups[0]), 'utf8')).toBe('v2 from other Mac');
+
+    // Saving again when disk matches expectedContent does NOT create another backup.
+    await writeNote(notesDir, 'fr', 'v4 from this Mac', {
+      expectedContent: 'v3 from this Mac',
+      trashRoot: libraryRoot,
+      bookLabel: 'Book — id',
+    });
+    expect(await fs.readdir(asideDir)).toHaveLength(1);
+  });
+
+  it('lists conflict copies such as ja 2.md and keeps them intact', async () => {
+    const dir = await makeTempDir();
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'ja.md'), 'main', 'utf8');
+    await fs.writeFile(path.join(dir, 'ja 2.md'), 'other mac', 'utf8');
+    await fs.writeFile(path.join(dir, 'fr.sync-conflict-20260101.md'), 'sync copy', 'utf8');
+    await fs.writeFile(path.join(dir, 'readme.txt'), 'not a note', 'utf8');
+
+    const conflicts = await listNoteConflictFiles(dir);
+    expect(conflicts).toEqual(['fr.sync-conflict-20260101.md', 'ja 2.md']);
+    // Conflict files remain on disk untouched.
+    expect(await fs.readFile(path.join(dir, 'ja 2.md'), 'utf8')).toBe('other mac');
   });
 });

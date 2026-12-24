@@ -306,6 +306,7 @@ export const ZH_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.loadFailed': '加载失败。',
   'notice.saveFailed': '保存失败。',
   'notice.deleteFailed': '删除失败。',
+  'notes.conflictFiles': '发现了另一台 Mac 生成的笔记副本（{files}），已保留在书籍的 notes 文件夹中。',
   ...NEW_UI_MESSAGES_EN,
 };
 
@@ -614,6 +615,7 @@ export const ZH_TW_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.loadFailed': '載入失敗。',
   'notice.saveFailed': '儲存失敗。',
   'notice.deleteFailed': '刪除失敗。',
+  'notes.conflictFiles': '發現了另一台 Mac 產生的筆記副本（{files}），已保留在書籍的 notes 資料夾中。',
   ...NEW_UI_MESSAGES_EN,
 };
 
@@ -922,5 +924,6 @@ export const KO_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.loadFailed': '불러오기에 실패했습니다.',
   'notice.saveFailed': '저장에 실패했습니다.',
   'notice.deleteFailed': '삭제에 실패했습니다.',
+  'notes.conflictFiles': '다른 Mac에서 만들어진 노트 사본을 발견했습니다({files}). 책의 notes 폴더에 그대로 보관되어 있습니다.',
   ...NEW_UI_MESSAGES_EN,
 };

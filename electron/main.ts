@@ -141,6 +141,7 @@ import {
   deleteInternalNotes,
   getFolderBookNotesDir,
   getInternalNotesDir,
+  listNoteConflictFiles,
   readNotes,
   writeNote,
 } from './services/bookNotesService';
@@ -1155,28 +1156,77 @@ function registerIpcHandlers() {
   const getAudioCacheDir = () => path.join(getUserData(), 'audio-cache');
   const getLibraryFolder = async () => (await loadAppSettings(getUserData())).libraryFolder;
 
-  const resolveBookNotesDir = async (bookId: string): Promise<string> => {
+  const resolveBookNotesTarget = async (
+    bookId: string,
+  ): Promise<{ dir: string; trashRoot: string; bookLabel: string }> => {
     const folder = await getLibraryFolder();
     if (folder) {
       const bookFolder = await findBookFolder(folder, bookId);
-      if (bookFolder) return getFolderBookNotesDir(bookFolder);
+      if (bookFolder) {
+        return {
+          dir: getFolderBookNotesDir(bookFolder),
+          trashRoot: folder,
+          bookLabel: path.basename(bookFolder),
+        };
+      }
     }
-    return getInternalNotesDir(getUserData(), bookId);
+    const dir = getInternalNotesDir(getUserData(), bookId);
+    return {
+      dir,
+      trashRoot: path.join(getUserData(), 'library-notes'),
+      bookLabel: path.basename(dir),
+    };
   };
+
+  const resolveBookNotesDir = async (bookId: string): Promise<string> =>
+    (await resolveBookNotesTarget(bookId)).dir;
+
+  const lastReadNoteContent = new Map<string, string>();
+  const readNoteDirs = new Set<string>();
 
   ipcMain.handle('bookNotes:read', async (_event, bookId: string) => {
     if (typeof bookId !== 'string' || !bookId) return {};
     try {
-      return await readNotes(await resolveBookNotesDir(bookId));
+      const dir = await resolveBookNotesDir(bookId);
+      const notes = await readNotes(dir);
+      const prefix = `${dir}\0`;
+      for (const key of Array.from(lastReadNoteContent.keys())) {
+        if (key.startsWith(prefix)) lastReadNoteContent.delete(key);
+      }
+      for (const [lang, content] of Object.entries(notes)) {
+        lastReadNoteContent.set(`${prefix}${lang}`, content);
+      }
+      readNoteDirs.add(dir);
+      return notes;
     } catch {
       return {};
+    }
+  });
+
+  ipcMain.handle('bookNotes:listConflicts', async (_event, bookId: string) => {
+    if (typeof bookId !== 'string' || !bookId) return [];
+    try {
+      return await listNoteConflictFiles(await resolveBookNotesDir(bookId));
+    } catch {
+      return [];
     }
   });
 
   ipcMain.handle('bookNotes:write', async (_event, bookId: string, lang: string, text: string) => {
     if (typeof bookId !== 'string' || !bookId) return;
     if (typeof lang !== 'string' || typeof text !== 'string') return;
-    await writeNote(await resolveBookNotesDir(bookId), lang, text);
+    const { dir, trashRoot, bookLabel } = await resolveBookNotesTarget(bookId);
+    const cacheKey = `${dir}\0${lang}`;
+    const expectedContent = readNoteDirs.has(dir)
+      ? (lastReadNoteContent.get(cacheKey) ?? '')
+      : undefined;
+    await writeNote(dir, lang, text, { expectedContent, trashRoot, bookLabel });
+    readNoteDirs.add(dir);
+    if (text === '') {
+      lastReadNoteContent.delete(cacheKey);
+    } else {
+      lastReadNoteContent.set(cacheKey, text);
+    }
   });
 
   // Both Macs changed the same lines: the only case in which the reader has to choose.

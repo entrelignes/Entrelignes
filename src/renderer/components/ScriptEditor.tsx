@@ -459,6 +459,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const [notesOpen, setNotesOpen] = useState(false);
   const notesOpenByBookRef = useRef<Map<string, boolean>>(new Map());
   const [bookNotes, setBookNotes] = useState<Record<string, string>>({});
+  const [noteConflictFiles, setNoteConflictFiles] = useState<string[]>([]);
   const [notesLoading, setNotesLoading] = useState(false);
   const hasBookNotes = Object.values(bookNotes).some((value) => value.trim().length > 0);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
@@ -953,10 +954,12 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     const id = document?.id;
     if (!id) {
       setBookNotes({});
+      setNoteConflictFiles([]);
       setNotesOpen(false);
       return;
     }
     setBookNotes({});
+    setNoteConflictFiles([]);
     setNotesOpen(notesOpenByBookRef.current.get(id) ?? false);
     setBookmarksOpen(false);
     setBookmarkPopover(null);
@@ -972,8 +975,15 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     const load = async () => {
       setNotesLoading(true);
       try {
-        const notes = await window.aozoraApi.readBookNotes(id);
-        if (!cancelled) setBookNotes(notes ?? {});
+        const [notes, conflicts] = await Promise.all([
+          window.aozoraApi.readBookNotes(id),
+          window.aozoraApi.listBookNoteConflicts?.(id).catch(() => [] as string[]) ??
+            Promise.resolve([] as string[]),
+        ]);
+        if (!cancelled) {
+          setBookNotes(notes ?? {});
+          setNoteConflictFiles(conflicts ?? []);
+        }
       } catch {
         // Keep whatever notes are already shown.
       } finally {
@@ -4289,6 +4299,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
               language={bookLang}
               translationLanguages={translationLanguages}
               notes={bookNotes}
+              conflictFiles={noteConflictFiles}
               loading={notesLoading}
               onSave={saveBookNote}
               onPendingDraftChange={onPendingNoteDraftChange}

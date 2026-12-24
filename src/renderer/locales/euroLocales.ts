@@ -708,6 +708,8 @@ export const FR_MESSAGES: Record<MessageKey, string> = {
   'notes.saveFailed': 'Impossible d’enregistrer',
   'notes.loading': 'Chargement…',
   'notes.language': 'Langue des notes',
+  'notes.conflictFiles':
+    'Une autre copie de ces notes a été trouvée ({files}). Elle a été conservée dans le dossier notes du livre.',
   'home.unknownAuthor': 'Auteur inconnu',
   'bookSettings.titleAndAuthor': 'Titre et auteur',
   'bookSettings.bookTitle': 'Titre',
@@ -1038,6 +1040,8 @@ export const ES_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.loadFailed': 'Error al cargar.',
   'notice.saveFailed': 'Error al guardar.',
   'notice.deleteFailed': 'Error al eliminar.',
+  'notes.conflictFiles':
+    'Se encontró otra copia de estas notas ({files}). Se ha conservado en la carpeta notes del libro.',
   ...NEW_UI_MESSAGES_EN,
 };
 
@@ -1348,6 +1352,8 @@ export const DE_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.loadFailed': 'Laden fehlgeschlagen.',
   'notice.saveFailed': 'Speichern fehlgeschlagen.',
   'notice.deleteFailed': 'Löschen fehlgeschlagen.',
+  'notes.conflictFiles':
+    'Eine weitere Kopie dieser Notizen wurde gefunden ({files}). Sie bleibt im Ordner notes des Buchs erhalten.',
   ...NEW_UI_MESSAGES_EN,
 };
 
@@ -1658,6 +1664,8 @@ export const IT_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.loadFailed': 'Caricamento non riuscito.',
   'notice.saveFailed': 'Salvataggio non riuscito.',
   'notice.deleteFailed': 'Eliminazione non riuscita.',
+  'notes.conflictFiles':
+    'È stata trovata un’altra copia di queste note ({files}). È stata conservata nella cartella notes del libro.',
   ...NEW_UI_MESSAGES_EN,
 };
 
@@ -1968,5 +1976,7 @@ export const PT_MESSAGES: Partial<Record<MessageKey, string>> = {
   'notice.loadFailed': 'Falha ao carregar.',
   'notice.saveFailed': 'Falha ao salvar.',
   'notice.deleteFailed': 'Falha ao remover.',
+  'notes.conflictFiles':
+    'Foi encontrada outra cópia destas notas ({files}). Ela foi mantida na pasta notes do livro.',
   ...NEW_UI_MESSAGES_EN,
 };

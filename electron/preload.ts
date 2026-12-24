@@ -203,6 +203,7 @@ const api: AozoraApi = {
   },
   notifyRendererReady: () => ipcRenderer.send('app:rendererReady'),
   readBookNotes: (bookId: string) => ipcRenderer.invoke('bookNotes:read', bookId),
+  listBookNoteConflicts: (bookId: string) => ipcRenderer.invoke('bookNotes:listConflicts', bookId),
   writeBookNote: (bookId: string, lang: string, text: string) =>
     ipcRenderer.invoke('bookNotes:write', bookId, lang, text),
   analyzeMorphemesBatch: (texts: string[]) => ipcRenderer.invoke('morpheme:analyzeBatch', texts),
