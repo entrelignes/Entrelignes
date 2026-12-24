@@ -4,12 +4,24 @@ let dbPromise = null;
 
 function openDb() {
   if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
+  let pending;
+  const resetIfCurrent = () => {
+    if (dbPromise === pending) dbPromise = null;
+  };
+  pending = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      resetIfCurrent();
       reject(new Error('IndexedDB is not available in this browser.'));
       return;
     }
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    let request;
+    try {
+      request = indexedDB.open(DB_NAME, DB_VERSION);
+    } catch (err) {
+      resetIfCurrent();
+      reject(err);
+      return;
+    }
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains('books')) {
@@ -24,10 +36,32 @@ function openDb() {
         store.createIndex('bookId', 'bookId', { unique: false });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Failed to open database.'));
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = () => {
+        resetIfCurrent();
+      };
+      db.onversionchange = () => {
+        resetIfCurrent();
+        try {
+          db.close();
+        } catch {
+          // Ignore close errors if WebKit already closed the connection.
+        }
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      resetIfCurrent();
+      reject(request.error || new Error('Failed to open database.'));
+    };
+    request.onblocked = () => {
+      resetIfCurrent();
+      reject(new Error('Database open was blocked by another tab.'));
+    };
   });
-  return dbPromise;
+  dbPromise = pending;
+  return pending;
 }
 
 function transactionDone(tx) {
