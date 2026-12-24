@@ -1,6 +1,16 @@
 const DB_NAME = 'avreader';
 const DB_VERSION = 2;
+const BLOB_BATCH_SIZE = 40;
 let dbPromise = null;
+
+export function isQuotaExceededError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+    return true;
+  }
+  if (err.code === 22 || err.code === 1014) return true;
+  return false;
+}
 
 function openDb() {
   if (dbPromise) return dbPromise;
@@ -106,6 +116,40 @@ function toImageBlob(value, file) {
   return new Blob([value], { type });
 }
 
+async function listKeysForBook(db, storeName, bookId) {
+  const tx = db.transaction(storeName, 'readonly');
+  const index = tx.objectStore(storeName).index('bookId');
+  const keys = await requestResult(index.getAllKeys(IDBKeyRange.only(bookId)));
+  return Array.isArray(keys) ? keys : [];
+}
+
+async function putRecordsInBatches(db, storeName, records, writtenKeys) {
+  for (let i = 0; i < records.length; i += BLOB_BATCH_SIZE) {
+    const batch = records.slice(i, i + BLOB_BATCH_SIZE);
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    for (const record of batch) {
+      store.put(record);
+    }
+    await transactionDone(tx);
+    for (const record of batch) {
+      writtenKeys.push(record.id);
+    }
+  }
+}
+
+async function deleteKeysInBatches(db, storeName, keys) {
+  for (let i = 0; i < keys.length; i += BLOB_BATCH_SIZE) {
+    const batch = keys.slice(i, i + BLOB_BATCH_SIZE);
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    for (const key of batch) {
+      store.delete(key);
+    }
+    await transactionDone(tx);
+  }
+}
+
 export async function saveBook(manifest, project, audioMap, notes, imageMap) {
   const db = await openDb();
   const id = project && project.id ? project.id : String(Date.now());
@@ -162,35 +206,55 @@ export async function saveBook(manifest, project, audioMap, notes, imageMap) {
     sizeBytes,
   };
 
-  const tx = db.transaction(['books', 'audio', 'images'], 'readwrite');
-  const booksStore = tx.objectStore('books');
-  const audioStore = tx.objectStore('audio');
-  const imagesStore = tx.objectStore('images');
-  booksStore.put(book);
+  const existingBook = await getBook(id);
+  const existingAudioKeys = await listKeysForBook(db, 'audio', id);
+  const existingImageKeys = await listKeysForBook(db, 'images', id);
+  const existingAudioSet = new Set(existingAudioKeys);
+  const existingImageSet = new Set(existingImageKeys);
+  const newAudioSet = new Set(audioRecords.map((r) => r.id));
+  const newImageSet = new Set(imageRecords.map((r) => r.id));
 
-  const audioIndex = audioStore.index('bookId');
-  const existingKeysRequest = audioIndex.getAllKeys(IDBKeyRange.only(id));
-  existingKeysRequest.onsuccess = () => {
-    for (const key of existingKeysRequest.result) {
-      audioStore.delete(key);
-    }
-    for (const record of audioRecords) {
-      audioStore.put(record);
-    }
-  };
+  const writtenAudioKeys = [];
+  const writtenImageKeys = [];
 
-  const imageIndex = imagesStore.index('bookId');
-  const existingImageKeysRequest = imageIndex.getAllKeys(IDBKeyRange.only(id));
-  existingImageKeysRequest.onsuccess = () => {
-    for (const key of existingImageKeysRequest.result) {
-      imagesStore.delete(key);
+  try {
+    // Delete obsolete keys that are not in the replacement set first so re-imports free space.
+    const staleAudioKeys = existingAudioKeys.filter((key) => !newAudioSet.has(key));
+    const staleImageKeys = existingImageKeys.filter((key) => !newImageSet.has(key));
+    if (staleAudioKeys.length > 0) {
+      await deleteKeysInBatches(db, 'audio', staleAudioKeys);
     }
-    for (const record of imageRecords) {
-      imagesStore.put(record);
+    if (staleImageKeys.length > 0) {
+      await deleteKeysInBatches(db, 'images', staleImageKeys);
     }
-  };
 
-  await transactionDone(tx);
+    await putRecordsInBatches(db, 'audio', audioRecords, writtenAudioKeys);
+    await putRecordsInBatches(db, 'images', imageRecords, writtenImageKeys);
+
+    const bookTx = db.transaction('books', 'readwrite');
+    bookTx.objectStore('books').put(book);
+    await transactionDone(bookTx);
+  } catch (err) {
+    // Clean up any partial records written before failure.
+    try {
+      const cleanupDb = await openDb();
+      const audioToRemove = existingBook
+        ? writtenAudioKeys.filter((key) => !existingAudioSet.has(key))
+        : writtenAudioKeys;
+      const imagesToRemove = existingBook
+        ? writtenImageKeys.filter((key) => !existingImageSet.has(key))
+        : writtenImageKeys;
+      if (audioToRemove.length > 0) {
+        await deleteKeysInBatches(cleanupDb, 'audio', audioToRemove);
+      }
+      if (imagesToRemove.length > 0) {
+        await deleteKeysInBatches(cleanupDb, 'images', imagesToRemove);
+      }
+    } catch {
+      // Best-effort cleanup only.
+    }
+    throw err;
+  }
 }
 
 export async function listBooks() {
@@ -228,27 +292,17 @@ export async function getImageBlob(bookId, file) {
 
 export async function deleteBook(id) {
   const db = await openDb();
-  const tx = db.transaction(['books', 'audio', 'images'], 'readwrite');
-  const booksStore = tx.objectStore('books');
-  const audioStore = tx.objectStore('audio');
-  const imagesStore = tx.objectStore('images');
-  booksStore.delete(id);
+  const audioKeys = await listKeysForBook(db, 'audio', id);
+  const imageKeys = await listKeysForBook(db, 'images', id);
 
-  const audioIndex = audioStore.index('bookId');
-  const existingKeysRequest = audioIndex.getAllKeys(IDBKeyRange.only(id));
-  existingKeysRequest.onsuccess = () => {
-    for (const key of existingKeysRequest.result) {
-      audioStore.delete(key);
-    }
-  };
+  const bookTx = db.transaction('books', 'readwrite');
+  bookTx.objectStore('books').delete(id);
+  await transactionDone(bookTx);
 
-  const imageIndex = imagesStore.index('bookId');
-  const existingImageKeysRequest = imageIndex.getAllKeys(IDBKeyRange.only(id));
-  existingImageKeysRequest.onsuccess = () => {
-    for (const key of existingImageKeysRequest.result) {
-      imagesStore.delete(key);
-    }
-  };
-
-  await transactionDone(tx);
+  if (audioKeys.length > 0) {
+    await deleteKeysInBatches(db, 'audio', audioKeys);
+  }
+  if (imageKeys.length > 0) {
+    await deleteKeysInBatches(db, 'images', imageKeys);
+  }
 }

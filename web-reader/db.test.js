@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getBook, listBooks } from './db.js';
+import { deleteBook, getBook, isQuotaExceededError, listBooks, saveBook } from './db.js';
 
 function createFakeIdb(openBehaviors) {
   let openCalls = 0;
@@ -141,5 +141,219 @@ describe('web-reader/db.js lifecycle (#51)', () => {
 
     fake.openedDbs[0].close();
     fake.openedDbs[0].onclose?.();
+  });
+});
+
+function createInMemoryIdb({ failPutAfter = Infinity } = {}) {
+  const stores = {
+    books: new Map(),
+    audio: new Map(),
+    images: new Map(),
+  };
+  const txLog = [];
+  let putCount = 0;
+  let activeDb = null;
+
+  const indexedDB = {
+    open() {
+      const req = {
+        result: null,
+        error: null,
+        onupgradeneeded: null,
+        onsuccess: null,
+        onerror: null,
+        onblocked: null,
+      };
+      queueMicrotask(() => {
+        const db = {
+          onclose: null,
+          onversionchange: null,
+          objectStoreNames: { contains: () => true },
+          close() {},
+          transaction(storeNames, mode = 'readonly') {
+            const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+            const entry = { stores: names, mode, puts: 0, deletes: 0 };
+            txLog.push(entry);
+            let failed = null;
+            const pendingDeletes = [];
+            const pendingPuts = [];
+            const tx = {
+              error: null,
+              oncomplete: null,
+              onerror: null,
+              onabort: null,
+              objectStore(name) {
+                const map = stores[name];
+                return {
+                  get(key) {
+                    const r = { result: map.get(key), onsuccess: null, onerror: null };
+                    queueMicrotask(() => r.onsuccess?.());
+                    return r;
+                  },
+                  getAll() {
+                    const r = { result: Array.from(map.values()), onsuccess: null, onerror: null };
+                    queueMicrotask(() => r.onsuccess?.());
+                    return r;
+                  },
+                  put(val) {
+                    entry.puts += 1;
+                    putCount += 1;
+                    if (putCount > failPutAfter) {
+                      const err = new Error('Quota exceeded');
+                      err.name = 'QuotaExceededError';
+                      failed = err;
+                      tx.error = err;
+                    } else {
+                      pendingPuts.push([map, val.id, val]);
+                    }
+                    const r = { result: val.id, onsuccess: null, onerror: null };
+                    queueMicrotask(() => {
+                      if (failed) {
+                        r.error = failed;
+                        r.onerror?.();
+                      } else {
+                        r.onsuccess?.();
+                      }
+                    });
+                    return r;
+                  },
+                  delete(key) {
+                    entry.deletes += 1;
+                    pendingDeletes.push([map, key]);
+                    const r = { result: undefined, onsuccess: null, onerror: null };
+                    queueMicrotask(() => r.onsuccess?.());
+                    return r;
+                  },
+                  index(indexName) {
+                    return {
+                      getAllKeys(range) {
+                        const target = range && range._only !== undefined ? range._only : range;
+                        const keys = [];
+                        for (const [k, v] of map.entries()) {
+                          if (v && v[indexName] === target) keys.push(k);
+                        }
+                        const r = { result: keys, onsuccess: null, onerror: null };
+                        queueMicrotask(() => r.onsuccess?.());
+                        return r;
+                      },
+                    };
+                  },
+                };
+              },
+            };
+            // Finalize after microtasks settle
+            setTimeout(() => {
+              if (failed) {
+                tx.error = failed;
+                tx.onerror?.();
+                return;
+              }
+              for (const [map, key] of pendingDeletes) map.delete(key);
+              for (const [map, key, val] of pendingPuts) map.set(key, val);
+              tx.oncomplete?.();
+            }, 0);
+            return tx;
+          },
+        };
+        activeDb = db;
+        req.result = db;
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+
+  return {
+    indexedDB,
+    stores,
+    txLog,
+    resetDb() {
+      activeDb?.onclose?.();
+    },
+  };
+}
+
+describe('web-reader/db.js batched writes & quota handling (#52)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('detects QuotaExceededError variants', () => {
+    const err = new Error('Storage full');
+    err.name = 'QuotaExceededError';
+    expect(isQuotaExceededError(err)).toBe(true);
+    expect(isQuotaExceededError({ name: 'NS_ERROR_DOM_QUOTA_REACHED' })).toBe(true);
+    expect(isQuotaExceededError(new Error('other'))).toBe(false);
+    expect(isQuotaExceededError(null)).toBe(false);
+  });
+
+  it('writes audio and image blobs in multiple small batches and commits book metadata last', async () => {
+    const fake = createInMemoryIdb();
+    vi.stubGlobal('indexedDB', fake.indexedDB);
+    vi.stubGlobal('IDBKeyRange', { only: (v) => ({ _only: v }) });
+
+    const audioMap = new Map();
+    for (let i = 0; i < 95; i += 1) {
+      audioMap.set(`k${i}`, new Uint8Array([1, 2, 3]));
+    }
+    const imageMap = new Map();
+    for (let i = 0; i < 45; i += 1) {
+      imageMap.set(`${String(i).padStart(24, '0')}.jpg`, new Uint8Array([0xff, 0xd8, 0xff]));
+    }
+
+    await saveBook(
+      { format: 'entrelignes-book-package', version: 1, title: 'Big Book' },
+      { id: 'big-book', document: { title: 'Big Book', lines: [] } },
+      audioMap,
+      { en: 'note' },
+      imageMap,
+    );
+
+    expect(fake.stores.books.size).toBe(1);
+    expect(fake.stores.audio.size).toBe(95);
+    expect(fake.stores.images.size).toBe(45);
+
+    const writeTxs = fake.txLog.filter((tx) => tx.mode === 'readwrite');
+    // Must use multiple batched transactions, not a single monolithic transaction
+    expect(writeTxs.length).toBeGreaterThanOrEqual(4);
+    for (const tx of writeTxs) {
+      expect(tx.puts).toBeLessThanOrEqual(50);
+    }
+    // Book metadata commit must be the last write transaction
+    const lastPutTx = [...writeTxs].reverse().find((tx) => tx.puts > 0);
+    expect(lastPutTx.stores).toEqual(['books']);
+
+    await deleteBook('big-book');
+    expect(fake.stores.books.size).toBe(0);
+    expect(fake.stores.audio.size).toBe(0);
+    expect(fake.stores.images.size).toBe(0);
+
+    fake.resetDb();
+  });
+
+  it('cleans up partial blobs and omits book metadata when QuotaExceededError occurs mid-import', async () => {
+    const fake = createInMemoryIdb({ failPutAfter: 55 });
+    vi.stubGlobal('indexedDB', fake.indexedDB);
+    vi.stubGlobal('IDBKeyRange', { only: (v) => ({ _only: v }) });
+
+    const audioMap = new Map();
+    for (let i = 0; i < 90; i += 1) {
+      audioMap.set(`k${i}`, new Uint8Array([1, 2, 3]));
+    }
+
+    await expect(
+      saveBook(
+        { format: 'entrelignes-book-package', version: 1, title: 'Too Big' },
+        { id: 'too-big', document: { title: 'Too Big', lines: [] } },
+        audioMap,
+        {},
+        new Map(),
+      ),
+    ).rejects.toMatchObject({ name: 'QuotaExceededError' });
+
+    expect(fake.stores.books.size).toBe(0);
+    expect(fake.stores.audio.size).toBe(0);
+
+    fake.resetDb();
   });
 });

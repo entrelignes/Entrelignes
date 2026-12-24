@@ -1,6 +1,14 @@
 import { readZip } from './zip.js';
 import { parseMiniMarkdown } from './markdown.js';
-import { saveBook, listBooks, getBook, getAudioBlob, getImageBlob, deleteBook } from './db.js';
+import {
+  saveBook,
+  listBooks,
+  getBook,
+  getAudioBlob,
+  getImageBlob,
+  deleteBook,
+  isQuotaExceededError,
+} from './db.js';
 
 const STRINGS = {
   en: {
@@ -15,6 +23,7 @@ const STRINGS = {
     invalidFormat: 'This file is not a valid Entrelignes book package.',
     unsupportedVersion: 'This book package version is not supported.',
     openFailed: 'Could not open the book: {error}',
+    storageFull: 'Not enough storage space on this device. Remove a saved book and try again.',
     storedBooks: 'Saved books',
     noBooks: 'No books yet. Open a .elbook file to get started.',
     open: 'Open',
@@ -89,6 +98,7 @@ const STRINGS = {
     invalidFormat: 'Ce fichier n’est pas un paquet de livre Entrelignes valide.',
     unsupportedVersion: 'Cette version de paquet de livre n’est pas prise en charge.',
     openFailed: 'Impossible d’ouvrir le livre : {error}',
+    storageFull: 'Espace de stockage insuffisant sur cet appareil. Supprimez un livre enregistré puis réessayez.',
     storedBooks: 'Livres enregistrés',
     noBooks: 'Aucun livre pour le moment. Ouvrez un fichier .elbook pour commencer.',
     open: 'Ouvrir',
@@ -163,6 +173,7 @@ const STRINGS = {
     invalidFormat: '有効な Entrelignes ブックパッケージではありません。',
     unsupportedVersion: 'このブックパッケージのバージョンには対応していません。',
     openFailed: '本を開けませんでした: {error}',
+    storageFull: 'この端末の空き容量が足りません。保存した本を削除してからもう一度お試しください。',
     storedBooks: '保存した本',
     noBooks: 'まだ本がありません。.elbook ファイルを開いてください。',
     open: '開く',
@@ -2417,7 +2428,11 @@ async function handlePackageFile(file) {
     setLibraryStatus(t('imported', { title }));
     await refreshBookList();
   } catch (err) {
-    setLibraryStatus(t('openFailed', { error: err && err.message ? err.message : String(err) }), true);
+    if (isQuotaExceededError(err)) {
+      setLibraryStatus(t('storageFull'), true);
+    } else {
+      setLibraryStatus(t('openFailed', { error: err && err.message ? err.message : String(err) }), true);
+    }
   }
 }
 
