@@ -89,6 +89,7 @@ import {
   shouldLeaveReaderAfterSave,
   type PendingNoteDraft,
 } from '@shared/noteDraft';
+import { shouldClearDocumentOnDelete } from '@shared/bookState';
 import { nextAudioScheduleStep, orderFromStart } from '@shared/preparation';
 import { isQwenModelId, QWEN_MODEL_DEFAULT } from '@shared/qwenModels';
 import { translationModelForEngine } from './translationEngines';
@@ -4243,6 +4244,34 @@ export default function App() {
     })();
   };
 
+  const clearOpenDocumentAfterDelete = useCallback(() => {
+    stopPlayback();
+    if (aiRunningRef.current || translationActiveRef.current) {
+      void window.aozoraApi.cancelAiTask().catch(() => undefined);
+    }
+    if (prepareAudioRunningRef.current) {
+      prepareAudioCancelRef.current = true;
+    }
+    clearAudioCache();
+    pendingPartialsRef.current.clear();
+    pendingPartialsBookIdRef.current = null;
+    pendingNoteDraftRef.current = null;
+    setHasUnsavedNote(false);
+    bookRevisionRef.current = null;
+    documentRef.current = null;
+    setDocument(null);
+    charactersRef.current = [];
+    setCharacters([]);
+    bookDictionaryRef.current = [];
+    setBookDictionary([]);
+    setBookmarks([]);
+    setLibraryPositions([]);
+    setFurtherPosition(null);
+    setPrepareAudio(null);
+    setAiProgress(null);
+    setHasUnsavedChanges(false);
+  }, [clearAudioCache, stopPlayback]);
+
   const handleDeleteLibraryBook = async (id: string) => {
     const target = libraryBooks.find((b) => b.id === id);
     if (
@@ -4254,8 +4283,9 @@ export default function App() {
     }
     try {
       await window.aozoraApi.deleteLibraryBook(id);
-      // 開いている本そのものを消した場合は「保存済み」ではなくなる
-      if (document?.id === id) setHasUnsavedChanges(true);
+      if (shouldClearDocumentOnDelete(documentRef.current?.id, id)) {
+        clearOpenDocumentAfterDelete();
+      }
       await refreshLibrary();
       setInfoMessage({ key: 'notice.deletedLibrary' });
     } catch (err) {
@@ -4310,15 +4340,15 @@ export default function App() {
     void (async () => {
       try {
         await window.aozoraApi.deleteLibraryBook(doc.id);
+        clearOpenDocumentAfterDelete();
         await refreshLibrary();
-        setHasUnsavedChanges(false);
         setView('library');
         setInfoMessage({ key: 'notice.deletedLibrary' });
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : { key: 'notice.deleteFailed' });
       }
     })();
-  }, [stopPlayback, refreshLibrary, t]);
+  }, [clearOpenDocumentAfterDelete, stopPlayback, refreshLibrary, t]);
 
   // Opening a book whose translations are in other languages than the ones shown: show the book's own.
   useEffect(() => {
