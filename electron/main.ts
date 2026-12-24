@@ -112,7 +112,7 @@ import {
   type ReadingPosition,
 } from '../src/shared/bookmarks';
 import {
-  copyBookmarksFromUserData,
+  copyBookmarksBetweenRoots,
   deleteBookmark as deleteBookmarkInStore,
   listBookmarks,
   saveBookmark as saveBookmarkInStore,
@@ -1621,16 +1621,19 @@ function registerIpcHandlers() {
 
   ipcMain.handle('settings:setLibraryFolder', async (_event, folderPath: string | null) => {
     if (folderPath !== null && typeof folderPath !== 'string') return;
+    const previous = await getLibraryFolder();
     const next = folderPath === null || !folderPath.trim() ? null : folderPath.trim();
     if (next) {
       await fs.promises.mkdir(next, { recursive: true });
-      try {
-        await copyBookmarksFromUserData(next, getUserData());
-      } catch (err) {
-        diagLog(
-          `bookmark fallback copy failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
+    }
+    const sourceRoot = previous ?? getUserData();
+    const targetRoot = next ?? getUserData();
+    try {
+      await copyBookmarksBetweenRoots(sourceRoot, targetRoot);
+    } catch (err) {
+      diagLog(
+        `bookmark copy failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
     await saveLibraryFolderSetting(getUserData(), next);
   });

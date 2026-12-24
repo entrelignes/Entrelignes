@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Bookmark } from '../../src/shared/bookmarks';
 import { sanitizeId } from './libraryService';
 import {
+  copyBookmarksBetweenRoots,
   copyBookmarksFromUserData,
   deleteBookmark,
   listBookmarks,
@@ -199,5 +200,38 @@ describe('bookmarkStore', () => {
     const safeId = sanitizeId('my.book');
     const found = await listBookmarks({ ...opts, bookId: safeId });
     expect(found.map((b) => b.id)).toEqual(['legacy-bm']);
+  });
+
+  it('copies bookmarks between two library folders and back to internal storage without deleting source', async () => {
+    const userDataDir = await makeTempDir();
+    const folderA = await makeTempDir();
+    const folderB = await makeTempDir();
+
+    await saveBookmark(
+      { libraryFolder: folderA, userDataDir, machine: 'MacA_local' },
+      makeBookmark({ id: 'from-a', note: 'in A' }),
+    );
+
+    expect(await copyBookmarksBetweenRoots(folderA, folderB)).toBe(1);
+    expect(
+      (await listBookmarks({ libraryFolder: folderB, userDataDir })).map((b) => b.id),
+    ).toEqual(['from-a']);
+    // Source Folder A still keeps its bookmarks intact.
+    expect(
+      (await listBookmarks({ libraryFolder: folderA, userDataDir })).map((b) => b.id),
+    ).toEqual(['from-a']);
+
+    // Switching from Folder B back to internal (userDataDir) copies bookmarks too.
+    expect(await copyBookmarksBetweenRoots(folderB, userDataDir)).toBe(1);
+    expect(
+      (await listBookmarks({ libraryFolder: null, userDataDir })).map((b) => b.id),
+    ).toEqual(['from-a']);
+    // Folder B still keeps its bookmarks intact.
+    expect(
+      (await listBookmarks({ libraryFolder: folderB, userDataDir })).map((b) => b.id),
+    ).toEqual(['from-a']);
+
+    // Same root is a no-op.
+    expect(await copyBookmarksBetweenRoots(folderA, folderA)).toBe(0);
   });
 });

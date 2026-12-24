@@ -220,13 +220,14 @@ export async function saveImportedBookmarks(
   return saved;
 }
 
-export async function copyBookmarksFromUserData(
-  libraryFolder: string,
-  userDataDir: string,
+export async function copyBookmarksBetweenRoots(
+  sourceRoot: string,
+  targetRoot: string,
 ): Promise<number> {
-  if (!libraryFolder || !userDataDir) return 0;
-  const sourceDir = path.join(userDataDir, BOOKMARKS_DIR_NAME);
-  const targetDir = path.join(libraryFolder, BOOKMARKS_DIR_NAME);
+  if (!sourceRoot || !targetRoot) return 0;
+  if (path.resolve(sourceRoot) === path.resolve(targetRoot)) return 0;
+  const sourceDir = path.join(sourceRoot, BOOKMARKS_DIR_NAME);
+  const targetDir = path.join(targetRoot, BOOKMARKS_DIR_NAME);
   let names: string[];
   try {
     names = await fs.readdir(sourceDir);
@@ -261,4 +262,11 @@ export async function copyBookmarksFromUserData(
     }
   }
   return copied;
+}
+
+export async function copyBookmarksFromUserData(
+  libraryFolder: string,
+  userDataDir: string,
+): Promise<number> {
+  return copyBookmarksBetweenRoots(userDataDir, libraryFolder);
 }
