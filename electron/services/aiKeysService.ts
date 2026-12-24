@@ -15,6 +15,7 @@ const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 const OLLAMA_CLOUD_BASE = 'https://ollama.com';
 const ANTHROPIC_BASE = 'https://api.anthropic.com';
 const OPENAI_BASE = 'https://api.openai.com/v1';
+const KEY_AND_MODEL_TIMEOUT_MS = 15_000;
 
 const modelCache = new Map<string, string[]>();
 
@@ -121,7 +122,11 @@ export async function listAiModels(
   }
 
   try {
-    const res = await fetchImpl(url, { method: 'GET', headers });
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(KEY_AND_MODEL_TIMEOUT_MS),
+    });
     if (!res.ok) {
       return {
         ok: false,
@@ -190,6 +195,7 @@ async function testOllamaCloudChat(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
+    signal: AbortSignal.timeout(KEY_AND_MODEL_TIMEOUT_MS),
     body: JSON.stringify({
       model,
       stream: false,
@@ -217,24 +223,28 @@ export async function testAiKey(
         res = await fetchImpl(`${GEMINI_BASE}/v1beta/models`, {
           method: 'GET',
           headers: { 'x-goog-api-key': key },
+          signal: AbortSignal.timeout(KEY_AND_MODEL_TIMEOUT_MS),
         });
         break;
       case 'openrouter':
         res = await fetchImpl(`${OPENROUTER_BASE}/key`, {
           method: 'GET',
           headers: { Authorization: `Bearer ${key}` },
+          signal: AbortSignal.timeout(KEY_AND_MODEL_TIMEOUT_MS),
         });
         break;
       case 'anthropic':
         res = await fetchImpl(`${ANTHROPIC_BASE}/v1/models`, {
           method: 'GET',
           headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+          signal: AbortSignal.timeout(KEY_AND_MODEL_TIMEOUT_MS),
         });
         break;
       case 'openai':
         res = await fetchImpl(`${OPENAI_BASE}/models`, {
           method: 'GET',
           headers: { Authorization: `Bearer ${key}` },
+          signal: AbortSignal.timeout(KEY_AND_MODEL_TIMEOUT_MS),
         });
         break;
       case 'ollama-cloud': {

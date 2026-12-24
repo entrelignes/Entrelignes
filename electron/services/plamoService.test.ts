@@ -3,6 +3,7 @@ import {
   buildPlamoSystemBlock,
   choosePlamoModel,
   glossaryFor,
+  listPlamoModels,
   parseGlossary,
   translateLinePlamo,
 } from './plamoService';
@@ -164,5 +165,34 @@ describe('translateLinePlamo', () => {
       },
       { role: 'user', content: 'こんにちは' },
     ]);
+  });
+
+  it('passes an AbortSignal timeout to listPlamoModels without adding one to translateLinePlamo', async () => {
+    let listSignal: AbortSignal | null | undefined;
+    let translateSignal: AbortSignal | null | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        if (String(url).endsWith('/api/tags')) {
+          listSignal = init?.signal;
+          return new Response(JSON.stringify({ models: [{ name: MODEL_8B }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        translateSignal = init?.signal;
+        return new Response(JSON.stringify({ message: { content: 'ok' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+
+    const listed = await listPlamoModels('http://127.0.0.1:11434');
+    expect(listed.connected).toBe(true);
+    expect(listSignal).toBeInstanceOf(AbortSignal);
+
+    await translateLinePlamo('http://127.0.0.1:11434', MODEL_8B, '猫', 'ja', 'en', [], 'Title');
+    expect(translateSignal).toBeUndefined();
   });
 });

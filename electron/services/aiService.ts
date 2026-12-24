@@ -546,7 +546,10 @@ export async function checkLocalAiServer(
 
   // 1) OpenAI互換 GET /v1/models
   try {
-    const res = await fetch(`${v1Base}/models`, { headers });
+    const res = await fetch(`${v1Base}/models`, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
     if (res.ok) {
       const json = (await res.json()) as { data?: Array<{ id?: string }> };
       const models = (json.data ?? [])
@@ -560,7 +563,10 @@ export async function checkLocalAiServer(
 
   // 2) Ollama ネイティブ GET /api/tags
   try {
-    const res = await fetch(`${rootBase}/api/tags`, { headers });
+    const res = await fetch(`${rootBase}/api/tags`, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
     if (res.ok) {
       const json = (await res.json()) as { models?: Array<{ name?: string }> };
       const models = (json.models ?? [])

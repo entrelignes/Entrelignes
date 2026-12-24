@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiTaskProgressEvent, AozoraDocument } from '../../src/shared/types';
 import {
   buildTranslationSystemPrompt,
+  checkLocalAiServer,
   extractJsonFromText,
   fetchWithRetry,
   normalizeLocalAiUrls,
@@ -9,6 +10,7 @@ import {
   runTranslateDocument,
   runTranslateDocumentMulti,
 } from './aiService';
+import { clearAiModelCache, listAiModels, testAiKey } from './aiKeysService';
 
 describe('aiService', () => {
   it('コードフェンス付きや前後にテキストがあるJSON応答を正しく抽出できる', () => {
@@ -319,5 +321,34 @@ describe('runTranslateDocument PLaMo branch', () => {
     expect(orderFromStart(3, 2)).toEqual([2, 0, 1]);
     expect(calls.map((c) => c.text)).toEqual(['さん', 'いち', 'に']);
     expect(Object.keys(result.translations.en)).toEqual(['0', '1', '2']);
+  });
+});
+
+describe('timeout signals on key tests and model listing', () => {
+  afterEach(() => {
+    clearAiModelCache();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('passes an AbortSignal timeout in listAiModels, testAiKey, and checkLocalAiServer', async () => {
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const mockFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      signals.push(init?.signal);
+      return new Response(JSON.stringify({ data: [{ id: 'gpt-4o-mini' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    await listAiModels('openai', 'sk-test-timeout', mockFetch as unknown as typeof fetch);
+    await testAiKey('openai', 'sk-test-timeout', mockFetch as unknown as typeof fetch);
+    vi.stubGlobal('fetch', mockFetch);
+    await checkLocalAiServer('http://127.0.0.1:11434');
+
+    expect(signals).toHaveLength(3);
+    for (const sig of signals) {
+      expect(sig).toBeInstanceOf(AbortSignal);
+    }
   });
 });

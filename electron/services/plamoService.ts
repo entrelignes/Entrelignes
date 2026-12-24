@@ -22,7 +22,7 @@ export function normalizePlamoBaseUrl(raw: string | undefined): string {
 export async function listPlamoModels(baseUrl: string): Promise<PlamoModelsResult> {
   const base = normalizePlamoBaseUrl(baseUrl);
   try {
-    const res = await fetch(`${base}/api/tags`);
+    const res = await fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) {
       return {
         connected: false,
