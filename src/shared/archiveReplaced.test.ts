@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { archiveReplacedTranslations } from './bookVersions';
+import {
+  archiveReplacedTranslations,
+  beginReplaceTranslation,
+  finishReplaceTranslation,
+} from './bookVersions';
 import type { AozoraDocument } from './types';
 
 const doc = {
@@ -23,5 +27,26 @@ describe('archiveReplacedTranslations', () => {
   });
   it('returns the same document when nothing is translated', () => {
     expect(archiveReplacedTranslations(doc, ['en'])).toBe(doc);
+  });
+});
+
+describe('beginReplaceTranslation / finishReplaceTranslation', () => {
+  it('archives the old translation while keeping active lines intact, and drops the archive only on completion', () => {
+    const { doc: staged, archiveId } = beginReplaceTranslation(doc, 'fr', 'old fr');
+    expect(archiveId).toBeTruthy();
+    // Active translations stay until the new ones arrive.
+    expect(staged.lines[0].translations?.fr).toBe('un');
+    expect(staged.lines[1].translations?.fr).toBe('deux');
+    expect(staged.translationVersions?.fr).toHaveLength(1);
+    expect(staged.translationVersions?.fr[0].id).toBe(archiveId);
+
+    // If the redo fails or is cancelled, the archive stays.
+    const onCancel = finishReplaceTranslation(staged, 'fr', archiveId, false);
+    expect(onCancel.translationVersions?.fr).toHaveLength(1);
+    expect(onCancel.lines[0].translations?.fr).toBe('un');
+
+    // Only when the new translation completes is the temporary archive removed.
+    const onComplete = finishReplaceTranslation(staged, 'fr', archiveId, true);
+    expect(onComplete.translationVersions?.fr).toBeUndefined();
   });
 });

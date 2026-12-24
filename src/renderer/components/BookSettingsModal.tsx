@@ -3,9 +3,9 @@ import { Headphones, Languages, Loader2, Trash2, X } from 'lucide-react';
 import { bookLanguage } from '@shared/bookLanguage';
 import {
   archiveActiveTranslation,
+  beginReplaceTranslation,
   deleteTranslationVersion,
   hasActiveTranslation,
-  removeActiveTranslation,
   removeLanguageTranslations,
   restoreTranslationVersion,
 } from '@shared/bookVersions';
@@ -73,6 +73,8 @@ interface BookSettingsModalProps {
     targetLangs?: string[];
     engine: AiProviderId;
     onlyMissing?: boolean;
+    skipAutoArchive?: boolean;
+    dropArchiveOnComplete?: { lang: string; versionId: string };
   }) => Promise<void> | void;
   onPrepareAudioNow: () => Promise<void> | void;
 }
@@ -415,13 +417,23 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
       void runBusy(async () => {
         if (choice === 'keep') {
           const archived = archiveActiveTranslation(doc, lang, translationArchivedLabel(lang));
-          const cleared = removeActiveTranslation(archived, lang);
-          await onChange({ document: cleared });
+          await onChange({ document: archived });
+          await onRunTranslate({ targetLang: lang, engine, onlyMissing: false, skipAutoArchive: true });
         } else {
-          const cleared = removeActiveTranslation(doc, lang);
-          await onChange({ document: cleared });
+          const { doc: archived, archiveId } = beginReplaceTranslation(
+            doc,
+            lang,
+            translationArchivedLabel(lang),
+          );
+          await onChange({ document: archived });
+          await onRunTranslate({
+            targetLang: lang,
+            engine,
+            onlyMissing: false,
+            skipAutoArchive: true,
+            ...(archiveId ? { dropArchiveOnComplete: { lang, versionId: archiveId } } : {}),
+          });
         }
-        await onRunTranslate({ targetLang: lang, engine });
       });
     } else {
       const { engine, voiceId, speed } = current;

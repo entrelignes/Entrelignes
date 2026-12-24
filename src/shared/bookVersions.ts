@@ -57,8 +57,17 @@ export function archiveActiveTranslation(
   lang: string,
   label: string,
 ): AozoraDocument {
+  return beginReplaceTranslation(doc, lang, label).doc;
+}
+
+/** Archives the active translation while leaving active lines intact until replacement completes. */
+export function beginReplaceTranslation(
+  doc: AozoraDocument,
+  lang: string,
+  label: string,
+): { doc: AozoraDocument; archiveId: string | null } {
   const texts = collectActiveTranslationTexts(doc, lang);
-  if (Object.keys(texts).length === 0) return { ...doc };
+  if (Object.keys(texts).length === 0) return { doc: { ...doc }, archiveId: null };
   const info = doc.activeTranslationInfo?.[lang];
   const version: TranslationVersion = {
     id: newVersionId(),
@@ -70,12 +79,26 @@ export function archiveActiveTranslation(
   };
   const existing = doc.translationVersions?.[lang] ?? [];
   return {
-    ...doc,
-    translationVersions: {
-      ...(doc.translationVersions ?? {}),
-      [lang]: [...existing, version],
+    doc: {
+      ...doc,
+      translationVersions: {
+        ...(doc.translationVersions ?? {}),
+        [lang]: [...existing, version],
+      },
     },
+    archiveId: version.id,
   };
+}
+
+/** Removes the temporary archive only when the replacement translation completed cleanly. */
+export function finishReplaceTranslation(
+  doc: AozoraDocument,
+  lang: string,
+  archiveId: string | null,
+  completed: boolean,
+): AozoraDocument {
+  if (!completed || !archiveId) return doc;
+  return deleteTranslationVersion(doc, lang, archiveId);
 }
 
 /** Keeps the present translation of each language as a version, before it is translated again. */

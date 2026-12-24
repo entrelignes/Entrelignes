@@ -102,7 +102,7 @@ import { normalizeTheme } from './themes';
 import { findFurtherPosition } from '@shared/bookmarks';
 import { isPlaybackSpeed, voiceSettingsForBook } from '@shared/bookVoice';
 import { mergeProjects, sameContent } from '@shared/bookMerge';
-import { archiveReplacedTranslations } from '@shared/bookVersions';
+import { archiveReplacedTranslations, finishReplaceTranslation } from '@shared/bookVersions';
 import { LONG_BOOK_LINES, splitBook } from '@shared/splitBook';
 import {
   lookupLearnerReading,
@@ -3218,8 +3218,18 @@ export default function App() {
       provider: AiProviderId;
       onlyMissing: boolean;
       startIndex?: number;
+      skipAutoArchive?: boolean;
+      dropArchiveOnComplete?: { lang: string; versionId: string };
     }): Promise<void> => {
-      const { sourceDocId, langs, provider, onlyMissing, startIndex } = opts;
+      const {
+        sourceDocId,
+        langs,
+        provider,
+        onlyMissing,
+        startIndex,
+        skipAutoArchive,
+        dropArchiveOnComplete,
+      } = opts;
       if (langs.length === 0) return;
       translationActiveRef.current = true;
       aiRunningRef.current = true;
@@ -3234,7 +3244,7 @@ export default function App() {
         return;
       }
       // Translating everything again never throws the old text away: it is kept as a version.
-      if (!onlyMissing) {
+      if (!onlyMissing && !skipAutoArchive) {
         const kept = archiveReplacedTranslations(sourceDoc, langs);
         if (kept !== sourceDoc) {
           documentRef.current = kept;
@@ -3282,7 +3292,8 @@ export default function App() {
             targetLang,
             Object.keys(resultMap).map((key) => Number(key)),
           );
-          const nextDoc: AozoraDocument = {
+          const completed = !res.cancelled && !res.partialError && hasTranslations;
+          const nextDocBase: AozoraDocument = {
             ...merged,
             ...(hasTranslations
               ? {
@@ -3293,18 +3304,35 @@ export default function App() {
                 }
               : {}),
           };
+          const nextDoc = dropArchiveOnComplete
+            ? finishReplaceTranslation(
+                nextDocBase,
+                dropArchiveOnComplete.lang,
+                dropArchiveOnComplete.versionId,
+                completed,
+              )
+            : nextDocBase;
           documentRef.current = nextDoc;
           setDocument((prev) => {
             if (!prev || prev.id !== sourceDocId) return prev;
             const mergedPrev = mergePartialTranslations(prev, targetLang, resultMap);
-            if (!hasTranslations) return mergedPrev;
-            return {
-              ...mergedPrev,
-              activeTranslationInfo: {
-                ...(mergedPrev.activeTranslationInfo ?? {}),
-                [targetLang]: info,
-              },
-            };
+            const withInfo = hasTranslations
+              ? {
+                  ...mergedPrev,
+                  activeTranslationInfo: {
+                    ...(mergedPrev.activeTranslationInfo ?? {}),
+                    [targetLang]: info,
+                  },
+                }
+              : mergedPrev;
+            return dropArchiveOnComplete
+              ? finishReplaceTranslation(
+                  withInfo,
+                  dropArchiveOnComplete.lang,
+                  dropArchiveOnComplete.versionId,
+                  completed,
+                )
+              : withInfo;
           });
 
           // 翻訳完了後に3段カードの翻訳表示を自動でONにする。
@@ -3444,6 +3472,8 @@ export default function App() {
       targetLangs?: string[];
       provider?: AiProviderId;
       startIndex?: number;
+      skipAutoArchive?: boolean;
+      dropArchiveOnComplete?: { lang: string; versionId: string };
     },
   ) => {
     const sourceDoc = documentRef.current;
@@ -3481,6 +3511,8 @@ export default function App() {
       provider,
       onlyMissing,
       startIndex,
+      skipAutoArchive: opts?.skipAutoArchive,
+      dropArchiveOnComplete: opts?.dropArchiveOnComplete,
     });
     activeBookJobPromiseRef.current = task;
     try {
@@ -3829,6 +3861,8 @@ export default function App() {
     targetLangs?: string[];
     engine: AiProviderId;
     onlyMissing?: boolean;
+    skipAutoArchive?: boolean;
+    dropArchiveOnComplete?: { lang: string; versionId: string };
   }) => {
     const saved = await handleSaveAiSettings({ translationProvider: opts.engine });
     if (!saved) return;
@@ -3848,6 +3882,8 @@ export default function App() {
     await handleRunTranslate(opts.onlyMissing ?? false, {
       targetLangs,
       provider: opts.engine,
+      skipAutoArchive: opts.skipAutoArchive,
+      dropArchiveOnComplete: opts.dropArchiveOnComplete,
     });
     await saveCurrentToLibrary({ silent: true });
   };
