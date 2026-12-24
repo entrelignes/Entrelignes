@@ -1,6 +1,13 @@
 import { readZip } from './zip.js';
 import { parseMiniMarkdown } from './markdown.js';
 import {
+  areValidDocumentLines,
+  filterValidDocumentLines,
+  resolveEndedAudioPos,
+  shouldSyncExternalPause,
+  shouldSyncExternalPlay,
+} from './readerHelpers.js';
+import {
   saveBook,
   listBooks,
   getBook,
@@ -900,8 +907,10 @@ function endSession() {
 audio.addEventListener('ended', () => {
   const s = session;
   if (!s) return;
+  const finishedPos = resolveEndedAudioPos(s);
   if (s.repeatTotal > 0 && s.repeatPass > 0) {
     if (s.repeatPass < s.repeatTotal) {
+      const token = playToken;
       s.repeatPass += 1;
       try {
         audio.currentTime = 0;
@@ -910,24 +919,48 @@ audio.addEventListener('ended', () => {
       }
       audio.playbackRate = s.rate;
       const promise = audio.play();
-      if (promise && typeof promise.catch === 'function') promise.catch(() => {});
+      if (promise && typeof promise.catch === 'function') {
+        promise.catch(() => {
+          if (token !== playToken || session !== s) return;
+          clearPractice(s);
+          s.isPlaying = false;
+          updatePlayerUI();
+          setPlayerMessage(t('playbackFailed'));
+        });
+      }
       return;
     }
     beginPracticePause(
       s,
-      s.currentPos,
+      finishedPos,
       s.repeatPass,
       s.repeatTotal,
       repeatPauseMs(audio.duration, s.rate),
     );
     return;
   }
-  const next = nextAudioPos(s, s.currentPos + 1);
+  const next = nextAudioPos(s, finishedPos + 1);
   if (next !== null) {
     startLine(next);
   } else {
     s.isPlaying = false;
     s.audioPos = null;
+    updatePlayerUI();
+  }
+});
+
+audio.addEventListener('pause', () => {
+  const s = session;
+  if (shouldSyncExternalPause(s, audio)) {
+    s.isPlaying = false;
+    updatePlayerUI();
+  }
+});
+
+audio.addEventListener('play', () => {
+  const s = session;
+  if (shouldSyncExternalPlay(s)) {
+    s.isPlaying = true;
     updatePlayerUI();
   }
 });
@@ -1525,6 +1558,8 @@ function renderReading() {
         change: (event) => {
           const chapter = s.chapters.find((c) => String(c.index) === event.target.value);
           if (!chapter) return;
+          playToken += 1;
+          clearPractice(s);
           audio.pause();
           s.isPlaying = false;
           s.audioPos = null;
@@ -2117,7 +2152,7 @@ async function openBook(bookId) {
     if (!book) return;
     const project = book.project && typeof book.project === 'object' ? book.project : {};
     const doc = project.document && typeof project.document === 'object' ? project.document : {};
-    const lines = Array.isArray(doc.lines) ? doc.lines : [];
+    const lines = filterValidDocumentLines(doc.lines);
     const chapters = Array.isArray(doc.chapters)
       ? doc.chapters.filter((c) => c && typeof c === 'object')
       : [];
@@ -2371,7 +2406,18 @@ async function updateStorageInfo(el) {
   }
 }
 
+let importingPackage = false;
+
+function setImportControlsDisabled(disabled) {
+  if (!libraryRefs) return;
+  if (libraryRefs.openBtn) libraryRefs.openBtn.disabled = disabled;
+  if (libraryRefs.fileInput) libraryRefs.fileInput.disabled = disabled;
+}
+
 async function handlePackageFile(file) {
+  if (importingPackage) return;
+  importingPackage = true;
+  setImportControlsDisabled(true);
   setLibraryStatus(t('readingZip'));
   try {
     const buffer = await file.arrayBuffer();
@@ -2405,7 +2451,7 @@ async function handlePackageFile(file) {
       typeof project !== 'object' ||
       !isValidBookId(project.id) ||
       !project.document ||
-      !Array.isArray(project.document.lines)
+      !areValidDocumentLines(project.document.lines)
     ) {
       throw new Error(t('invalidFormat'));
     }
@@ -2487,6 +2533,9 @@ async function handlePackageFile(file) {
     } else {
       setLibraryStatus(t('openFailed', { error: err && err.message ? err.message : String(err) }), true);
     }
+  } finally {
+    importingPackage = false;
+    setImportControlsDisabled(false);
   }
 }
 
@@ -2544,7 +2593,8 @@ function renderLibrary() {
   );
   root.appendChild(screen);
 
-  libraryRefs = { statusEl, storageEl, listEl };
+  libraryRefs = { statusEl, storageEl, listEl, openBtn, fileInput };
+  setImportControlsDisabled(importingPackage);
   refreshBookList();
 }
 

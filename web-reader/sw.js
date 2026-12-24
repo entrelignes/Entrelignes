@@ -7,6 +7,7 @@ const APP_SHELL = [
   './db.js',
   './zip.js',
   './markdown.js',
+  './readerHelpers.js',
   './manifest.webmanifest',
   './icon.svg',
 ];
