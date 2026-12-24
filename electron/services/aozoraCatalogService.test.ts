@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   browseAuthorsItems,
   browseWorksItems,
@@ -7,6 +10,7 @@ import {
   parseAozoraCatalogCsv,
   parseCsvRows,
   searchCatalogItems,
+  syncAozoraCatalog,
 } from './aozoraCatalogService';
 
 const SAMPLE_CSV = `作品ID,作品名,作品名読み,ソート用読み,副題,副題読み,原題,初出,分類番号,文字遣い種別,作品著作権フラグ,公開日,最終更新日,図書カードURL,人物ID,姓,名,姓読み,名読み,姓読みソート用,名読みソート用,姓ローマ字,名ローマ字,役割フラグ,生年月日,没年月日,人物著作権フラグ,底本名1,底本出版社名1,底本初版発行年1,入力に使用した版1,校正に使用した版1,底本の親本名1,底本の親本出版社名1,底本の親本初版発行年1,底本名2,底本出版社名2,底本初版発行年2,入力に使用した版2,校正に使用した版2,底本の親本名2,底本の親本出版社名2,底本の親本初版発行年2,入力者,校正者,テキストファイルURL,テキストファイル最終更新日,テキストファイル符号化方式,テキストファイル文字集合,テキストファイル修正回数,XHTML/HTMLファイルURL,XHTML/HTMLファイル最終更新日,XHTML/HTMLファイル符号化方式,XHTML/HTMLファイル文字集合,XHTML/HTMLファイル修正回数
@@ -95,5 +99,29 @@ describe('aozoraCatalogService', () => {
     const worksHa = browseWorksItems(items, { initial: 'は' });
     expect(worksHa.total).toBe(1);
     expect(worksHa.items[0].title).toBe('走れメロス');
+  });
+
+  it('aborts oversized streamed catalog ZIP without buffering the full body', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'aozora-catalog-test-'));
+    try {
+      let chunksServed = 0;
+      const chunk = new Uint8Array(1024 * 1024); // 1 MB
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksServed += 1;
+          if (chunksServed > 160) {
+            controller.close();
+            return;
+          }
+          controller.enqueue(chunk);
+        },
+      });
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(stream, { status: 200 })));
+      await expect(syncAozoraCatalog(dir, true)).rejects.toThrow(/大きすぎ/);
+      expect(chunksServed).toBeLessThan(145);
+    } finally {
+      vi.restoreAllMocks();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });

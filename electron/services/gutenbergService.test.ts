@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   __setCatalogRowsForTest,
   gutenbergEpubUrl,
+  loadGutenbergEpub,
   parseCatalogCsv,
   parseGutendexResponse,
   searchCatalog,
@@ -204,5 +205,42 @@ describe('searchGutenberg', () => {
       downloadCount: 0,
       epubUrl: 'https://www.gutenberg.org/ebooks/11.epub3.images',
     });
+  });
+
+  it('rejects redirects to private addresses in loadGutenbergEpub', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: 'http://127.0.0.1:8080/internal.epub' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      loadGutenbergEpub('https://93.184.216.34/ebooks/11.epub3.images'),
+    ).rejects.toThrow(/ローカル|プライベート/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborts chunked oversized EPUB responses while streaming without buffering the full body', async () => {
+    let chunksServed = 0;
+    const chunk = new Uint8Array(1024 * 1024); // 1 MB
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksServed += 1;
+        if (chunksServed > 150) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    });
+    const fetchMock = vi.fn(async () => new Response(stream, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      loadGutenbergEpub('https://93.184.216.34/ebooks/11.epub3.images'),
+    ).rejects.toThrow(/大きすぎ/);
+    expect(chunksServed).toBeLessThan(120);
   });
 });

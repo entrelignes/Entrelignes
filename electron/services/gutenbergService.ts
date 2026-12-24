@@ -10,10 +10,13 @@ import type {
 } from '../../src/shared/types';
 import { parseEpubBufferDetailed } from './epubLoader';
 import { writeConfiguredBookImages } from './bookImageStore';
+import { safeFetchResource } from './webPageLoader';
 
 const SEARCH_TIMEOUT_MS = 12_000;
 const EPUB_TIMEOUT_MS = 60_000;
 const MAX_EPUB_BYTES = 60 * 1024 * 1024;
+const MAX_CATALOG_GZ_BYTES = 50 * 1024 * 1024;
+const MAX_CATALOG_CSV_BYTES = 200 * 1024 * 1024;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const USER_AGENT = 'Entrelignes/1.0 (+https://github.com/benoitcollins/Entrelignes)';
 const CATALOG_URL = 'https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv.gz';
@@ -229,24 +232,20 @@ async function fileExists(filePath: string): Promise<boolean> {
 async function downloadCatalogFile(filePath: string): Promise<void> {
   await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CATALOG_DOWNLOAD_TIMEOUT_MS);
   try {
-    const res = await fetch(CATALOG_URL, {
-      headers: { 'User-Agent': USER_AGENT },
-      signal: controller.signal,
-    });
+    const res = await safeFetchResource(
+      CATALOG_URL,
+      { timeoutMs: CATALOG_DOWNLOAD_TIMEOUT_MS },
+      MAX_CATALOG_GZ_BYTES,
+    );
     if (!res.ok) {
       throw new Error(`Project Gutenberg の目録取得に失敗しました (HTTP ${res.status})`);
     }
-    const buffer = Buffer.from(await res.arrayBuffer());
-    await fs.promises.writeFile(tmpPath, buffer);
+    await fs.promises.writeFile(tmpPath, res.buffer);
     await fs.promises.rename(tmpPath, filePath);
   } catch (err) {
     await fs.promises.rm(tmpPath, { force: true }).catch(() => undefined);
     throw err;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -273,8 +272,10 @@ async function ensureCatalog(): Promise<CatalogRowState[] | null> {
         }
       }
       if (!exists) return null;
+      const stat = await fs.promises.stat(filePath);
+      if (stat.size > MAX_CATALOG_GZ_BYTES) return null;
       const gzipped = await fs.promises.readFile(filePath);
-      const csv = await gunzipAsync(gzipped);
+      const csv = await gunzipAsync(gzipped, { maxOutputLength: MAX_CATALOG_CSV_BYTES });
       const rows = parseCatalogCsv(csv.toString('utf-8'));
       catalogRows = rows;
       return rows;
@@ -458,36 +459,13 @@ export function gutenbergEpubUrl(input: string): string | null {
 }
 
 export async function loadGutenbergEpub(url: string): Promise<AozoraDocument> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), EPUB_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': USER_AGENT },
-      redirect: 'follow',
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`EPUB の取得に失敗しました (HTTP ${res.status}): ${url}`);
-    }
-    const declared = Number(res.headers.get('content-length'));
-    if (Number.isFinite(declared) && declared > MAX_EPUB_BYTES) {
-      throw new Error(`EPUB ファイルが大きすぎます (${Math.round(declared / 1024 / 1024)}MB): ${url}`);
-    }
-    const arrayBuffer = await res.arrayBuffer();
-    if (arrayBuffer.byteLength > MAX_EPUB_BYTES) {
-      throw new Error(`EPUB ファイルが大きすぎます (${MAX_EPUB_BYTES / 1024 / 1024}MB超): ${url}`);
-    }
-    const { document, imageFiles } = parseEpubBufferDetailed(Buffer.from(arrayBuffer), url, {
-      sourceType: 'aozora-url',
-    });
-    await writeConfiguredBookImages(document.id, imageFiles);
-    return document;
-  } catch (err) {
-    if (controller.signal.aborted) {
-      throw new Error(`EPUB の取得がタイムアウトしました (${EPUB_TIMEOUT_MS / 1000}秒): ${url}`);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
+  const res = await safeFetchResource(url, { timeoutMs: EPUB_TIMEOUT_MS }, MAX_EPUB_BYTES);
+  if (!res.ok) {
+    throw new Error(`EPUB の取得に失敗しました (HTTP ${res.status}): ${url}`);
   }
+  const { document, imageFiles } = parseEpubBufferDetailed(res.buffer, url, {
+    sourceType: 'aozora-url',
+  });
+  await writeConfiguredBookImages(document.id, imageFiles);
+  return document;
 }

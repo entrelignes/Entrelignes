@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { kanaToHepburnRomaji } from './morphemeService';
+import { safeFetchResource } from './webPageLoader';
 import type {
   AozoraAuthorSummary,
   AozoraBrowseAuthorsQuery,
@@ -387,32 +388,24 @@ async function syncAozoraCatalogInner(
     }
   }
 
-  // 通信が途中で止まっても、いつまでも「取得中」のままにならないよう時間切れを設ける
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CATALOG_DOWNLOAD_TIMEOUT_MS);
+  // 通信が途中で止まっても、いつまでも「取得中」のままにならないよう時間切れと上限を設ける
   let zipBuf: Buffer;
   try {
-    const res = await fetch(AOZORA_CATALOG_ZIP_URL, {
-      headers: {
-        'User-Agent': 'Entrelignes/1.0 (+https://github.com/benoitcollins/Entrelignes)',
-      },
-      signal: controller.signal,
-    });
+    const res = await safeFetchResource(
+      AOZORA_CATALOG_ZIP_URL,
+      { timeoutMs: CATALOG_DOWNLOAD_TIMEOUT_MS },
+      MAX_CATALOG_ZIP_BYTES,
+    );
     if (!res.ok) {
       throw new Error(`青空文庫カタログの取得に失敗しました (HTTP ${res.status})`);
     }
-    zipBuf = Buffer.from(await res.arrayBuffer());
-    // 想定外に大きな応答をそのままメモリに載せて展開しないための上限
-    if (zipBuf.byteLength > MAX_CATALOG_ZIP_BYTES) {
-      throw new Error('青空文庫カタログのサイズが想定より大きすぎます。');
-    }
+    zipBuf = res.buffer;
   } catch (err) {
-    if (controller.signal.aborted) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/タイムアウト|aborted|timeout/i.test(msg)) {
       throw new Error('青空文庫カタログの取得が時間切れになりました。通信環境を確認して、もう一度お試しください。');
     }
     throw err;
-  } finally {
-    clearTimeout(timer);
   }
 
   const zip = new AdmZip(zipBuf);
