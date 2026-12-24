@@ -22,6 +22,7 @@ import type {
   LibraryBookSummary,
 } from '@shared/types';
 import { BOOKMARK_COLOR_HEX } from '@shared/bookmarks';
+import { createSearchSequence } from '@shared/searchSeq';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
 import type { FindBookFocusRequest } from '../searchFocus';
@@ -105,7 +106,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
 }) => {
   const { t } = useI18n();
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const searchSeqRef = useRef(0);
+  const searchSeqRef = useRef(createSearchSequence());
   const [language, setLanguage] = usePersistedState<HomeLanguage>(
     'aozora-voice:home-search-language',
     locale === 'ja' ? 'ja' : 'en',
@@ -232,13 +233,17 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
   const runSearch = async () => {
     const trimmed = query.trim();
     if (!trimmed) {
+      searchSeqRef.current.invalidate();
+      setSearching(false);
+      setLoadingMore(false);
       setSearchError(t('home.searchEmpty'));
       setResults([]);
       setHasSearched(false);
       return;
     }
-    const seq = ++searchSeqRef.current;
+    const seq = searchSeqRef.current.startNew();
     setSearching(true);
+    setLoadingMore(false);
     setSearchError(null);
     setHasSearched(true);
     setResults([]);
@@ -264,7 +269,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
       gutenbergPromise,
       aozoraPromise,
     ]);
-    if (seq !== searchSeqRef.current) return;
+    if (!searchSeqRef.current.isCurrent(seq)) return;
     const nextResults: HomeSearchResult[] = [];
     const errors: string[] = [];
     if (gutenbergResult.status === 'fulfilled') {
@@ -312,6 +317,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
 
   const handleMore = async () => {
     if (!gutenbergNext || loadingMore) return;
+    const seq = searchSeqRef.current.current();
     setLoadingMore(true);
     setSearchError(null);
     try {
@@ -321,6 +327,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
         page: gutenbergPage + 1,
         next: gutenbergNext,
       });
+      if (!searchSeqRef.current.isCurrent(seq)) return;
       setResults((prev) => [
         ...prev,
         ...res.books.map((book: GutenbergBook) => ({
@@ -335,9 +342,12 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
       setGutenbergSource(res.source);
       setGutenbergPage((page) => page + 1);
     } catch (err) {
+      if (!searchSeqRef.current.isCurrent(seq)) return;
       setSearchError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoadingMore(false);
+      if (searchSeqRef.current.isCurrent(seq)) {
+        setLoadingMore(false);
+      }
     }
   };
 
