@@ -25,8 +25,6 @@ if ! cmp -s package-lock.json "$STAMP"; then
   npm ci --include=dev > "$LOG" 2>&1 || { echo "npm failed, see $LOG"; exit 1; }
   cp package-lock.json "$STAMP"
 fi
-# npm can skip download scripts; the audio converter needs its own.
-[[ -x node_modules/ffmpeg-static/ffmpeg ]] || (cd node_modules/ffmpeg-static && node install.js)
 
 echo "Building…"
 NODE_ENV=production npm run dist:dir > "$LOG" 2>&1 || { echo "Build failed, see $LOG"; exit 1; }

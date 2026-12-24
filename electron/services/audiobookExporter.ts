@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import ffmpegPath from 'ffmpeg-static';
 import {
   applyPreparedDictionaryKeepingRuby,
   filterDocumentByChapters,
@@ -19,6 +18,7 @@ import type {
   SubtitleMode,
 } from '../../src/shared/types';
 import { hasSpeakableText } from '../../src/shared/speakable';
+import { ffmpegBinary } from './ffmpeg';
 import { pruneAudioCache } from './audioCacheService';
 import { buildCueContent } from './cueSheet';
 import { speechCacheKey } from './speechCache';
@@ -408,17 +408,12 @@ export interface RunFfmpegOptions {
   signal?: AbortSignal;
   /** Optional watchdog timeout in ms (used for single-clip encode/decode; omitted for full audiobook exports). */
   timeoutMs?: number;
-  /** Optional binary override for tests (defaults to bundled ffmpeg-static). */
+  /** Optional binary override for tests (defaults to the bundled ffmpeg). */
   binaryPath?: string;
 }
 
 export function runFfmpeg(args: string[], options?: RunFfmpegOptions): Promise<void> {
-  const bin =
-    options?.binaryPath ??
-    (ffmpegPath ? ffmpegPath.replace(/app\.asar([/\\])/, 'app.asar.unpacked$1') : null);
-  if (!bin) {
-    return Promise.reject(new Error('同梱FFmpegバイナリが見つかりませんでした。'));
-  }
+  const bin = options?.binaryPath ?? ffmpegBinary();
   if (options?.signal?.aborted) {
     return Promise.reject(new FfmpegCancelledError());
   }

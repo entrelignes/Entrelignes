@@ -1,6 +1,5 @@
-import { spawn } from 'node:child_process';
-import ffmpegPath from 'ffmpeg-static';
 import type { SynthesizeRequest, SynthesizeResponse, TtsVoiceOption } from '../../src/shared/types';
+import { mp3BufferToWav } from './ffmpeg';
 
 export const GOOGLE_TTS_VOICES: TtsVoiceOption[] = [
   { id: 'ja', speakerName: 'Google 日本語', styleName: '日本語 (JA)', label: '[日本語] Google 標準音声 (ja)' },
@@ -66,75 +65,6 @@ function buildGoogleTtsUrl(text: string, lang: string): string {
   return `https://translate.googleapis.com/translate_tts?${params.toString()}`;
 }
 
-function transcodeMp3ToWav(mp3Buf: Buffer, speedScale: number): Promise<Buffer> {
-  const bin = ffmpegPath ? ffmpegPath.replace(/app\.asar([/\\])/, 'app.asar.unpacked$1') : null;
-  if (!bin) {
-    return Promise.reject(new Error('同梱FFmpegバイナリが見つかりませんでした。'));
-  }
-
-  const clampedSpeed = Math.max(0.5, Math.min(2.0, speedScale || 1.0));
-  const filterArgs =
-    Math.abs(clampedSpeed - 1.0) > 0.02 ? ['-af', `atempo=${clampedSpeed.toFixed(2)}`] : [];
-
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      bin,
-      [
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-f',
-        'mp3',
-        '-i',
-        'pipe:0',
-        ...filterArgs,
-        '-f',
-        'wav',
-        '-acodec',
-        'pcm_s16le',
-        '-ar',
-        '24000',
-        '-ac',
-        '1',
-        'pipe:1',
-      ],
-      { windowsHide: true },
-    );
-
-    const outChunks: Buffer[] = [];
-    let stderr = '';
-    // ffmpeg が固まったまま終わらない場合に備えた見張り（kill すれば close で失敗になる）
-    const watchdog = setTimeout(() => {
-      try {
-        child.kill();
-      } catch {
-        // 無視
-      }
-    }, 60_000);
-    child.stdout.on('data', (chunk: Buffer) => outChunks.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    child.on('error', (err) => {
-      clearTimeout(watchdog);
-      reject(err);
-    });
-    child.on('close', (code) => {
-      clearTimeout(watchdog);
-      if (code === 0 && outChunks.length > 0) {
-        resolve(Buffer.concat(outChunks));
-      } else {
-        reject(new Error(`Google TTS WAV変換失敗 (code ${code}): ${stderr.slice(-300)}`));
-      }
-    });
-
-    // FFmpeg が先に終了しても、書き込みエラーでアプリが落ちないようにする（結果は close で判定）
-    child.stdin.on('error', () => {});
-    child.stdin.write(mp3Buf);
-    child.stdin.end();
-  });
-}
-
 export async function checkGoogleTts(): Promise<{ connected: boolean; version?: string; error?: string }> {
   try {
     const controller = new AbortController();
@@ -195,7 +125,7 @@ export async function synthesizeGoogleTts(req: SynthesizeRequest): Promise<Synth
   }
 
   const combinedMp3 = Buffer.concat(mp3Parts);
-  const wavBuf = await transcodeMp3ToWav(combinedMp3, req.speedScale);
+  const wavBuf = await mp3BufferToWav(combinedMp3, { speed: req.speedScale, label: 'Google TTS' });
   return {
     audioBase64: wavBuf.toString('base64'),
     mimeType: 'audio/wav',

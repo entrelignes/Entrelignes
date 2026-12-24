@@ -14,3 +14,4 @@ resources/vibrato/tokenize
 resources/vibrato/tokenize.exe
 resources/vibrato/*.dic*
 resources/vibrato/*.tar.*
+build-ffmpeg/

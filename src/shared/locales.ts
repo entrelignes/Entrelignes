@@ -61,6 +61,7 @@ export interface MenuLocaleStrings {
   aboutAozora: string;
   donateAozora: string;
   aozoraGuidelines: string;
+  licences: string;
   checkUpdates: string;
   updateAvailableTitle: string;
   updateAvailableMsg: string; // uses {latest}, {current}
@@ -116,6 +117,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
     aboutAozora: '青空文庫とは',
     donateAozora: '青空文庫への寄付・支援（本の未来基金）',
     aozoraGuidelines: 'ファイル取り扱い規準（青空文庫）',
+    licences: 'ライセンスとクレジット…',
     checkUpdates: 'アップデートを確認...',
     updateAvailableTitle: '新しいバージョンがあります',
     updateAvailableMsg: 'Entrelignes v{latest} が公開されています（現在: v{current}）。ダウンロードページを開きますか？',
@@ -169,6 +171,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
     aboutAozora: 'About Aozora Bunko',
     donateAozora: 'Support / Donate to Aozora Bunko (Hon no Mirai Fund)',
     aozoraGuidelines: 'Aozora Bunko File Handling Guidelines',
+    licences: 'Licences and Credits…',
     checkUpdates: 'Check for Updates...',
     updateAvailableTitle: 'Update Available',
     updateAvailableMsg: 'Entrelignes v{latest} is now available (current: v{current}). Open the download page?',
@@ -222,6 +225,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
     aboutAozora: '关于青空文库',
     donateAozora: '支持与捐赠青空文库（书之未来基金）',
     aozoraGuidelines: '青空文库文件使用规范',
+    licences: '许可证与致谢…',
     checkUpdates: '检查更新...',
     updateAvailableTitle: '发现新版本',
     updateAvailableMsg: 'Entrelignes v{latest} 已发布（当前版本：v{current}）。是否打开下载页面？',
@@ -275,6 +279,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
     aboutAozora: '關於青空文庫',
     donateAozora: '支持與捐款給青空文庫（書之未來基金）',
     aozoraGuidelines: '青空文庫檔案使用規範',
+    licences: '授權條款與致謝…',
     checkUpdates: '檢查更新...',
     updateAvailableTitle: '發現新版本',
     updateAvailableMsg: 'Entrelignes v{latest} 已發佈（目前版本：v{current}）。是否開啟下載頁面？',
@@ -328,6 +333,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
     aboutAozora: '아오조라 문고란?',
     donateAozora: '아오조라 문고 후원/기부 (책의 미래 기금)',
     aozoraGuidelines: '아오조라 문고 파일 취급 기준',
+    licences: '라이선스 및 크레딧…',
     checkUpdates: '업데이트 확인...',
     updateAvailableTitle: '새 버전이 있습니다',
     updateAvailableMsg: 'Entrelignes v{latest} 버전이 출시되었습니다(현재: v{current}). 다운로드 페이지를 열까요?',
@@ -381,6 +387,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
     aboutAozora: 'À propos d’Aozora Bunko',
     donateAozora: 'Soutenir / Faire un don à Aozora Bunko (Hon no Mirai Fund)',
     aozoraGuidelines: 'Règles d’utilisation des fichiers Aozora Bunko',
+    licences: 'Licences et crédits…',
     checkUpdates: 'Rechercher des mises à jour...',
     updateAvailableTitle: 'Mise à jour disponible',
     updateAvailableMsg: 'Entrelignes v{latest} est disponible (actuelle : v{current}). Ouvrir la page de téléchargement ?',
@@ -434,6 +441,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
     aboutAozora: 'Acerca de Aozora Bunko',
     donateAozora: 'Apoyar / Donar a Aozora Bunko (Hon no Mirai Fund)',
     aozoraGuidelines: 'Normas de uso de archivos de Aozora Bunko',
+    licences: 'Licencias y créditos…',
     checkUpdates: 'Buscar actualizaciones...',
     updateAvailableTitle: 'Actualización disponible',
     updateAvailableMsg: 'Entrelignes v{latest} está disponible (actual: v{current}). ¿Abrir la página de descarga?',
@@ -487,6 +495,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
     aboutAozora: 'Über Aozora Bunko',
     donateAozora: 'Aozora Bunko unterstützen / spenden (Hon no Mirai Fund)',
     aozoraGuidelines: 'Aozora-Bunko-Richtlinien zur Dateinutzung',
+    licences: 'Lizenzen und Danksagung…',
     checkUpdates: 'Nach Updates suchen...',
     updateAvailableTitle: 'Update verfügbar',
     updateAvailableMsg: 'Entrelignes v{latest} ist verfügbar (aktuell: v{current}). Download-Seite öffnen?',
@@ -540,6 +549,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
     aboutAozora: 'Informazioni su Aozora Bunko',
     donateAozora: 'Sostieni / Dona ad Aozora Bunko (Hon no Mirai Fund)',
     aozoraGuidelines: 'Linee guida sui file di Aozora Bunko',
+    licences: 'Licenze e crediti…',
     checkUpdates: 'Verifica aggiornamenti...',
     updateAvailableTitle: 'Aggiornamento disponibile',
     updateAvailableMsg: 'Entrelignes v{latest} è disponibile (attuale: v{current}). Aprire la pagina di download?',
@@ -593,6 +603,7 @@ export const MENU_MESSAGES: Record<UiLocale, MenuLocaleStrings> = {
     aboutAozora: 'Sobre a Aozora Bunko',
     donateAozora: 'Apoiar / Doar para a Aozora Bunko (Hon no Mirai Fund)',
     aozoraGuidelines: 'Diretrizes de uso de arquivos da Aozora Bunko',
+    licences: 'Licenças e créditos…',
     checkUpdates: 'Verificar atualizações...',
     updateAvailableTitle: 'Atualização disponível',
     updateAvailableMsg: 'Entrelignes v{latest} está disponível (atual: v{current}). Abrir a página de download?',

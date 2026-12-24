@@ -2250,6 +2250,16 @@ function setupApplicationMenu() {
         },
         { type: 'separator' },
         {
+          label: m.licences,
+          click: () => {
+            void shell.openPath(
+              app.isPackaged
+                ? path.join(process.resourcesPath, 'THIRD-PARTY-NOTICES.txt')
+                : path.join(app.getAppPath(), 'dist-electron', 'THIRD-PARTY-NOTICES.txt'),
+            );
+          },
+        },
+        {
           label: m.checkUpdates,
           click: () => {
             void (async () => {

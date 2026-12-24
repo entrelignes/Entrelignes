@@ -16,8 +16,8 @@ import {
   checkEdgeTts,
   getEdgeTtsVoices,
   synthesizeEdgeTts,
-  transcodeMp3BufferToWav,
 } from './edgeTtsService';
+import { mp3BufferToWav } from './ffmpeg';
 import { checkGoogleTts, getGoogleTtsVoices, synthesizeGoogleTts } from './googleTtsService';
 import {
   ensureQwenServer,
@@ -839,7 +839,7 @@ async function synthesizeOpenRouterTts(
     return { audioBase64: raw.toString('base64'), mimeType: 'audio/wav' };
   }
   if (formatLower === 'mp3' || contentType.includes('mpeg') || contentType.includes('mp3')) {
-    const wav = await transcodeMp3BufferToWav(raw);
+    const wav = await mp3BufferToWav(raw);
     return { audioBase64: wav.toString('base64'), mimeType: 'audio/wav' };
   }
   if (
@@ -854,7 +854,7 @@ async function synthesizeOpenRouterTts(
   if (contentType.includes('wav')) {
     return { audioBase64: raw.toString('base64'), mimeType: 'audio/wav' };
   }
-  const wav = await transcodeMp3BufferToWav(raw);
+  const wav = await mp3BufferToWav(raw);
   return { audioBase64: wav.toString('base64'), mimeType: 'audio/wav' };
 }
 

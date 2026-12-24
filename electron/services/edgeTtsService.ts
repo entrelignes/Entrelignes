@@ -1,7 +1,6 @@
-import { spawn } from 'node:child_process';
-import ffmpegPath from 'ffmpeg-static';
 import { MsEdgeTTS, OUTPUT_FORMAT, type Voice } from 'msedge-tts';
 import type { SynthesizeRequest, SynthesizeResponse, TtsVoiceOption } from '../../src/shared/types';
+import { mp3BufferToWav } from './ffmpeg';
 
 const LOCALE_LABELS: Record<string, { label: string; priority: number }> = {
   'en-US': { label: '英語(米)', priority: 1 },
@@ -78,71 +77,6 @@ export function formatEdgeVoices(rawVoices: Voice[]): TtsVoiceOption[] {
       styleName: `${loc} / ${v.Gender}`,
       label: `[${loc}] ${shortDisplay}（${v.Gender}）`,
     };
-  });
-}
-
-export function transcodeMp3BufferToWav(mp3Buf: Buffer): Promise<Buffer> {
-  const bin = ffmpegPath ? ffmpegPath.replace(/app\.asar([/\\])/, 'app.asar.unpacked$1') : null;
-  if (!bin) {
-    return Promise.reject(new Error('同梱FFmpegバイナリが見つかりませんでした。'));
-  }
-
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      bin,
-      [
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-f',
-        'mp3',
-        '-i',
-        'pipe:0',
-        '-f',
-        'wav',
-        '-acodec',
-        'pcm_s16le',
-        '-ar',
-        '24000',
-        '-ac',
-        '1',
-        'pipe:1',
-      ],
-      { windowsHide: true },
-    );
-
-    const outChunks: Buffer[] = [];
-    let stderr = '';
-
-    // ffmpeg が固まったまま終わらない場合に備えた見張り（kill すれば close で失敗になる）
-    const watchdog = setTimeout(() => {
-      try {
-        child.kill();
-      } catch {
-        // 無視
-      }
-    }, 60_000);
-    child.stdout.on('data', (chunk: Buffer) => outChunks.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    child.on('error', (err) => {
-      clearTimeout(watchdog);
-      reject(err);
-    });
-    child.on('close', (code) => {
-      clearTimeout(watchdog);
-      if (code === 0 && outChunks.length > 0) {
-        resolve(Buffer.concat(outChunks));
-      } else {
-        reject(new Error(`Edge TTS WAV変換に失敗しました (code ${code}): ${stderr.slice(-300)}`));
-      }
-    });
-
-    // FFmpeg が先に終了しても、書き込みエラーでアプリが落ちないようにする（結果は close で判定）
-    child.stdin.on('error', () => {});
-    child.stdin.write(mp3Buf);
-    child.stdin.end();
   });
 }
 
@@ -242,7 +176,7 @@ async function synthesizeEdgeTtsOnce(req: SynthesizeRequest): Promise<Synthesize
       throw new Error('Edge TTS から空の音声が返されました。');
     }
 
-    const wavBuf = await transcodeMp3BufferToWav(mp3Buf);
+    const wavBuf = await mp3BufferToWav(mp3Buf, { label: 'Edge TTS' });
     return {
       audioBase64: wavBuf.toString('base64'),
       mimeType: 'audio/wav',

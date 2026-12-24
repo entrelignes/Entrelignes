@@ -1,6 +1,6 @@
-ENTRELIGNES - private test version
-==================================
-For Macs with an Apple chip (M1 or later). Please do not pass it on yet.
+ENTRELIGNES
+===========
+For Macs with an Apple chip (M1 or later). Free and open source.
 
 1. Drag Entrelignes onto the Applications folder.
 2. Open it from Applications. macOS says "Entrelignes" Not Opened.
@@ -14,14 +14,14 @@ For Macs with an Apple chip (M1 or later). Please do not pass it on yet.
    the large models.
 
 To remove it: drag Entrelignes from Applications to the Trash.
-Something wrong or unclear? Tell Benoit what you were doing, your Mac
-model and its memory (Apple menu > About This Mac).
+Something wrong or unclear? Please write what you were doing, your Mac
+model and its memory (Apple menu > About This Mac) here:
+https://github.com/benoitcollins/Entrelignes/issues
 
 
 FRANÇAIS
 --------
-Version d'essai privée, pour les Mac à puce Apple (M1 ou plus récente).
-Merci de ne pas la transmettre pour l'instant.
+Pour les Mac à puce Apple (M1 ou plus récente). Gratuit et open source.
 
 1. Faites glisser Entrelignes sur le dossier Applications.
 2. Ouvrez-la depuis Applications. macOS affiche : Élément « Entrelignes »
@@ -33,14 +33,14 @@ Merci de ne pas la transmettre pour l'instant.
    Avec 8 Go de mémoire, choisissez les voix en ligne et ne téléchargez
    pas les grands modèles.
 
-Un problème ? Dites à Benoit ce que vous faisiez, ainsi que le modèle et
-la mémoire de votre Mac (menu Pomme > À propos de ce Mac).
+Un problème ? Écrivez ce que vous faisiez, ainsi que le modèle et la
+mémoire de votre Mac (menu Pomme > À propos de ce Mac), à cette adresse :
+https://github.com/benoitcollins/Entrelignes/issues
 
 
 日本語
 ------
-非公開の試用版です。Appleチップ（M1以降）のMac用です。
-今はまだ、ほかの人に渡さないでください。
+Appleチップ（M1以降）のMac用です。無料のオープンソースソフトです。
 
 1. Entrelignesを「アプリケーション」フォルダへドラッグします。
 2. 「アプリケーション」から開きます。「“Entrelignes”は開いていません」と
@@ -53,4 +53,5 @@ la mémoire de votre Mac (menu Pomme > À propos de ce Mac).
    ダウンロードしないでください。
 
 問題があれば、何をしていたときか、Macの機種とメモリ（アップルメニュー >
-「このMacについて」）をBenoitに知らせてください。
+「このMacについて」）を次のページに書いてください。
+https://github.com/benoitcollins/Entrelignes/issues
