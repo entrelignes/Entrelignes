@@ -12,7 +12,13 @@ import { createSilenceWavBuffer, parseWavHeader } from './audiobookExporter';
 import {
   exportBookPackage,
   filterProjectForPackage,
-  importBookPackage, estimatePackageAudioSize, readPackageIdentity } from './bookPackageService';
+  importBookPackage,
+  estimatePackageAudioSize,
+  readPackageIdentity,
+  MAX_PACKAGE_AUDIO_ENTRY_BYTES,
+  MAX_PACKAGE_MANIFEST_BYTES,
+  MAX_PACKAGE_TOTAL_BYTES,
+} from './bookPackageService';
 import { MAX_NOTE_BYTES, readNotes, writeNote } from './bookNotesService';
 import { speechCacheKey } from './speechCache';
 
@@ -677,5 +683,64 @@ describe('bookPackageService', () => {
     expect(imported.id).toBe('fresh-id');
     expect(savedProjects[0].id).toBe('fresh-id');
     expect(savedProjects[0].document.id).toBe('fresh-id');
+  });
+
+  it('enforces generous package size limits and rejects oversized manifest or audio entries before inflating', async () => {
+    expect(MAX_PACKAGE_AUDIO_ENTRY_BYTES).toBe(50 * 1024 * 1024);
+    expect(MAX_PACKAGE_TOTAL_BYTES).toBe(4 * 1024 * 1024 * 1024);
+
+    const dir = await makeTempDir();
+    const project = makeProject();
+
+    const bigManifestPath = path.join(dir, 'big-manifest.elbook');
+    const zip1 = new AdmZip();
+    zip1.addFile('manifest.json', Buffer.alloc(MAX_PACKAGE_MANIFEST_BYTES + 1024, 0x20));
+    zip1.addFile('book.json', Buffer.from(JSON.stringify(project), 'utf8'));
+    zip1.writeZip(bigManifestPath);
+
+    await expect(
+      importBookPackage({
+        filePath: bigManifestPath,
+        libraryDir: await makeTempDir(),
+        cacheDir: await makeTempDir(),
+        existingIds: [],
+        save: async () => undefined,
+      }),
+    ).rejects.toThrow(/大きすぎ|size|limit/i);
+
+    const bigAudioPath = path.join(dir, 'big-audio.elbook');
+    const key = 'a'.repeat(32);
+    const zip2 = new AdmZip();
+    zip2.addFile(
+      'manifest.json',
+      Buffer.from(
+        JSON.stringify({
+          format: 'entrelignes-book-package',
+          version: 1,
+          createdAt: new Date().toISOString(),
+          appVersion: '1.2.3',
+          title: project.document.title,
+          author: project.document.author,
+          language: 'ja',
+          translatedLangs: [],
+          voice,
+          audio: [{ lineIndex: 0, key, file: `audio/${key}.mp3` }],
+        }),
+        'utf8',
+      ),
+    );
+    zip2.addFile('book.json', Buffer.from(JSON.stringify(project), 'utf8'));
+    zip2.addFile(`audio/${key}.mp3`, Buffer.alloc(MAX_PACKAGE_AUDIO_ENTRY_BYTES + 1024));
+    zip2.writeZip(bigAudioPath);
+
+    await expect(
+      importBookPackage({
+        filePath: bigAudioPath,
+        libraryDir: await makeTempDir(),
+        cacheDir: await makeTempDir(),
+        existingIds: [],
+        save: async () => undefined,
+      }),
+    ).rejects.toThrow(/大きすぎ|size|limit/i);
   });
 });

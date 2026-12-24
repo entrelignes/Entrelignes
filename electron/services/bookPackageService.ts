@@ -40,6 +40,11 @@ import {
   isValidBookImageFile,
   isValidImageBytesForFile,
 } from './bookImageStore';
+import {
+  SafeZipReader,
+  ZipEntryTooLargeError,
+  readZipEntrySync,
+} from './safeZipReader';
 
 export const PACKAGE_FORMAT = 'entrelignes-book-package';
 export const LEGACY_PACKAGE_FORMAT = 'aozoravoice-book-package';
@@ -48,6 +53,11 @@ export const ACCEPTED_PACKAGE_FORMATS: readonly string[] = [
   LEGACY_PACKAGE_FORMAT,
 ];
 export const PACKAGE_VERSION = 1;
+export const MAX_PACKAGE_MANIFEST_BYTES = 32 * 1024 * 1024;
+export const MAX_PACKAGE_BOOK_BYTES = 200 * 1024 * 1024;
+export const MAX_PACKAGE_AUDIO_ENTRY_BYTES = 50 * 1024 * 1024;
+export const MAX_PACKAGE_AUDIO_ENTRIES = 50_000;
+export const MAX_PACKAGE_TOTAL_BYTES = 4 * 1024 * 1024 * 1024;
 
 export interface PackageAudioItem {
   lineIndex: number;
@@ -448,237 +458,282 @@ export async function importBookPackage(opts: {
 }): Promise<BookPackageImportResult> {
   const { filePath, cacheDir, existingIds, save } = opts;
 
-  let zip: AdmZip;
+  let zip: SafeZipReader;
   try {
-    zip = new AdmZip(filePath);
+    zip = await SafeZipReader.open(filePath);
   } catch {
     throw new Error('パッケージファイルを開けませんでした。');
   }
 
-  for (const entry of zip.getEntries()) {
-    if (!isSafeZipEntryName(entry.entryName)) {
-      throw new Error(`不正なパスを含むパッケージです: ${entry.entryName}`);
-    }
-  }
-
-  const manifestEntry = zip.getEntry('manifest.json');
-  if (!manifestEntry) {
-    throw new Error('パッケージに manifest.json が含まれていません。');
-  }
-  let manifest: PackageManifest;
+  let tempDir: string | null = null;
   try {
-    manifest = JSON.parse(manifestEntry.getData().toString('utf8')) as PackageManifest;
-  } catch {
-    throw new Error('パッケージの manifest.json を読み込めませんでした。');
-  }
-  if (!isValidPackageManifest(manifest)) {
-    throw new Error('対応していないパッケージ形式またはバージョンです。');
-  }
-
-  const bookEntry = zip.getEntry('book.json');
-  if (!bookEntry) {
-    throw new Error('パッケージに book.json が含まれていません。');
-  }
-  let project: SavedBookProject;
-  try {
-    project = JSON.parse(bookEntry.getData().toString('utf8')) as SavedBookProject;
-  } catch {
-    throw new Error('パッケージの book.json を読み込めませんでした。');
-  }
-  if (
-    !project ||
-    typeof project !== 'object' ||
-    typeof project.id !== 'string' ||
-    !project.id.trim() ||
-    !project.document ||
-    !Array.isArray(project.document.lines)
-  ) {
-    throw new Error('パッケージの本データの形式が正しくありません。');
-  }
-
-  const safeBaseId = sanitizeId(project.id);
-  const existingSafeIds = new Set(
-    existingIds.map((item) => {
-      try {
-        return sanitizeId(item);
-      } catch {
-        return item;
+    let declaredTotalBytes = 0;
+    for (const entry of zip.entries) {
+      if (!isSafeZipEntryName(entry.entryName)) {
+        throw new Error(`不正なパスを含むパッケージです: ${entry.entryName}`);
       }
-    }),
-  );
-  const renamed = existingIds.includes(project.id) || existingSafeIds.has(safeBaseId);
-  const id = renamed ? `${safeBaseId}-import-${Date.now()}` : safeBaseId;
+      declaredTotalBytes += entry.uncompressedSize;
+      if (declaredTotalBytes > MAX_PACKAGE_TOTAL_BYTES) {
+        throw new Error('パッケージの合計サイズが大きすぎます（上限 4 GB）。');
+      }
+    }
 
-  const importedImages = new Map<string, Buffer>();
-  let totalImageBytes = 0;
-  for (const entry of zip.getEntries()) {
-    if (entry.isDirectory) continue;
-    const match = /^images\/([^/]+)$/.exec(entry.entryName);
-    if (!match) continue;
-    const file = match[1];
-    if (!isValidBookImageFile(file)) continue;
-    if (entry.header.size > MAX_BOOK_IMAGE_BYTES) continue;
-    let data: Buffer;
+    let totalExtractedBytes = 0;
+    const addExtractedBytes = (bytes: number) => {
+      totalExtractedBytes += bytes;
+      if (totalExtractedBytes > MAX_PACKAGE_TOTAL_BYTES) {
+        throw new Error('パッケージの合計サイズが大きすぎます（上限 4 GB）。');
+      }
+    };
+
+    const manifestEntry = zip.getEntry('manifest.json');
+    if (!manifestEntry || manifestEntry.isDirectory) {
+      throw new Error('パッケージに manifest.json が含まれていません。');
+    }
+    let manifestBuf: Buffer;
     try {
-      data = entry.getData();
+      manifestBuf = await zip.readEntryBuffer(manifestEntry, MAX_PACKAGE_MANIFEST_BYTES);
+    } catch (err) {
+      if (err instanceof ZipEntryTooLargeError) {
+        throw new Error('パッケージの manifest.json が大きすぎます。');
+      }
+      throw new Error('パッケージの manifest.json を読み込めませんでした。');
+    }
+    addExtractedBytes(manifestBuf.byteLength);
+    let manifest: PackageManifest;
+    try {
+      manifest = JSON.parse(manifestBuf.toString('utf8')) as PackageManifest;
     } catch {
-      continue;
+      throw new Error('パッケージの manifest.json を読み込めませんでした。');
     }
-    if (data.byteLength === 0 || data.byteLength > MAX_BOOK_IMAGE_BYTES) continue;
-    if (totalImageBytes + data.byteLength > MAX_BOOK_IMAGES_TOTAL_BYTES) break;
-    if (!isValidImageBytesForFile(data, file)) continue;
-    totalImageBytes += data.byteLength;
-    importedImages.set(file, data);
-  }
+    if (!isValidPackageManifest(manifest)) {
+      throw new Error('対応していないパッケージ形式またはバージョンです。');
+    }
 
-  if (importedImages.size > 0) {
-    let imagesDir: string;
-    if (opts.imagesDirFor) {
-      imagesDir = await opts.imagesDirFor(id);
-    } else if (opts.userDataDir) {
-      imagesDir = path.join(opts.userDataDir, 'book-images', sanitizeId(id));
-    } else if (opts.imagesDir) {
-      imagesDir = path.join(opts.imagesDir, sanitizeId(id));
-    } else if (path.basename(opts.libraryDir) === 'library') {
-      imagesDir = bookImagesDirFor(path.dirname(opts.libraryDir), id);
-    } else {
-      imagesDir = path.join(opts.libraryDir, 'book-images', sanitizeId(id));
+    const bookEntry = zip.getEntry('book.json');
+    if (!bookEntry || bookEntry.isDirectory) {
+      throw new Error('パッケージに book.json が含まれていません。');
     }
+    let bookBuf: Buffer;
     try {
-      await fs.mkdir(imagesDir, { recursive: true });
-      for (const [file, data] of importedImages) {
-        await fs.writeFile(path.join(imagesDir, file), data);
+      bookBuf = await zip.readEntryBuffer(bookEntry, MAX_PACKAGE_BOOK_BYTES);
+    } catch (err) {
+      if (err instanceof ZipEntryTooLargeError) {
+        throw new Error('パッケージの book.json が大きすぎます。');
       }
+      throw new Error('パッケージの book.json を読み込めませんでした。');
+    }
+    addExtractedBytes(bookBuf.byteLength);
+    let project: SavedBookProject;
+    try {
+      project = JSON.parse(bookBuf.toString('utf8')) as SavedBookProject;
     } catch {
-      // Picture storage failures must not fail the import.
+      throw new Error('パッケージの book.json を読み込めませんでした。');
     }
-  }
-
-  const sourceImages = Array.isArray(project.document.images) ? project.document.images : undefined;
-  const keptImages = sourceImages?.filter(
-    (image) =>
-      image &&
-      isValidBookImageFile(image.file) &&
-      Number.isInteger(image.beforeLine) &&
-      image.beforeLine >= 0 &&
-      importedImages.has(image.file),
-  );
-  const nextDocument: AozoraDocument = {
-    ...project.document,
-    id,
-  };
-  if (sourceImages) {
-    if (keptImages && keptImages.length > 0) nextDocument.images = keptImages;
-    else delete nextDocument.images;
-  }
-  // Always align both project.id and document.id with the safe imported id so saving later
-  // can never overwrite another book with a mismatched document.id.
-  const nextProject: SavedBookProject = {
-    ...project,
-    id,
-    document: nextDocument,
-  };
-  delete nextProject.lastLineIndex;
-  delete nextProject.revision;
-  delete nextProject.history;
-  await save(nextProject);
-
-  const noteEntries: Array<{ lang: string; text: string }> = [];
-  for (const entry of zip.getEntries()) {
-    if (entry.isDirectory) continue;
-    const match = /^notes\/([a-z]{2,3})\.md$/.exec(entry.entryName);
-    if (!match) continue;
-    const lang = match[1];
-    if (!isValidNoteLang(lang)) continue;
-    const data = entry.getData();
-    if (data.byteLength > MAX_NOTE_BYTES) continue;
-    const text = data.toString('utf8');
-    if (!text) continue;
-    noteEntries.push({ lang, text });
-  }
-  noteEntries.sort((a, b) => a.lang.localeCompare(b.lang));
-  if (noteEntries.length > 0) {
-    let notesDir: string;
-    if (opts.notesDirFor) {
-      notesDir = await opts.notesDirFor(id);
-    } else if (opts.notesDir) {
-      notesDir = opts.notesDir;
-    } else if (path.basename(opts.libraryDir) === 'library') {
-      notesDir = getInternalNotesDir(path.dirname(opts.libraryDir), id);
-    } else {
-      notesDir = path.join(opts.libraryDir, 'library-notes', sanitizeId(id));
+    if (
+      !project ||
+      typeof project !== 'object' ||
+      typeof project.id !== 'string' ||
+      !project.id.trim() ||
+      !project.document ||
+      !Array.isArray(project.document.lines)
+    ) {
+      throw new Error('パッケージの本データの形式が正しくありません。');
     }
-    for (const { lang, text } of noteEntries.slice(0, MAX_NOTE_FILES)) {
+
+    const safeBaseId = sanitizeId(project.id);
+    const existingSafeIds = new Set(
+      existingIds.map((item) => {
+        try {
+          return sanitizeId(item);
+        } catch {
+          return item;
+        }
+      }),
+    );
+    const renamed = existingIds.includes(project.id) || existingSafeIds.has(safeBaseId);
+    const id = renamed ? `${safeBaseId}-import-${Date.now()}` : safeBaseId;
+
+    const importedImages = new Map<string, Buffer>();
+    let totalImageBytes = 0;
+    for (const entry of zip.entries) {
+      if (entry.isDirectory) continue;
+      const match = /^images\/([^/]+)$/.exec(entry.entryName);
+      if (!match) continue;
+      const file = match[1];
+      if (!isValidBookImageFile(file)) continue;
+      if (entry.uncompressedSize > MAX_BOOK_IMAGE_BYTES) continue;
+      let data: Buffer;
       try {
-        await writeNote(notesDir, lang, text);
+        data = await zip.readEntryBuffer(entry, MAX_BOOK_IMAGE_BYTES);
       } catch {
-        // Ignore notes that cannot be stored.
+        continue;
+      }
+      if (data.byteLength === 0 || data.byteLength > MAX_BOOK_IMAGE_BYTES) continue;
+      if (totalImageBytes + data.byteLength > MAX_BOOK_IMAGES_TOTAL_BYTES) break;
+      if (!isValidImageBytesForFile(data, file)) continue;
+      addExtractedBytes(data.byteLength);
+      totalImageBytes += data.byteLength;
+      importedImages.set(file, data);
+    }
+
+    if (importedImages.size > 0) {
+      let imagesDir: string;
+      if (opts.imagesDirFor) {
+        imagesDir = await opts.imagesDirFor(id);
+      } else if (opts.userDataDir) {
+        imagesDir = path.join(opts.userDataDir, 'book-images', sanitizeId(id));
+      } else if (opts.imagesDir) {
+        imagesDir = path.join(opts.imagesDir, sanitizeId(id));
+      } else if (path.basename(opts.libraryDir) === 'library') {
+        imagesDir = bookImagesDirFor(path.dirname(opts.libraryDir), id);
+      } else {
+        imagesDir = path.join(opts.libraryDir, 'book-images', sanitizeId(id));
+      }
+      try {
+        await fs.mkdir(imagesDir, { recursive: true });
+        for (const [file, data] of importedImages) {
+          await fs.writeFile(path.join(imagesDir, file), data);
+        }
+      } catch {
+        // Picture storage failures must not fail the import.
       }
     }
-  }
 
-  if (opts.saveBookmarks) {
-    try {
-      const bookmarksEntry = zip.getEntry('bookmarks.json');
-      if (
-        bookmarksEntry &&
-        !bookmarksEntry.isDirectory &&
-        bookmarksEntry.header.size > 0 &&
-        bookmarksEntry.header.size <= MAX_PACKAGE_BOOKMARKS_BYTES
-      ) {
-        const data = bookmarksEntry.getData();
-        if (data.byteLength > 0 && data.byteLength <= MAX_PACKAGE_BOOKMARKS_BYTES) {
-          const parsed = JSON.parse(data.toString('utf8')) as {
-            version?: unknown;
-            bookmarks?: unknown;
-          };
-          if (
-            parsed &&
-            typeof parsed === 'object' &&
-            parsed.version === BOOKMARKS_VERSION &&
-            Array.isArray(parsed.bookmarks)
-          ) {
-            const now = new Date().toISOString();
-            const imported: Bookmark[] = [];
-            for (const raw of parsed.bookmarks.slice(0, MAX_PACKAGE_BOOKMARKS)) {
-              if (!raw || typeof raw !== 'object') continue;
-              const candidateInput = {
-                ...(raw as Record<string, unknown>),
-                machine:
-                  typeof (raw as Record<string, unknown>).machine === 'string'
-                    ? ((raw as Record<string, unknown>).machine as string)
-                    : '',
-              };
-              if (!isValidBookmark(candidateInput) || candidateInput.deleted) continue;
-              imported.push({
-                id: randomUUID(),
-                bookId: id,
-                bookTitle: project.document.title ?? '',
-                bookAuthor: project.document.author ?? '',
-                lineIndex: resolveBookmarkLine(candidateInput, project.document.lines),
-                excerpt: makeExcerpt(candidateInput.excerpt),
-                color: candidateInput.color,
-                ...(candidateInput.note ? { note: candidateInput.note } : {}),
-                createdAt: now,
-                updatedAt: now,
-                machine: '',
-              });
-            }
-            if (imported.length > 0) await opts.saveBookmarks(imported);
-          }
+    const sourceImages = Array.isArray(project.document.images) ? project.document.images : undefined;
+    const keptImages = sourceImages?.filter(
+      (image) =>
+        image &&
+        isValidBookImageFile(image.file) &&
+        Number.isInteger(image.beforeLine) &&
+        image.beforeLine >= 0 &&
+        importedImages.has(image.file),
+    );
+    const nextDocument: AozoraDocument = {
+      ...project.document,
+      id,
+    };
+    if (sourceImages) {
+      if (keptImages && keptImages.length > 0) nextDocument.images = keptImages;
+      else delete nextDocument.images;
+    }
+    // Always align both project.id and document.id with the safe imported id so saving later
+    // can never overwrite another book with a mismatched document.id.
+    const nextProject: SavedBookProject = {
+      ...project,
+      id,
+      document: nextDocument,
+    };
+    delete nextProject.lastLineIndex;
+    delete nextProject.revision;
+    delete nextProject.history;
+    await save(nextProject);
+
+    const noteEntries: Array<{ lang: string; text: string }> = [];
+    for (const entry of zip.entries) {
+      if (entry.isDirectory) continue;
+      const match = /^notes\/([a-z]{2,3})\.md$/.exec(entry.entryName);
+      if (!match) continue;
+      const lang = match[1];
+      if (!isValidNoteLang(lang)) continue;
+      if (entry.uncompressedSize > MAX_NOTE_BYTES) continue;
+      let data: Buffer;
+      try {
+        data = await zip.readEntryBuffer(entry, MAX_NOTE_BYTES);
+      } catch {
+        continue;
+      }
+      if (data.byteLength > MAX_NOTE_BYTES) continue;
+      addExtractedBytes(data.byteLength);
+      const text = data.toString('utf8');
+      if (!text) continue;
+      noteEntries.push({ lang, text });
+    }
+    noteEntries.sort((a, b) => a.lang.localeCompare(b.lang));
+    if (noteEntries.length > 0) {
+      let notesDir: string;
+      if (opts.notesDirFor) {
+        notesDir = await opts.notesDirFor(id);
+      } else if (opts.notesDir) {
+        notesDir = opts.notesDir;
+      } else if (path.basename(opts.libraryDir) === 'library') {
+        notesDir = getInternalNotesDir(path.dirname(opts.libraryDir), id);
+      } else {
+        notesDir = path.join(opts.libraryDir, 'library-notes', sanitizeId(id));
+      }
+      for (const { lang, text } of noteEntries.slice(0, MAX_NOTE_FILES)) {
+        try {
+          await writeNote(notesDir, lang, text);
+        } catch {
+          // Ignore notes that cannot be stored.
         }
       }
-    } catch {
-      // Ignore unreadable or invalid bookmarks payloads.
     }
-  }
 
-  const audio = Array.isArray(manifest.audio) ? manifest.audio : [];
-  const seenKeys = new Set<string>();
-  let audioFiles = 0;
-  let tempDir: string | null = null;
+    if (opts.saveBookmarks) {
+      try {
+        const bookmarksEntry = zip.getEntry('bookmarks.json');
+        if (
+          bookmarksEntry &&
+          !bookmarksEntry.isDirectory &&
+          bookmarksEntry.uncompressedSize > 0 &&
+          bookmarksEntry.uncompressedSize <= MAX_PACKAGE_BOOKMARKS_BYTES
+        ) {
+          const data = await zip.readEntryBuffer(bookmarksEntry, MAX_PACKAGE_BOOKMARKS_BYTES);
+          if (data.byteLength > 0 && data.byteLength <= MAX_PACKAGE_BOOKMARKS_BYTES) {
+            addExtractedBytes(data.byteLength);
+            const parsed = JSON.parse(data.toString('utf8')) as {
+              version?: unknown;
+              bookmarks?: unknown;
+            };
+            if (
+              parsed &&
+              typeof parsed === 'object' &&
+              parsed.version === BOOKMARKS_VERSION &&
+              Array.isArray(parsed.bookmarks)
+            ) {
+              const now = new Date().toISOString();
+              const imported: Bookmark[] = [];
+              for (const raw of parsed.bookmarks.slice(0, MAX_PACKAGE_BOOKMARKS)) {
+                if (!raw || typeof raw !== 'object') continue;
+                const candidateInput = {
+                  ...(raw as Record<string, unknown>),
+                  machine:
+                    typeof (raw as Record<string, unknown>).machine === 'string'
+                      ? ((raw as Record<string, unknown>).machine as string)
+                      : '',
+                };
+                if (!isValidBookmark(candidateInput) || candidateInput.deleted) continue;
+                imported.push({
+                  id: randomUUID(),
+                  bookId: id,
+                  bookTitle: project.document.title ?? '',
+                  bookAuthor: project.document.author ?? '',
+                  lineIndex: resolveBookmarkLine(candidateInput, project.document.lines),
+                  excerpt: makeExcerpt(candidateInput.excerpt),
+                  color: candidateInput.color,
+                  ...(candidateInput.note ? { note: candidateInput.note } : {}),
+                  createdAt: now,
+                  updatedAt: now,
+                  machine: '',
+                });
+              }
+              if (imported.length > 0) await opts.saveBookmarks(imported);
+            }
+          }
+        }
+      } catch {
+        // Ignore unreadable or invalid bookmarks payloads.
+      }
+    }
 
-  try {
+    const audio = Array.isArray(manifest.audio) ? manifest.audio : [];
+    if (audio.length > MAX_PACKAGE_AUDIO_ENTRIES) {
+      throw new Error('パッケージの音声ファイル数が上限を超えています。');
+    }
+    const seenKeys = new Set<string>();
+    let audioFiles = 0;
+
     for (const item of audio) {
       if (!item || typeof item.key !== 'string' || !isSafeCacheKey(item.key)) {
         throw new Error('パッケージの音声キーが不正です。');
@@ -703,8 +758,11 @@ export async function importBookPackage(opts: {
         throw new Error('パッケージの音声ファイルパスが不正です。');
       }
       const audioEntry = zip.getEntry(item.file);
-      if (!audioEntry) {
+      if (!audioEntry || audioEntry.isDirectory) {
         throw new Error(`パッケージに音声ファイルが含まれていません: ${item.file}`);
+      }
+      if (audioEntry.uncompressedSize > MAX_PACKAGE_AUDIO_ENTRY_BYTES) {
+        throw new Error(`パッケージの音声ファイルが大きすぎます: ${item.file}`);
       }
 
       if (!tempDir) {
@@ -713,34 +771,51 @@ export async function importBookPackage(opts: {
       }
       const mp3Path = path.join(tempDir, `${item.key}.mp3`);
       const wavOutPath = path.join(tempDir, `${item.key}.wav`);
-      await fs.writeFile(mp3Path, audioEntry.getData());
-      await decodeMp3ToWav(mp3Path, wavOutPath);
-      const wav = await fs.readFile(wavOutPath);
-      const tmpWav = `${wavPath}.${process.pid}.${Date.now()}.tmp`;
-      await fs.writeFile(tmpWav, wav);
       try {
-        await fs.rename(tmpWav, wavPath);
+        const extractedBytes = await zip.extractEntryToFile(
+          audioEntry,
+          mp3Path,
+          MAX_PACKAGE_AUDIO_ENTRY_BYTES,
+        );
+        addExtractedBytes(extractedBytes);
       } catch (err) {
-        await fs.unlink(tmpWav).catch(() => undefined);
+        if (err instanceof ZipEntryTooLargeError) {
+          throw new Error(`パッケージの音声ファイルが大きすぎます: ${item.file}`);
+        }
         throw err;
+      }
+      try {
+        await decodeMp3ToWav(mp3Path, wavOutPath);
+        const tmpWav = `${wavPath}.${process.pid}.${Date.now()}.tmp`;
+        await fs.copyFile(wavOutPath, tmpWav);
+        try {
+          await fs.rename(tmpWav, wavPath);
+        } catch (err) {
+          await fs.unlink(tmpWav).catch(() => undefined);
+          throw err;
+        }
+      } finally {
+        await fs.unlink(mp3Path).catch(() => undefined);
+        await fs.unlink(wavOutPath).catch(() => undefined);
       }
       audioFiles += 1;
     }
+
+    return { id, title: project.document.title, audioFiles, renamed };
   } finally {
+    await zip.close();
     if (tempDir) {
       await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
-
-  return { id, title: project.document.title, audioFiles, renamed };
 }
 
 /** Id and title of the book inside a package, without importing it. Null when unreadable. */
 export function readPackageIdentity(filePath: string): { id: string; title: string } | null {
   try {
-    const entry = new AdmZip(filePath).getEntry('book.json');
-    if (!entry) return null;
-    const project = JSON.parse(entry.getData().toString('utf8')) as SavedBookProject;
+    const data = readZipEntrySync(filePath, 'book.json', MAX_PACKAGE_BOOK_BYTES);
+    if (!data) return null;
+    const project = JSON.parse(data.toString('utf8')) as SavedBookProject;
     if (typeof project?.id !== 'string' || !project.id) return null;
     return { id: project.id, title: project.document?.title ?? '' };
   } catch {

@@ -94,4 +94,30 @@ describe('bookFileClassifier', () => {
     await fs.writeFile(file, 'placeholder');
     await expect(classifyBookFile(file)).rejects.toThrow(/Unsupported/);
   });
+
+  it('does not inflate an oversized manifest.json when classifying a .zip', async () => {
+    const dir = await makeTempDir();
+    const file = path.join(dir, 'bomb.zip');
+    const zip = new AdmZip();
+    const valid = JSON.stringify({
+      format: 'entrelignes-book-package',
+      version: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      appVersion: '1.0.0',
+      title: 'Test',
+      author: 'Author',
+      language: 'ja',
+      translatedLangs: [],
+      voice: {},
+      audio: [],
+    });
+    // Pad manifest with spaces to exceed 32 MB uncompressed while staying tiny compressed.
+    const hugeManifest = Buffer.concat([
+      Buffer.from(valid, 'utf8'),
+      Buffer.alloc(33 * 1024 * 1024, 0x20),
+    ]);
+    zip.addFile('manifest.json', hugeManifest);
+    zip.writeZip(file);
+    await expect(classifyBookFile(file)).resolves.toBe('document');
+  });
 });
