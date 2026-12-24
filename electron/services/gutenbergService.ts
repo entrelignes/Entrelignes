@@ -8,6 +8,7 @@ import type {
   GutenbergSearchQuery,
   GutenbergSearchResult,
 } from '../../src/shared/types';
+import { parseCsvRows } from './aozoraCatalogService';
 import { parseEpubBufferDetailed } from './epubLoader';
 import { writeConfiguredBookImages } from './bookImageStore';
 import { safeFetchResource } from './webPageLoader';
@@ -66,54 +67,6 @@ export function __setCatalogRowsForTest(rows: CatalogRow[]): void {
 
 function normalizeCatalogText(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-}
-
-function parseCsvRows(text: string): string[][] {
-  const input = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let inQuotes = false;
-  let atFieldStart = true;
-
-  for (let i = 0; i < input.length; i += 1) {
-    const ch = input[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (input[i + 1] === '"') {
-          field += '"';
-          i += 1;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += ch;
-      }
-    } else if (ch === '"' && atFieldStart) {
-      inQuotes = true;
-      atFieldStart = false;
-    } else if (ch === ',') {
-      row.push(field);
-      field = '';
-      atFieldStart = true;
-    } else if (ch === '\r' || ch === '\n') {
-      if (ch === '\r' && input[i + 1] === '\n') i += 1;
-      row.push(field);
-      field = '';
-      rows.push(row);
-      row = [];
-      atFieldStart = true;
-    } else {
-      field += ch;
-      atFieldStart = false;
-    }
-  }
-
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows;
 }
 
 function parseCatalogAuthor(raw: string): string {
