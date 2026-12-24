@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Package, X } from 'lucide-react';
 import type { BookAudioEstimate } from '@shared/types';
+import { resolveSharePackageOptions } from '@shared/sharePackageOptions';
 import { useI18n } from '../i18n';
 
 interface SharePackageModalProps {
@@ -73,7 +74,10 @@ export const SharePackageModal: React.FC<SharePackageModalProps> = ({
   const selectedLanguages = languages.filter((lang) => selected.has(lang));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <div
+      data-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div
         role="dialog"
         aria-modal="true"
@@ -184,12 +188,16 @@ export const SharePackageModal: React.FC<SharePackageModalProps> = ({
           <button
             type="button"
             onClick={() =>
-              onConfirm({
-                languages: selectedLanguages,
-                includeAudio,
-                includeNotes,
-                includeBookmarks: includeBookmarks && bookmarkCount > 0,
-              })
+              onConfirm(
+                resolveSharePackageOptions({
+                  languages: selectedLanguages,
+                  includeAudio,
+                  audioEstimate,
+                  includeNotes,
+                  includeBookmarks,
+                  bookmarkCount,
+                }),
+              )
             }
             className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500"
           >

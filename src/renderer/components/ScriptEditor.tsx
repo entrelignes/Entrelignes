@@ -4332,6 +4332,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
           <div
             role="dialog"
             aria-modal="true"
+            data-modal="true"
             className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-6"
             onClick={() => setPictureViewer(null)}
           >
