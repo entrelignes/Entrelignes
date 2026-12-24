@@ -33,4 +33,17 @@ describe('web-reader markdown', () => {
     expect(textOf(paragraph.children)).toContain('<script>x</script>');
     expect(textOf(paragraph.children)).toContain('![a](https://example.com/a.png)');
   });
+
+  it('handles pathological unclosed delimiters in linear time without stack overflow', () => {
+    const start = Date.now();
+    const deep = '*_'.repeat(5000);
+    const deepBlocks = parseMiniMarkdown(deep);
+    expect(deepBlocks).toHaveLength(1);
+    expect(textOf(deepBlocks[0].children).length).toBeGreaterThan(0);
+
+    const alternating = '**a*b_c'.repeat(200);
+    const blocks = parseMiniMarkdown(alternating);
+    expect(blocks).toHaveLength(1);
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
 });

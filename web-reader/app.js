@@ -1516,6 +1516,7 @@ function renderReading() {
   });
   const hasNotes = noteLangs.length > 0;
   let notesSheet = null;
+  let renderNoteIfNeeded = null;
   const notesBtn = hasNotes
     ? h('button', {
         class: 'btn ghost notes-btn',
@@ -1526,9 +1527,12 @@ function renderReading() {
         on: {
           click: () => {
             s.notesOpen = !s.notesOpen;
+            if (s.notesOpen) {
+              renderNoteIfNeeded?.();
+              setBookmarkSheetOpen(s, false);
+            }
             if (notesSheet) notesSheet.hidden = !s.notesOpen;
             notesBtn.setAttribute('aria-expanded', String(!!s.notesOpen));
-            if (s.notesOpen) setBookmarkSheetOpen(s, false);
           },
         },
       })
@@ -1763,8 +1767,14 @@ function renderReading() {
       tabsEl,
       contentEl,
     );
+    let notesRendered = false;
+    renderNoteIfNeeded = () => {
+      if (notesRendered) return;
+      notesRendered = true;
+      renderNote();
+    };
     notesSheet.hidden = !s.notesOpen;
-    renderNote();
+    if (s.notesOpen) renderNoteIfNeeded();
   }
   s.notesSheet = notesSheet;
 
