@@ -54,6 +54,7 @@ import {
 import { getLocalizedCharacterName } from '@shared/ttsEngineLocales';
 import { computeVocabLevel } from '@shared/vocabLevel';
 import { bookLanguage, isJapaneseBook } from '@shared/bookLanguage';
+import { areScriptLineCardPropsEqual } from '@shared/scriptLineCardMemo';
 import {
   availableTranslations,
   moveShown,
@@ -763,11 +764,16 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }
   };
 
-  const handleBookmarkClick = (lineIndex: number) => {
+  const handleBookmarkClickImpl = (lineIndex: number) => {
     const existing = findBookmarkAtLine(lineIndex);
     if (existing) openBookmarkPopover(existing, lineIndex);
     else void addBookmarkAtLine(lineIndex);
   };
+  const handleBookmarkClickRef = useRef(handleBookmarkClickImpl);
+  handleBookmarkClickRef.current = handleBookmarkClickImpl;
+  const handleBookmarkClick = React.useCallback((lineIndex: number) => {
+    handleBookmarkClickRef.current(lineIndex);
+  }, []);
 
   const saveBookmarkPopover = async () => {
     if (!bookmarkPopover || !onSaveBookmark) return;
@@ -4955,37 +4961,7 @@ const ScriptLineCard = React.memo<ScriptLineCardProps>(
       </div>
     );
   },
-  (prev, next) =>
-    prev.lite === next.lite &&
-    prev.bookmark === next.bookmark &&
-    prev.isHighlighted === next.isHighlighted &&
-    prev.bookmarkPopover === next.bookmarkPopover &&
-    prev.liteSize === next.liteSize &&
-    prev.line === next.line &&
-    prev.dictionary === next.dictionary &&
-    prev.preparedDictionary === next.preparedDictionary &&
-    prev.tokens === next.tokens &&
-    prev.characters === next.characters &&
-    prev.characterEntry === next.characterEntry &&
-    prev.displaySettings === next.displaySettings &&
-    prev.fontPx === next.fontPx &&
-    prev.translationCssFont === next.translationCssFont &&
-    prev.isPlaying === next.isPlaying &&
-    // 数字ボタンの残り回数（カウントダウン）と回数設定の変更も描き直す
-    prev.practiceMode === next.practiceMode &&
-    prev.practiceRemaining === next.practiceRemaining &&
-    prev.practicePause === next.practicePause &&
-    prev.onPlayLineRepeat === next.onPlayLineRepeat &&
-    prev.isSynthesizing === next.isSynthesizing &&
-    prev.isFindActive === next.isFindActive &&
-    prev.isFindMatched === next.isFindMatched &&
-    prev.shownLangs === next.shownLangs &&
-    prev.translatingLangs === next.translatingLangs &&
-    prev.editingTranslationLang === next.editingTranslationLang &&
-    prev.isEditingReading === next.isEditingReading &&
-    prev.readingDraft === next.readingDraft &&
-    prev.isEditingTranslation === next.isEditingTranslation &&
-    prev.translationDraft === next.translationDraft,
+  areScriptLineCardPropsEqual,
 );
 
 const MorphemeReadingView = React.memo<{
