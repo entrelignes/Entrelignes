@@ -9,6 +9,7 @@ import {
   ipcMain,
   Menu,
   screen,
+  session,
   shell,
   type MenuItemConstructorOptions,
   type WebContents,
@@ -200,6 +201,8 @@ import { listPlamoModels } from './services/plamoService';
 import { hasUsableSpeech, synthesizeWithDiskCache } from './services/speechCache';
 import { checkForAppUpdate } from './services/updateService';
 import {
+  applyRendererCspHeader,
+  buildRendererCsp,
   buildWindowWebPreferences,
   isAllowedAppUrl,
   isSafeFolderToOpen,
@@ -2391,6 +2394,12 @@ app.whenReady().then(() => {
   initMorphemeCachePersistence(userDataDir, (message) => diagLog(message));
   currentZoomPercent = loadSavedZoomPercent();
   setupApplicationMenu();
+  const rendererCsp = buildRendererCsp({ isDev, devOrigin: 'http://localhost:5173' });
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: applyRendererCspHeader(details.responseHeaders, rendererCsp),
+    });
+  });
   registerIpcHandlers();
   createWindow();
 

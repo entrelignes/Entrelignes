@@ -4,6 +4,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  applyRendererCspHeader,
+  buildRendererCsp,
   buildWindowWebPreferences,
   isAllowedAppUrl,
   isMacBundlePath,
@@ -89,5 +91,54 @@ describe('windowSecurity - buildWindowWebPreferences', () => {
       nodeIntegration: false,
       sandbox: true,
     });
+  });
+});
+
+describe('windowSecurity - renderer CSP (#9)', () => {
+  it('builds a strict production CSP allowing only self, inline styles, data/blob images & audio, and no fetch', () => {
+    const headerCsp = buildRendererCsp({ isDev: false });
+    expect(headerCsp).toContain("default-src 'self'");
+    expect(headerCsp).toContain("script-src 'self'");
+    expect(headerCsp).not.toContain("script-src 'self' 'unsafe-inline'");
+    expect(headerCsp).not.toContain('unsafe-eval');
+    expect(headerCsp).toContain("style-src 'self' 'unsafe-inline'");
+    expect(headerCsp).toContain("img-src 'self' data: blob:");
+    expect(headerCsp).toContain("media-src 'self' blob: data:");
+    expect(headerCsp).toContain("font-src 'self' data:");
+    expect(headerCsp).toContain("connect-src 'none'");
+    expect(headerCsp).toContain("object-src 'none'");
+    expect(headerCsp).toContain("base-uri 'none'");
+    expect(headerCsp).toContain("form-action 'none'");
+    expect(headerCsp).toContain("frame-src 'none'");
+    expect(headerCsp).toContain("frame-ancestors 'none'");
+    expect(headerCsp).not.toMatch(/https?:|ws:|wss:|\*/);
+
+    const metaCsp = buildRendererCsp({ isDev: false, forMeta: true });
+    expect(metaCsp).toContain("script-src 'self'");
+    expect(metaCsp).toContain("connect-src 'none'");
+    expect(metaCsp).not.toContain('frame-ancestors');
+  });
+
+  it('builds a development CSP that allows Vite dev server scripts and HMR WebSocket', () => {
+    const devCsp = buildRendererCsp({ isDev: true, devOrigin: 'http://localhost:5173' });
+    expect(devCsp).toContain("script-src 'self' 'unsafe-inline'");
+    expect(devCsp).toContain("connect-src 'self' http://localhost:5173 ws://localhost:5173");
+    expect(devCsp).toContain("img-src 'self' data: blob:");
+    expect(devCsp).toContain("media-src 'self' blob: data:");
+    expect(devCsp).toContain("object-src 'none'");
+    expect(devCsp).toContain("base-uri 'none'");
+  });
+
+  it('replaces any existing CSP header cleanly regardless of casing', () => {
+    const updated = applyRendererCspHeader(
+      {
+        'Content-Type': ['text/html'],
+        'content-security-policy': ["default-src *"],
+      },
+      "default-src 'self'",
+    );
+    expect(updated['content-security-policy']).toBeUndefined();
+    expect(updated['Content-Security-Policy']).toEqual(["default-src 'self'"]);
+    expect(updated['Content-Type']).toEqual(['text/html']);
   });
 });
