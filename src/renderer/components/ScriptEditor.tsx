@@ -109,6 +109,8 @@ import { BookNotesPanel } from './BookNotesPanel';
 import type { PendingNoteDraft } from '@shared/noteDraft';
 import { BookmarksPanel } from './BookmarksPanel';
 import { scrollToRow } from '../scrollToRow';
+import { onNextFrameOrTimer } from '@shared/frameOrTimer';
+import { firstVisibleLine } from '@shared/visibleLine';
 import { displayedAuthor } from '../authorDisplay';
 import { JapaneseGlossContext } from '../japaneseGlossContext';
 import { hoverGlossPreference } from '@shared/hoverGloss';
@@ -140,6 +142,8 @@ interface ScriptEditorProps {
   onSaveBookmark?: (bookmark: Bookmark) => Promise<Bookmark> | void;
   onDeleteBookmark?: (id: string) => void;
   onGoToLine?: (lineIndex: number) => void;
+  /** The reader scrolled by hand, without sound, and stopped with this line at the top. */
+  onScrolledToLine?: (lineIndex: number) => void;
   onRefreshBookmarks?: () => void;
   lineRequest?: { bookId: string; lineIndex: number; nonce: number } | null;
   characters: CastCharacter[];
@@ -271,6 +275,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   onSaveBookmark,
   onDeleteBookmark,
   onGoToLine,
+  onScrolledToLine,
   onRefreshBookmarks,
   lineRequest = null,
   characters,
@@ -1129,7 +1134,7 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
 
     const yieldToBrowser = () =>
       new Promise<void>((resolve) => {
-        window.requestAnimationFrame(() => {
+        onNextFrameOrTimer(() => {
           window.setTimeout(resolve, 16);
         });
       });
@@ -1259,6 +1264,68 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     }, 80);
     return () => window.clearTimeout(timer);
   }, [document, bookmarkIndex]);
+
+  // Reading by scrolling, without sound: remember the line at the top once the page rests.
+  // Only for scrolling done by hand, and never while listening, where the voice sets the place.
+  const rememberScrollRef = useRef<() => void>(() => {});
+  rememberScrollRef.current = () => {
+    if (!document || !scrollRoot || !onScrolledToLine) return;
+    if (isContinuousPlaying || isPaused || playingIndex !== null || synthesizingIndex !== null) return;
+    if (findOpen) return;
+    const view = scrollRoot.getBoundingClientRect();
+    const size = isVerticalLayout ? view.width : view.height;
+    const atEnd = isVerticalLayout
+      ? Math.abs(scrollRoot.scrollLeft) + scrollRoot.clientWidth >= scrollRoot.scrollWidth - 4
+      : scrollRoot.scrollTop + scrollRoot.clientHeight >= scrollRoot.scrollHeight - 4;
+    const line = atEnd
+      ? document.lines.length - 1
+      : firstVisibleLine(
+          document.lines.length,
+          (index) => {
+            const rect = lineRefs.current[index]?.getBoundingClientRect();
+            if (!rect) return null;
+            return isVerticalLayout ? -rect.right : rect.top;
+          },
+          isVerticalLayout ? -view.right : view.top,
+          size,
+        );
+    if (line === null) return;
+    scrollRestoredDocIdRef.current = document.id;
+    onScrolledToLine(line);
+  };
+  useEffect(() => {
+    if (!scrollRoot) return;
+    let byHandAt = 0;
+    let timer: number | null = null;
+    const byHand = () => {
+      byHandAt = Date.now();
+    };
+    const onScroll = () => {
+      if (Date.now() - byHandAt > 1500) return;
+      byHand();
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        rememberScrollRef.current();
+      }, 1200);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (['PageDown', 'PageUp', 'Home', 'End'].includes(e.key)) byHand();
+    };
+    scrollRoot.addEventListener('wheel', byHand, { passive: true });
+    scrollRoot.addEventListener('touchmove', byHand, { passive: true });
+    scrollRoot.addEventListener('pointerdown', byHand);
+    scrollRoot.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('keydown', onKey);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      scrollRoot.removeEventListener('wheel', byHand);
+      scrollRoot.removeEventListener('touchmove', byHand);
+      scrollRoot.removeEventListener('pointerdown', byHand);
+      scrollRoot.removeEventListener('scroll', onScroll);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [scrollRoot, document?.id]);
 
   useEffect(() => {
     if (!document || !lineRequest || lineRequest.bookId !== document.id) return;

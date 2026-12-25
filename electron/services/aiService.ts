@@ -725,7 +725,7 @@ async function callLocalOpenAiJson(
     targetModel = check.models[0];
   }
 
-  const sendReq = async (useJsonFormat: boolean) => {
+  const sendReq = async (useJsonFormat: boolean, withoutThinking: boolean) => {
     const body: Record<string, unknown> = {
       model: targetModel,
       temperature: 0.2,
@@ -738,6 +738,10 @@ async function callLocalOpenAiJson(
     if (useJsonFormat) {
       body.response_format = { type: 'json_object' };
     }
+    if (withoutThinking) {
+      // Reasoning models otherwise think before every few lines (about ten times slower).
+      body.reasoning_effort = 'none';
+    }
     return fetchWithRetry(
       endpoint,
       {
@@ -749,9 +753,13 @@ async function callLocalOpenAiJson(
     );
   };
 
-  let res = await sendReq(true);
+  // Some servers refuse one of the two options: leave them out one after the other.
+  let res = await sendReq(true, true);
   if (res.status === 400 || res.status === 422) {
-    res = await sendReq(false);
+    res = await sendReq(true, false);
+  }
+  if (res.status === 400 || res.status === 422) {
+    res = await sendReq(false, false);
   }
 
   if (!res.ok) {

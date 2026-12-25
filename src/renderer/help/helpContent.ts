@@ -379,7 +379,7 @@ const EN_TOPICS: HelpTopic[] = [
       {
         heading: 'Reading positions',
         paragraphs: [
-          'Each Mac remembers its own reading position in a positions file inside the book folder. When you open a book, Entrelignes uses the most recent position from any Mac, so you can continue where you stopped on another machine.',
+          'Entrelignes remembers the line you are listening to or, when you read without sound, the line at the top of the page. Each Mac keeps its own reading position in a positions file inside the book folder. When you open a book, Entrelignes uses the most recent position from any Mac, so you can continue where you stopped on another machine.',
         ],
       },
     ],
@@ -853,7 +853,7 @@ const FR_TOPICS: HelpTopic[] = [
       {
         heading: 'Positions de lecture',
         paragraphs: [
-          'Chaque Mac retient sa propre position de lecture dans un fichier positions du dossier du livre. À l’ouverture, Entrelignes utilise la position la plus récente de tous les Mac, ce qui permet de reprendre là où vous vous êtes arrêté sur une autre machine.',
+          'Entrelignes retient la ligne que vous écoutez ou, quand vous lisez sans le son, la ligne en haut de la page. Chaque Mac garde sa propre position de lecture dans un fichier positions du dossier du livre. À l’ouverture, Entrelignes utilise la position la plus récente de tous les Mac, ce qui permet de reprendre là où vous vous êtes arrêté sur une autre machine.',
         ],
       },
     ],
@@ -1325,7 +1325,7 @@ const JA_TOPICS: HelpTopic[] = [
       {
         heading: '読書位置',
         paragraphs: [
-          '各Macは本フォルダ内の位置ファイルに自分の読書位置を記憶します。本を開くと、どのMacの位置でも最も新しいものが使われるので、別のMacで止めた場所から続けられます。',
+          '聞いている行、または音声なしで読んでいるときは画面のいちばん上の行を記憶します。各Macは本フォルダ内の位置ファイルに自分の読書位置を記憶します。本を開くと、どのMacの位置でも最も新しいものが使われるので、別のMacで止めた場所から続けられます。',
         ],
       },
     ],

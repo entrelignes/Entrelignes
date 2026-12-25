@@ -113,6 +113,7 @@ import {
 } from '@shared/repeatPractice';
 import { normalizeTheme } from './themes';
 import { findFurtherPosition } from '@shared/bookmarks';
+import { onNextFrameOrTimer } from '@shared/frameOrTimer';
 import { bookVoiceChanged, isPlaybackSpeed, voiceSettingsForBook } from '@shared/bookVoice';
 import { mergeProjects, sameContent } from '@shared/bookMerge';
 import { archiveReplacedTranslations, finishReplaceTranslation } from '@shared/bookVersions';
@@ -771,7 +772,7 @@ export default function App() {
   const jobTranslatedSetsRef = useRef<Map<string, Set<number>>>(new Map());
   const pendingPartialsRef = useRef<Map<string, Record<number, string>>>(new Map());
   const pendingPartialsBookIdRef = useRef<string | null>(null);
-  const partialFlushHandleRef = useRef<number | null>(null);
+  const partialFlushHandleRef = useRef<(() => void) | null>(null);
   const activeBookJobPromiseRef = useRef<Promise<unknown> | null>(null);
   const stoppedByLeaveRef = useRef(false);
   const autosaveRunningRef = useRef(false);
@@ -1549,6 +1550,29 @@ export default function App() {
     [recordReadingPosition],
   );
 
+  // Someone who reads by scrolling, without sound, must find the place again too.
+  const furtherPositionRef = useRef(furtherPosition);
+  furtherPositionRef.current = furtherPosition;
+  const rememberScrolledLine = useCallback(
+    (index: number) => {
+      const from = bookmarkIndexRef.current;
+      if (from === index) return;
+      recordReadingPosition(index);
+      const further = furtherPositionRef.current;
+      if (further && index >= further.lastLineIndex) {
+        setFurtherPosition(null);
+      } else if (!further && from !== null && from > index + 30) {
+        setFurtherPosition({
+          machine: '',
+          lastLineIndex: from,
+          updatedAt: new Date().toISOString(),
+          isThisMac: true,
+        });
+      }
+    },
+    [recordReadingPosition],
+  );
+
   const refreshCurrentBookmarks = useCallback(async (): Promise<void> => {
     const docId = documentRef.current?.id;
     if (!docId) {
@@ -1601,10 +1625,7 @@ export default function App() {
   const flushPendingPartialsRef = useRef<() => boolean>(() => false);
   const flushPendingPartials = useCallback((): boolean => {
     if (partialFlushHandleRef.current !== null) {
-      if (typeof window.cancelAnimationFrame === 'function') {
-        window.cancelAnimationFrame(partialFlushHandleRef.current);
-      }
-      window.clearTimeout(partialFlushHandleRef.current);
+      partialFlushHandleRef.current();
       partialFlushHandleRef.current = null;
     }
     const pending = pendingPartialsRef.current;
@@ -1689,17 +1710,10 @@ export default function App() {
       const previous = pending.get(lang) ?? {};
       pending.set(lang, { ...previous, ...partial });
       if (partialFlushHandleRef.current !== null) return;
-      if (typeof window.requestAnimationFrame === 'function') {
-        partialFlushHandleRef.current = window.requestAnimationFrame(() => {
-          partialFlushHandleRef.current = null;
-          flushPendingPartials();
-        });
-      } else {
-        partialFlushHandleRef.current = window.setTimeout(() => {
-          partialFlushHandleRef.current = null;
-          flushPendingPartials();
-        }, 300);
-      }
+      partialFlushHandleRef.current = onNextFrameOrTimer(() => {
+        partialFlushHandleRef.current = null;
+        flushPendingPartials();
+      });
     },
     [flushPendingPartials],
   );
@@ -2041,10 +2055,7 @@ export default function App() {
     return () => {
       unsubscribeAi();
       if (partialFlushHandleRef.current !== null) {
-        if (typeof window.cancelAnimationFrame === 'function') {
-          window.cancelAnimationFrame(partialFlushHandleRef.current);
-        }
-        window.clearTimeout(partialFlushHandleRef.current);
+        partialFlushHandleRef.current();
         partialFlushHandleRef.current = null;
       }
       shortAudioRef.current?.stop();
@@ -5065,6 +5076,7 @@ export default function App() {
           onSaveBookmark={handleSaveBookmark}
           onDeleteBookmark={(id) => void handleDeleteBookmark(id)}
           onGoToLine={jumpToLine}
+          onScrolledToLine={rememberScrolledLine}
           onRefreshBookmarks={() => void refreshCurrentBookmarks()}
           lineRequest={pendingLineRequest}
           characters={characters}
