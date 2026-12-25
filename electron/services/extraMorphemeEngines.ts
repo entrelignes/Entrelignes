@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
+import { assertSha256 } from './verifiedDownload';
 import type {
   MorphemeDownloadProgress,
   MorphemeEngineStatusItem,
@@ -13,6 +14,24 @@ export const VIBRATO_UNIDIC_CWJ_URL =
 
 export const LINDERA_VERSION = '7.3.0';
 export const LINDERA_UNIDIC_CWJ_URL = `https://github.com/lindera/lindera/releases/download/v${LINDERA_VERSION}/lindera-unidic-cwj-${LINDERA_VERSION}.zip`;
+
+/** Published by GitHub for the release files ("digest"). To update with LINDERA_VERSION. */
+const LINDERA_SHA256: Record<string, string> = {
+  'lindera-aarch64-apple-darwin': '1918a7b756cd091d5485472da00a59f48a2b5f26c52c3cbb43d2d3baaab9b6b8',
+  'lindera-x86_64-apple-darwin': '01f2834afe6892a853ab3e6283252f324b2ed35a912aa918c96e4a28607c086a',
+  'lindera-aarch64-pc-windows-msvc': '486eda03d98df6fba699ef79aa107f4354b737476bb9958777aa1bf7188f132c',
+  'lindera-x86_64-pc-windows-msvc': '629701e9720fe972792bc264ee2ff9821e62c943fb52ecab29a205e1b467814b',
+  'lindera-aarch64-unknown-linux-gnu': '59001b18eab49bf9b7b20602b421f36ec594a09241a87b66134c34b2df695ce7',
+  'lindera-x86_64-unknown-linux-gnu': 'ebc67d933a4b870a2818de5cd602f3b60b97b7b00eb567367d8120859169afc9',
+  'lindera-unidic-cwj': 'e11af9ea9a92dd64209d365d3c6ecb45a899c5dbe599f2b7b720ff89f5204c97',
+};
+
+export function linderaSha256(url: string): string {
+  const name = path.posix.basename(url).replace(`-${LINDERA_VERSION}.zip`, '');
+  const sha256 = LINDERA_SHA256[name];
+  if (!sha256) throw new Error(`No checksum is known for ${name}.`);
+  return sha256;
+}
 
 export function getLinderaBinaryDownloadUrl(): string | null {
   if (process.platform === 'win32') {
@@ -1068,6 +1087,7 @@ export async function installExtraMorphemeEngine(
             onProgress,
             [0, 25],
           );
+          await assertSha256(binZip, linderaSha256(binUrl), 'Lindera');
           onProgress?.({
             engine: 'lindera',
             phase: 'extracting',
@@ -1100,6 +1120,7 @@ export async function installExtraMorphemeEngine(
             onProgress,
             [30, 90],
           );
+          await assertSha256(dictZip, linderaSha256(LINDERA_UNIDIC_CWJ_URL), 'Lindera UniDic-CWJ');
           onProgress?.({
             engine: 'lindera',
             phase: 'extracting',
@@ -1154,7 +1175,7 @@ export async function installExtraMorphemeEngine(
       await new Promise<void>((resolve, reject) => {
         const child = spawn(
           py.command,
-          [...py.prefixArgs, '-m', 'pip', 'install', '-U', 'ginza', 'ja-ginza-electra'],
+          [...py.prefixArgs, '-m', 'pip', 'install', 'ginza==5.3.1', 'ja-ginza-electra==5.3.1'],
           { windowsHide: true },
         );
         activeInstallChild = child;

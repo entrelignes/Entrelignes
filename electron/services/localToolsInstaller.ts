@@ -13,6 +13,7 @@ import type {
   QwenModelId,
 } from '../../src/shared/types';
 import { ensureQwenServer, synthesizeQwenLocal } from './qwenLocalService';
+import { installUv, MLX_AUDIO_REQUIREMENT } from './verifiedDownload';
 
 export const OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
 export const OLLAMA_DOWNLOAD_URL = 'https://ollama.com/download';
@@ -526,17 +527,13 @@ export async function installLocalVoice(
           message: 'Installing uv (no admin password needed)…',
           ...(log.logPath ? { logPath: log.logPath } : {}),
         });
-        const code = await runLoggedCommand(
-          'sh',
-          ['-c', 'curl -LsSf https://astral.sh/uv/install.sh | sh'],
-          { env, log },
-        );
+        await installUv({ homeDir: home, signal: controller.signal });
         if (controller.signal.aborted) {
           log.append('cancelled');
           return cancelledResult(log.logPath || undefined);
         }
-        if (code !== 0 || !(await pathExists(uvPath))) {
-          const message = `uv installation failed (exit code ${code}).`;
+        if (!(await pathExists(uvPath))) {
+          const message = 'uv installation failed.';
           log.append(message);
           return { ok: false, error: message, ...(log.logPath ? { logPath: log.logPath } : {}) };
         }
@@ -564,7 +561,7 @@ export async function installLocalVoice(
         });
         const code = await runLoggedCommand(
           uvPath,
-          ['tool', 'install', 'mlx-audio[tts,server]'],
+          ['tool', 'install', MLX_AUDIO_REQUIREMENT],
           { env, log },
         );
         if (controller.signal.aborted) {
