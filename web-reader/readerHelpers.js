@@ -19,7 +19,8 @@ export function resolveEndedAudioPos(session) {
 
 export function shouldSyncExternalPause(session, audio) {
   if (!session || !audio) return false;
-  return Boolean(session.isPlaying && !audio.ended && !session.practicePause);
+  // The event comes late: when a new line has already started, the sound is not paused any more.
+  return Boolean(session.isPlaying && audio.paused && !audio.ended && !session.practicePause);
 }
 
 export function shouldSyncExternalPlay(session) {

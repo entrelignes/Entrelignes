@@ -32,10 +32,13 @@ describe('web-reader playback & import helpers (#58)', () => {
   });
 
   it('syncs external headphone/lock-screen pause and play events without interfering with practice pause or ended', () => {
-    expect(shouldSyncExternalPause({ isPlaying: true, practicePause: null }, { ended: false })).toBe(true);
-    expect(shouldSyncExternalPause({ isPlaying: true, practicePause: null }, { ended: true })).toBe(false);
-    expect(shouldSyncExternalPause({ isPlaying: true, practicePause: { pos: 1 } }, { ended: false })).toBe(false);
-    expect(shouldSyncExternalPause({ isPlaying: false, practicePause: null }, { ended: false })).toBe(false);
+    expect(shouldSyncExternalPause({ isPlaying: true, practicePause: null }, { paused: true, ended: false })).toBe(true);
+    expect(shouldSyncExternalPause({ isPlaying: true, practicePause: null }, { paused: true, ended: true })).toBe(false);
+    expect(shouldSyncExternalPause({ isPlaying: true, practicePause: { pos: 1 } }, { paused: true, ended: false })).toBe(false);
+    expect(shouldSyncExternalPause({ isPlaying: false, practicePause: null }, { paused: true, ended: false })).toBe(false);
+
+    // A pause event that arrives after the next line has started must not show the player as paused.
+    expect(shouldSyncExternalPause({ isPlaying: true, practicePause: null }, { paused: false, ended: false })).toBe(false);
 
     expect(shouldSyncExternalPlay({ isPlaying: false, practicePause: null })).toBe(true);
     expect(shouldSyncExternalPlay({ isPlaying: true, practicePause: null })).toBe(false);

@@ -45,7 +45,8 @@ self.addEventListener('fetch', (event) => {
         const cache = await caches.open(CACHE_NAME);
         try {
           const fresh = await fetch(request);
-          if (fresh && fresh.ok) {
+          // Safari refuses a redirected page served from the cache.
+          if (fresh && fresh.ok && !fresh.redirected) {
             await cache.put('./index.html', fresh.clone());
           }
           return fresh;

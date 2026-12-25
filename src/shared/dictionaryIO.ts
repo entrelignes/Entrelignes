@@ -117,11 +117,13 @@ export function exportDictionaryToJson(entries: DictionaryEntry[]): string {
   return `${JSON.stringify(payload, null, 2)}\n`;
 }
 
-export const GITHUB_DICTIONARY_CATEGORY_SLUG = 'ユーザー辞書共有-dictionaries';
-export const GITHUB_DICTIONARY_BROWSE_URL = `https://github.com/benoitcollins/Entrelignes/discussions/categories/${encodeURIComponent(GITHUB_DICTIONARY_CATEGORY_SLUG)}`;
+const GITHUB_ISSUES_URL = 'https://github.com/benoitcollins/Entrelignes/issues';
+/** Shared dictionaries are issues with this mark in the title. */
+export const GITHUB_DICTIONARY_MARK = '[Dictionary]';
+export const GITHUB_DICTIONARY_BROWSE_URL = `${GITHUB_ISSUES_URL}?q=${encodeURIComponent('is:issue in:title Dictionary')}`;
 
 /**
- * GitHub Discussions の新規投稿画面（タイトル＆CSV本文自動入力済み）のURLを生成する。
+ * GitHub の新規 Issue 画面（タイトル＆CSV本文自動入力済み）のURLを生成する。
  * URL長が長すぎる場合は truncated=true を返し、呼び出し側でクリップボードコピーを併用できる。
  */
 export function buildDictionaryShareUrl(
@@ -142,8 +144,8 @@ export function buildDictionaryShareUrl(
 
   const prefix = options?.bookTitle ? (isJa ? `【${options.bookTitle}】` : `[${options.bookTitle}] `) : '';
   const title = isJa
-    ? `${prefix}ユーザー辞書（${entries.length}語）`
-    : `${prefix}User Dictionary (${entries.length} entries)`;
+    ? `${GITHUB_DICTIONARY_MARK} ${prefix}ユーザー辞書（${entries.length}語）`
+    : `${GITHUB_DICTIONARY_MARK} ${prefix}User Dictionary (${entries.length} entries)`;
 
   const fullBody = isJa
     ? [
@@ -165,9 +167,8 @@ export function buildDictionaryShareUrl(
         '```',
       ].join('\n');
 
-  const base = 'https://github.com/benoitcollins/Entrelignes/discussions/new';
+  const base = `${GITHUB_ISSUES_URL}/new`;
   const params = new URLSearchParams({
-    category: GITHUB_DICTIONARY_CATEGORY_SLUG,
     title,
     body: fullBody,
   });
@@ -181,7 +182,6 @@ export function buildDictionaryShareUrl(
     ? `Entrelignes の読み辞書（${entries.length}語）を共有します。\n\n（※ 語数が多いため、クリップボードにコピーされた CSV を下に貼り付けるか、エクスポートした CSV ファイルをドラッグ＆ドロップして添付してください）\n\n\`\`\`csv\n\n\`\`\``
     : `Sharing an Entrelignes reading dictionary (${entries.length} entries).\n\n(Paste the CSV from your clipboard below or attach the exported CSV file.)\n\n\`\`\`csv\n\n\`\`\``;
   const fallbackParams = new URLSearchParams({
-    category: GITHUB_DICTIONARY_CATEGORY_SLUG,
     title,
     body: shortBody,
   });

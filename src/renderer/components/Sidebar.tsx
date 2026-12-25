@@ -1011,7 +1011,7 @@ export const SettingsPanels: React.FC<SettingsPanelsProps> = ({
                   title={
                     locale === 'ja'
                       ? 'タイトルと辞書CSVを入力した状態でGitHub投稿画面を開く'
-                      : 'Open GitHub Discussions with title & CSV prefilled'
+                      : 'Open a new GitHub issue with title & CSV prefilled'
                   }
                 >
                   <ExternalLink className="h-3 w-3" />

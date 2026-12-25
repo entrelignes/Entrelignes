@@ -52,10 +52,10 @@ describe('dictionaryIO', () => {
   it('GitHub投稿のMarkdownコードブロック付きテキストから辞書を抽出し、投稿URLも正しく生成できる', () => {
     const share = buildDictionaryShareUrl(sample, { bookTitle: '走れメロス', locale: 'ja' });
     expect(share.truncated).toBe(false);
-    expect(share.url).toContain('discussions/new?');
-    expect(share.url).toContain(encodeURIComponent('ユーザー辞書共有-dictionaries'));
+    expect(share.url).toContain('Entrelignes/issues/new?');
 
     const urlObj = new URL(share.url);
+    expect(urlObj.searchParams.get('title')).toBe('[Dictionary] 【走れメロス】ユーザー辞書（3語）');
     const body = urlObj.searchParams.get('body') ?? '';
     const parsed = parseImportedDictionary(body);
     expect(parsed).toHaveLength(3);
