@@ -52,7 +52,7 @@ const MAX_EPUB_BYTES = 60 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const IMAGE_CONCURRENCY = 4;
 export const MAX_WEB_IMAGES = 100;
-const USER_AGENT = 'Entrelignes/1.0 (+https://github.com/benoitcollins/Entrelignes)';
+const USER_AGENT = 'Entrelignes/1.0 (+https://github.com/entrelignes/Entrelignes)';
 
 export const GOOGLE_DOC_PRIVATE_MESSAGE =
   'This Google Doc is private. In Google Docs choose File → Download → EPUB, then add that file here.';

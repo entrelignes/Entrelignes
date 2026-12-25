@@ -117,7 +117,7 @@ export function exportDictionaryToJson(entries: DictionaryEntry[]): string {
   return `${JSON.stringify(payload, null, 2)}\n`;
 }
 
-const GITHUB_ISSUES_URL = 'https://github.com/benoitcollins/Entrelignes/issues';
+const GITHUB_ISSUES_URL = 'https://github.com/entrelignes/Entrelignes/issues';
 /** Shared dictionaries are issues with this mark in the title. */
 export const GITHUB_DICTIONARY_MARK = '[Dictionary]';
 export const GITHUB_DICTIONARY_BROWSE_URL = `${GITHUB_ISSUES_URL}?q=${encodeURIComponent('is:issue in:title Dictionary')}`;

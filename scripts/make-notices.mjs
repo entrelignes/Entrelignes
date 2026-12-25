@@ -26,9 +26,9 @@ separate program. Both are free software under the GNU Lesser General Public Lic
 or later; the text is at the end of this file. They come with no warranty, and were not modified.
 You may replace the program by your own: Entrelignes.app/Contents/Resources/ffmpeg/ffmpeg
 Source code: the packages ffmpeg-${ffmpegVersion}.tar.xz and lame-${lameVersion}.tar.gz are published beside the app at
-https://github.com/benoitcollins/Entrelignes/releases
+https://github.com/entrelignes/Entrelignes/releases
 and come from https://ffmpeg.org and https://lame.sourceforge.io
-How it was built: scripts/build-ffmpeg.sh in https://github.com/benoitcollins/Entrelignes`,
+How it was built: scripts/build-ffmpeg.sh in https://github.com/entrelignes/Entrelignes`,
   `DICTIONARIES
 ------------
 ${read('resources/dictionaries/ATTRIBUTION.md')}`,

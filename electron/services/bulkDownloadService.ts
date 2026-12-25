@@ -47,7 +47,7 @@ const PROGRESS_INTERVAL_MS = 250;
 
 // ローダー（aozoraLoader.fetchBuffer）が単体取得で送るのと同じ User-Agent。
 // フェーズ2の本家リクエストでもこれを使う
-const USER_AGENT = 'Entrelignes/1.0 (+https://github.com/benoitcollins/Entrelignes)';
+const USER_AGENT = 'Entrelignes/1.0 (+https://github.com/entrelignes/Entrelignes)';
 
 export interface BulkDownloadTarget {
   workId: string;

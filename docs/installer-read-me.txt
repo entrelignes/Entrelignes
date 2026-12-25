@@ -1,13 +1,15 @@
 ENTRELIGNES
 ===========
 For Macs with an Apple chip (M1 or later). Free and open source.
+A hobby project, built and audited with the help of several frontier AI
+models. No promises. Website: https://entrelignes.github.io
 
 1. Drag Entrelignes onto the Applications folder.
 2. Open it from Applications. macOS says "Entrelignes" Not Opened.
    Click Done (not Move to Trash).
 3. Apple menu > System Settings > Privacy & Security. Scroll down to
    Security and click Open Anyway, then confirm with your password.
-   This is needed once. The warning appears because the app is not
+   This is needed once for each new version. The warning appears because the app is not
    registered with Apple's paid developer programme.
 4. A short guide opens. Every step can be skipped.
    With 8 GB of memory, choose the online voices and do not download
@@ -16,42 +18,46 @@ For Macs with an Apple chip (M1 or later). Free and open source.
 To remove it: drag Entrelignes from Applications to the Trash.
 Something wrong or unclear? Please write what you were doing, your Mac
 model and its memory (Apple menu > About This Mac) here:
-https://github.com/benoitcollins/Entrelignes/issues
+https://github.com/entrelignes/Entrelignes/issues
 
 
 FRANÇAIS
 --------
 Pour les Mac à puce Apple (M1 ou plus récente). Gratuit et open source.
+Un projet de loisir, réalisé et vérifié avec l'aide de plusieurs IA de
+pointe. Sans garantie. Site : https://entrelignes.github.io
 
 1. Faites glisser Entrelignes sur le dossier Applications.
 2. Ouvrez-la depuis Applications. macOS affiche : Élément « Entrelignes »
    non ouvert. Cliquez sur Terminé (et non sur Placer dans la corbeille).
 3. Menu Pomme > Réglages Système > Confidentialité et sécurité. Descendez
    jusqu'à Sécurité, cliquez sur Ouvrir quand même, puis confirmez avec
-   votre mot de passe. À faire une seule fois.
+   votre mot de passe. À faire une fois par version.
 4. Un court guide s'ouvre. Chaque étape peut être passée.
    Avec 8 Go de mémoire, choisissez les voix en ligne et ne téléchargez
    pas les grands modèles.
 
 Un problème ? Écrivez ce que vous faisiez, ainsi que le modèle et la
 mémoire de votre Mac (menu Pomme > À propos de ce Mac), à cette adresse :
-https://github.com/benoitcollins/Entrelignes/issues
+https://github.com/entrelignes/Entrelignes/issues
 
 
 日本語
 ------
 Appleチップ（M1以降）のMac用です。無料のオープンソースソフトです。
+複数の最先端AIの助けを借りて作り、点検した、趣味のプロジェクトです。
+動作の保証はありません。サイト：https://entrelignes.github.io
 
 1. Entrelignesを「アプリケーション」フォルダへドラッグします。
 2. 「アプリケーション」から開きます。「“Entrelignes”は開いていません」と
    表示されたら、「完了」を押します（「ゴミ箱に入れる」ではありません）。
 3. アップルメニュー >「システム設定」>「プライバシーとセキュリティ」を開き、
    「セキュリティ」まで下がって「このまま開く」を押し、パスワードで確認します。
-   この操作は一度だけです。
+   この操作は新しい版ごとに一度だけ必要です。
 4. 短いガイドが開きます。どの手順も飛ばせます。
    メモリが8 GBの場合は、オンライン音声を選び、大きなモデルは
    ダウンロードしないでください。
 
 問題があれば、何をしていたときか、Macの機種とメモリ（アップルメニュー >
 「このMacについて」）を次のページに書いてください。
-https://github.com/benoitcollins/Entrelignes/issues
+https://github.com/entrelignes/Entrelignes/issues

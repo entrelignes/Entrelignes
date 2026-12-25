@@ -16,12 +16,12 @@ describe('updateService', () => {
     expect(compareSemver('0.9.5', '1.0.0')).toBe(-1);
   });
 
-  it('points the update checker at benoitcollins/Entrelignes', () => {
+  it('points the update checker at entrelignes/Entrelignes', () => {
     expect(GITHUB_RELEASES_API_URL).toBe(
-      'https://api.github.com/repos/benoitcollins/Entrelignes/releases/latest',
+      'https://api.github.com/repos/entrelignes/Entrelignes/releases/latest',
     );
     expect(GITHUB_RELEASES_PAGE_URL).toBe(
-      'https://github.com/benoitcollins/Entrelignes/releases/latest',
+      'https://github.com/entrelignes/Entrelignes/releases/latest',
     );
   });
 
@@ -67,7 +67,7 @@ describe('updateService', () => {
       vi.unstubAllGlobals();
     }
 
-    const legitUrl = 'https://github.com/benoitcollins/Entrelignes/releases/tag/v1.5.0';
+    const legitUrl = 'https://github.com/entrelignes/Entrelignes/releases/tag/v1.5.0';
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>

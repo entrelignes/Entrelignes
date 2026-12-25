@@ -533,7 +533,7 @@ export async function downloadSudachiFullDictionary(
     });
 
     const res = await fetch(SUDACHI_FULL_DICT_URL, {
-      headers: { 'User-Agent': 'Entrelignes/1.1 (+https://github.com/benoitcollins/Entrelignes)' },
+      headers: { 'User-Agent': 'Entrelignes/1.1 (+https://github.com/entrelignes/Entrelignes)' },
       signal: controller.signal,
     });
     if (!res.ok || !res.body) {

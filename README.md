@@ -6,7 +6,9 @@
 
 Many people know a foreign language a little, but not enough to enjoy its literature. Entrelignes is for them. It shows the original text, puts a translation under each line, reads the text aloud, and explains a word when you point at it.
 
-It is a free, open-source app for Macs with an Apple chip (M1 or later).
+It is a free, open-source app for Macs with an Apple chip (M1 or later). Website and download: **[entrelignes.github.io](https://entrelignes.github.io/)**
+
+> **This is a hobby project.** It was built and audited with the help of several frontier AI models. It comes with no promise: no guarantee that it works for you, no fixed schedule, and replies may be slow.
 
 ## What it does
 
@@ -22,10 +24,10 @@ The app is available in ten languages. The built-in help is in English, French a
 
 ## Install
 
-1. Download the latest `.dmg` from the [Releases page](https://github.com/benoitcollins/Entrelignes/releases).
+1. Download [Entrelignes.dmg](https://github.com/entrelignes/Entrelignes/releases/latest/download/Entrelignes.dmg). Older versions are on the [Releases page](https://github.com/entrelignes/Entrelignes/releases).
 2. Open it and drag Entrelignes into Applications.
 3. Open Entrelignes. macOS will refuse the first time, because the app is not signed with a paid Apple developer account.
-4. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
+4. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. You do this once for each new version.
 
 A welcome guide then helps you choose a voice, a translation service, and a folder for your books.
 
@@ -55,7 +57,7 @@ Please check that you have the right to share a book before sending it to someon
 You need an Apple-chip Mac, git, and Node.js 20 or later.
 
 ```sh
-git clone https://github.com/benoitcollins/Entrelignes.git
+git clone https://github.com/entrelignes/Entrelignes.git
 cd Entrelignes
 ./scripts/install-mac.sh
 ```
@@ -77,7 +79,7 @@ The code inherited from AozoraVoice also supports Windows and Linux, but Entreli
 
 Entrelignes is based on [**AozoraVoice**](https://github.com/sukesan666/AozoraVoice) by [sukesan666](https://github.com/sukesan666), an app that turns Aozora Bunko's Japanese classics into audiobooks. About half of the code comes from it. Thank you for making it, and for sharing it under an open licence.
 
-Much of the new code was written with the help of AI models, under the direction of Benoit Collins.
+Entrelignes is a hobby project directed by Benoit Collins. Most of the new code was written by AI models. The code was then audited for bugs and security problems, also with AI models from more than one company, and the problems found were fixed or noted. This is not the same as a review by a professional security firm. If you find a problem, please [open an issue](https://github.com/entrelignes/Entrelignes/issues).
 
 Thanks also to:
 

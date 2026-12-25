@@ -1,9 +1,9 @@
 import type { AppUpdateInfo } from '../../src/shared/types';
 
 export const GITHUB_RELEASES_API_URL =
-  'https://api.github.com/repos/benoitcollins/Entrelignes/releases/latest';
+  'https://api.github.com/repos/entrelignes/Entrelignes/releases/latest';
 export const GITHUB_RELEASES_PAGE_URL =
-  'https://github.com/benoitcollins/Entrelignes/releases/latest';
+  'https://github.com/entrelignes/Entrelignes/releases/latest';
 
 interface ParsedSemver {
   major: number;
@@ -97,7 +97,7 @@ export async function checkForAppUpdate(currentVersion: string): Promise<AppUpda
     const res = await fetch(GITHUB_RELEASES_API_URL, {
       headers: {
         Accept: 'application/vnd.github+json',
-        'User-Agent': `Entrelignes/${currentVersion} (+https://github.com/benoitcollins/Entrelignes)`,
+        'User-Agent': `Entrelignes/${currentVersion} (+https://github.com/entrelignes/Entrelignes)`,
       },
       signal: controller.signal,
     });
