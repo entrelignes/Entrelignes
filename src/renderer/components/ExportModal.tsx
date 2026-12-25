@@ -36,6 +36,7 @@ import type {
   TtsVoiceSettings,
 } from '@shared/types';
 import { bookLanguage } from '@shared/bookLanguage';
+import { resolveBookContentMode, resolveSrtMode } from '@shared/exportModes';
 import { availableTranslations } from '@shared/shownTranslations';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
@@ -196,6 +197,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     speechSource === 'translation' && translationLangs.includes(targetLang)
       ? 'translation'
       : 'original';
+  const effectiveBookContentMode = resolveBookContentMode(bookContentMode, translationLangs);
+  const effectiveSrtMode = resolveSrtMode(srtMode, translationLangs);
 
   // 書き出せる章の一覧（導入部分は index 0）
   const chapterOptions: Array<{ index: number; title: string }> = [
@@ -285,7 +288,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         srtIncludeSpeaker,
         // 入力欄の範囲（10〜60文字）を超えた値は範囲内に収める
         srtMaxCharsPerLine: Math.min(60, Math.max(10, Math.round(srtMaxCharsPerLine) || 24)),
-        srtMode,
+        srtMode: effectiveSrtMode,
         translationLang: targetLang,
         exportCredits,
         srtApplyFont,
@@ -318,7 +321,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         document,
         outputDir: targetDir,
         format: bookFormat,
-        contentMode: bookContentMode,
+        contentMode: effectiveBookContentMode,
         translationLang: targetLang,
         includeColophon,
         rubyMode: bookFormat === 'html' ? bookRubyMode : 'none',
@@ -430,7 +433,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             exportSrt,
             srtIncludeSpeaker,
             srtMaxCharsPerLine: Math.min(60, Math.max(10, Math.round(srtMaxCharsPerLine) || 24)),
-            srtMode,
+            srtMode: resolveSrtMode(srtMode, availableTranslations(jobDocument)),
             translationLang: targetLang,
             exportCredits,
             srtApplyFont,
@@ -594,7 +597,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <div className="flex items-center gap-2 pt-1">
                   <span className="text-slate-400">{t('export.bookContentMode')}</span>
                   <select
-                    value={bookContentMode}
+                    value={effectiveBookContentMode}
                     disabled={exporting}
                     onChange={(e) => setBookContentMode(e.target.value as BookExportContentMode)}
                     className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
@@ -610,7 +613,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     </option>
                     <option value="original">{t('export.bookModeOriginal', { lang: bookLangName })}</option>
                   </select>
-                  {bookContentMode !== 'original' && translationLangs.length > 0 && (
+                  {effectiveBookContentMode !== 'original' && translationLangs.length > 0 && (
                     <select
                       value={targetLang}
                       disabled={exporting}
@@ -627,7 +630,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   )}
                 </div>
 
-                {bookFormat === 'html' && bookContentMode !== 'translation' && (
+                {bookFormat === 'html' && effectiveBookContentMode !== 'translation' && (
                   <div className="flex items-center gap-2 pt-1">
                     <span className="text-slate-400">
                       {locale === 'ja' ? '日本語ルビ:' : 'Japanese Ruby:'}
@@ -1056,7 +1059,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <div className="flex items-center gap-2">
                   <span className="text-slate-400">{t('export.srtModeLabel')}</span>
                   <select
-                    value={srtMode}
+                    value={effectiveSrtMode}
                     disabled={exporting}
                     onChange={(e) => setSrtMode(e.target.value as SubtitleMode)}
                     className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
@@ -1074,7 +1077,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       })}
                     </option>
                   </select>
-                  {srtMode !== 'original' && translationLangs.length > 0 && (
+                  {effectiveSrtMode !== 'original' && translationLangs.length > 0 && (
                     <select
                       value={targetLang}
                       disabled={exporting}

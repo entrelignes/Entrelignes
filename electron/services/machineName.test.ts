@@ -12,7 +12,7 @@ afterEach(() => {
 describe('machineName', () => {
   it('sanitizes host names into stable file names', () => {
     expect(sanitizeMachineName('Mac.lan')).toBe('Mac_lan');
-    expect(sanitizeMachineName(' Benoit’s MacBook Pro ')).toBe('Benoit_s_MacBook_Pro');
+    expect(sanitizeMachineName(' Alice’s MacBook Pro ')).toBe('Alice_s_MacBook_Pro');
     expect(sanitizeMachineName('---')).toBe('unknown-machine');
     expect(sanitizeMachineName('')).toBe('unknown-machine');
   });
@@ -21,9 +21,9 @@ describe('machineName', () => {
     const name = getMachineName({
       platform: 'darwin',
       hostname: () => 'Mac.lan',
-      localHostName: () => 'Benoits-MacBook-Pro-M4-2',
+      localHostName: () => 'Test-MacBook-Pro',
     });
-    expect(name).toBe('Benoits-MacBook-Pro-M4-2_local');
+    expect(name).toBe('Test-MacBook-Pro_local');
   });
 
   it('falls back to os.hostname when LocalHostName is unavailable', () => {

@@ -1,6 +1,31 @@
 import { readZip } from './zip.js';
 import { parseMiniMarkdown } from './markdown.js';
-import { saveBook, listBooks, getBook, getAudioBlob, getImageBlob, deleteBook } from './db.js';
+import {
+  applyPracticeFillPauseState,
+  areValidDocumentLines,
+  filterValidDocumentLines,
+  practiceElapsedMs,
+  resolveEndedAudioPos,
+  shouldSyncExternalPause,
+  shouldSyncExternalPlay,
+} from './readerHelpers.js';
+import {
+  saveBook,
+  listBooks,
+  getBook,
+  getAudioBlob,
+  getImageBlob,
+  getBookBookmarks,
+  saveBookBookmarks,
+  requestPersistentStorage,
+  createBlobLruCache,
+  releaseImageCache,
+  loadImageUrlCached,
+  deleteBook,
+  isQuotaExceededError,
+  isValidBookId,
+  isValidAudioKey,
+} from './db.js';
 
 const STRINGS = {
   en: {
@@ -15,11 +40,13 @@ const STRINGS = {
     invalidFormat: 'This file is not a valid Entrelignes book package.',
     unsupportedVersion: 'This book package version is not supported.',
     openFailed: 'Could not open the book: {error}',
+    storageFull: 'Not enough storage space on this device. Remove a saved book and try again.',
     storedBooks: 'Saved books',
     noBooks: 'No books yet. Open a .elbook file to get started.',
     open: 'Open',
     delete: 'Delete',
     deleteConfirm: 'Delete “{title}” from this device?',
+    replaceConfirm: '“{title}” is already saved on this device. Replace it?',
     deleteFailed: 'Could not delete the book: {error}',
     libraryError: 'Could not load the library: {error}',
     storageUsage: '{used} MB used of {quota} MB',
@@ -89,11 +116,13 @@ const STRINGS = {
     invalidFormat: 'Ce fichier n’est pas un paquet de livre Entrelignes valide.',
     unsupportedVersion: 'Cette version de paquet de livre n’est pas prise en charge.',
     openFailed: 'Impossible d’ouvrir le livre : {error}',
+    storageFull: 'Espace de stockage insuffisant sur cet appareil. Supprimez un livre enregistré puis réessayez.',
     storedBooks: 'Livres enregistrés',
     noBooks: 'Aucun livre pour le moment. Ouvrez un fichier .elbook pour commencer.',
     open: 'Ouvrir',
     delete: 'Supprimer',
     deleteConfirm: 'Supprimer « {title} » de cet appareil ?',
+    replaceConfirm: '« {title} » est déjà enregistré sur cet appareil. Le remplacer ?',
     deleteFailed: 'Impossible de supprimer le livre : {error}',
     libraryError: 'Impossible de charger la bibliothèque : {error}',
     storageUsage: '{used} Mo utilisés sur {quota} Mo',
@@ -163,11 +192,13 @@ const STRINGS = {
     invalidFormat: '有効な Entrelignes ブックパッケージではありません。',
     unsupportedVersion: 'このブックパッケージのバージョンには対応していません。',
     openFailed: '本を開けませんでした: {error}',
+    storageFull: 'この端末の空き容量が足りません。保存した本を削除してからもう一度お試しください。',
     storedBooks: '保存した本',
     noBooks: 'まだ本がありません。.elbook ファイルを開いてください。',
     open: '開く',
     delete: '削除',
     deleteConfirm: '「{title}」をこの端末から削除しますか？',
+    replaceConfirm: '「{title}」はすでにこの端末に保存されています。置き換えますか？',
     deleteFailed: '削除できませんでした: {error}',
     libraryError: '本の一覧を読み込めませんでした: {error}',
     storageUsage: '使用容量 {used} MB / {quota} MB',
@@ -279,8 +310,7 @@ function lineTextForBookmark(line) {
   return String(raw);
 }
 
-function loadBookmarks(bookId) {
-  const stored = loadJson(`avreader:bookmarks:${bookId}`, []);
+function normalizeStoredBookmarks(bookId, stored) {
   if (!Array.isArray(stored)) return [];
   const result = [];
   for (const item of stored) {
@@ -305,9 +335,48 @@ function loadBookmarks(bookId) {
   return result;
 }
 
+async function loadBookmarks(bookId) {
+  try {
+    const idbStored = await getBookBookmarks(bookId);
+    if (idbStored !== null) {
+      return normalizeStoredBookmarks(bookId, idbStored);
+    }
+  } catch {
+    // Fall back to legacy localStorage copy below.
+  }
+  const legacyKey = `avreader:bookmarks:${bookId}`;
+  const legacyRaw = safeGetItem(legacyKey);
+  if (!legacyRaw) return [];
+  const migrated = normalizeStoredBookmarks(bookId, loadJson(legacyKey, []));
+  if (migrated.length > 0) {
+    saveBookBookmarks(bookId, migrated)
+      .then(() => {
+        try {
+          localStorage.removeItem(legacyKey);
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {});
+  }
+  return migrated;
+}
+
 function saveBookmarks(s) {
   if (!s || !s.book) return;
-  safeSetItem(`avreader:bookmarks:${s.book.id}`, JSON.stringify(s.bookmarks || []));
+  const bookId = s.book.id;
+  const list = s.bookmarks || [];
+  saveBookBookmarks(bookId, list)
+    .then(() => {
+      try {
+        localStorage.removeItem(`avreader:bookmarks:${bookId}`);
+      } catch {
+        // ignore
+      }
+    })
+    .catch(() => {
+      safeSetItem(`avreader:bookmarks:${bookId}`, JSON.stringify(list));
+    });
 }
 
 function bookmarkForLine(s, lineIndex) {
@@ -367,7 +436,7 @@ function findBookmarkLine(s, lineIndex, excerpt) {
   return starts !== null ? starts : contains;
 }
 
-function importBookmarksFromPackage(entries, manifest, project) {
+async function importBookmarksFromPackage(entries, manifest, project) {
   const bytes = entries.get('bookmarks.json');
   if (!bytes) return;
   const bookId = project.id;
@@ -409,7 +478,7 @@ function importBookmarksFromPackage(entries, manifest, project) {
         machine: typeof raw.machine === 'string' && raw.machine ? raw.machine : 'web',
       });
     }
-    const existing = loadBookmarks(bookId);
+    const existing = await loadBookmarks(bookId);
     const byId = new Map();
     for (const bookmark of [...existing, ...imported]) {
       const previous = byId.get(bookmark.id);
@@ -417,7 +486,13 @@ function importBookmarksFromPackage(entries, manifest, project) {
         byId.set(bookmark.id, bookmark);
       }
     }
-    safeSetItem(`avreader:bookmarks:${bookId}`, JSON.stringify(Array.from(byId.values())));
+    const merged = Array.from(byId.values());
+    await saveBookBookmarks(bookId, merged);
+    try {
+      localStorage.removeItem(`avreader:bookmarks:${bookId}`);
+    } catch {
+      // ignore
+    }
     safeSetItem(marker, '1');
   } catch {
     // Ignore malformed bookmark files; the book itself still imports.
@@ -651,13 +726,7 @@ function setUiLang(lang) {
   uiLang = lang;
   safeSetItem('avreader:lang', lang);
   document.documentElement.lang = lang;
-  if (session) {
-    const scrollY = window.scrollY;
-    renderReading();
-    requestAnimationFrame(() => window.scrollTo(0, scrollY));
-  } else {
-    renderLibrary();
-  }
+  renderLibrary();
 }
 
 function langSelectElement() {
@@ -717,13 +786,26 @@ function renderPracticePauseUI(s) {
   const track = h('span', { class: 'practice-turn-track' });
   const fill = h('span', { class: 'practice-turn-fill' });
   fill.style.animationDuration = `${info.durationMs}ms`;
-  if (info.paused) {
-    fill.classList.add('paused');
-    fill.style.animationPlayState = 'paused';
+  const elapsed = practiceElapsedMs(info);
+  if (elapsed > 0) {
+    fill.style.animationDelay = `-${elapsed}ms`;
   }
+  applyPracticeFillPauseState(fill, info.paused);
   track.appendChild(fill);
   row.appendChild(track);
   body.appendChild(row);
+}
+
+function updatePracticePauseUIState(s) {
+  const info = s && s.practicePause;
+  if (!info || !s.screen) return;
+  const card = s.cards[info.pos];
+  const fill = card ? card.querySelector('.practice-turn-fill') : null;
+  if (fill) {
+    applyPracticeFillPauseState(fill, info.paused);
+  } else {
+    renderPracticePauseUI(s);
+  }
 }
 
 function schedulePracticePause(s) {
@@ -784,7 +866,7 @@ function pausePractice(s) {
   info.remainingMs = Math.max(0, info.remainingMs - (now - info.startedAt));
   info.paused = true;
   s.isPlaying = false;
-  renderPracticePauseUI(s);
+  updatePracticePauseUIState(s);
   updatePlayerUI();
 }
 
@@ -793,7 +875,7 @@ function resumePractice(s) {
   if (!info || !info.paused) return;
   info.paused = false;
   s.isPlaying = true;
-  renderPracticePauseUI(s);
+  updatePracticePauseUIState(s);
   updatePlayerUI();
   schedulePracticePause(s);
 }
@@ -825,16 +907,8 @@ function endSession() {
       for (const observer of session.pictureObservers) observer.disconnect();
       session.pictureObservers = [];
     }
-    if (session.imageUrls) {
-      for (const url of session.imageUrls.values()) {
-        try {
-          URL.revokeObjectURL(url);
-        } catch {
-          // ignore
-        }
-      }
-      session.imageUrls.clear();
-    }
+    releaseImageCache(session.imageUrls, session.imagePromises, (url) => URL.revokeObjectURL(url));
+    if (session.blobCache) session.blobCache.clear();
   }
   session = null;
 }
@@ -842,8 +916,10 @@ function endSession() {
 audio.addEventListener('ended', () => {
   const s = session;
   if (!s) return;
+  const finishedPos = resolveEndedAudioPos(s);
   if (s.repeatTotal > 0 && s.repeatPass > 0) {
     if (s.repeatPass < s.repeatTotal) {
+      const token = playToken;
       s.repeatPass += 1;
       try {
         audio.currentTime = 0;
@@ -852,24 +928,48 @@ audio.addEventListener('ended', () => {
       }
       audio.playbackRate = s.rate;
       const promise = audio.play();
-      if (promise && typeof promise.catch === 'function') promise.catch(() => {});
+      if (promise && typeof promise.catch === 'function') {
+        promise.catch(() => {
+          if (token !== playToken || session !== s) return;
+          clearPractice(s);
+          s.isPlaying = false;
+          updatePlayerUI();
+          setPlayerMessage(t('playbackFailed'));
+        });
+      }
       return;
     }
     beginPracticePause(
       s,
-      s.currentPos,
+      finishedPos,
       s.repeatPass,
       s.repeatTotal,
       repeatPauseMs(audio.duration, s.rate),
     );
     return;
   }
-  const next = nextAudioPos(s, s.currentPos + 1);
+  const next = nextAudioPos(s, finishedPos + 1);
   if (next !== null) {
     startLine(next);
   } else {
     s.isPlaying = false;
     s.audioPos = null;
+    updatePlayerUI();
+  }
+});
+
+audio.addEventListener('pause', () => {
+  const s = session;
+  if (shouldSyncExternalPause(s, audio)) {
+    s.isPlaying = false;
+    updatePlayerUI();
+  }
+});
+
+audio.addEventListener('play', () => {
+  const s = session;
+  if (shouldSyncExternalPlay(s)) {
+    s.isPlaying = true;
     updatePlayerUI();
   }
 });
@@ -1364,24 +1464,14 @@ function showPictureImage(s, picture, holder, url) {
 }
 
 function loadPicture(s, picture, holder) {
-  const cached = s.imageUrls.get(picture.file);
-  if (cached) {
-    showPictureImage(s, picture, holder, cached);
-    return;
-  }
-  let promise = s.imagePromises.get(picture.file);
-  if (!promise) {
-    promise = getImageBlob(s.book.id, picture.file)
-      .then((blob) => {
-        if (!blob || session !== s) return null;
-        const url = URL.createObjectURL(blob);
-        s.imageUrls.set(picture.file, url);
-        return url;
-      })
-      .catch(() => null);
-    s.imagePromises.set(picture.file, promise);
-  }
-  promise.then((url) => {
+  loadImageUrlCached({
+    file: picture.file,
+    imageUrls: s.imageUrls,
+    imagePromises: s.imagePromises,
+    fetchBlob: () => getImageBlob(s.book.id, picture.file),
+    isActive: () => session === s && s.settings.showPictures,
+    createUrl: (blob) => URL.createObjectURL(blob),
+  }).then((url) => {
     if (!url || session !== s || !holder.isConnected) return;
     showPictureImage(s, picture, holder, url);
   });
@@ -1477,6 +1567,8 @@ function renderReading() {
         change: (event) => {
           const chapter = s.chapters.find((c) => String(c.index) === event.target.value);
           if (!chapter) return;
+          playToken += 1;
+          clearPractice(s);
           audio.pause();
           s.isPlaying = false;
           s.audioPos = null;
@@ -1516,6 +1608,7 @@ function renderReading() {
   });
   const hasNotes = noteLangs.length > 0;
   let notesSheet = null;
+  let renderNoteIfNeeded = null;
   const notesBtn = hasNotes
     ? h('button', {
         class: 'btn ghost notes-btn',
@@ -1526,9 +1619,12 @@ function renderReading() {
         on: {
           click: () => {
             s.notesOpen = !s.notesOpen;
+            if (s.notesOpen) {
+              renderNoteIfNeeded?.();
+              setBookmarkSheetOpen(s, false);
+            }
             if (notesSheet) notesSheet.hidden = !s.notesOpen;
             notesBtn.setAttribute('aria-expanded', String(!!s.notesOpen));
-            if (s.notesOpen) setBookmarkSheetOpen(s, false);
           },
         },
       })
@@ -1619,6 +1715,10 @@ function renderReading() {
       change: (event) => {
         s.settings.showPictures = event.target.checked;
         saveSettings(s);
+        if (!s.settings.showPictures) {
+          closePictureViewer(s);
+          releaseImageCache(s.imageUrls, s.imagePromises, (url) => URL.revokeObjectURL(url));
+        }
         rerenderLinesPreservingPosition(s);
       },
     },
@@ -1763,8 +1863,14 @@ function renderReading() {
       tabsEl,
       contentEl,
     );
+    let notesRendered = false;
+    renderNoteIfNeeded = () => {
+      if (notesRendered) return;
+      notesRendered = true;
+      renderNote();
+    };
     notesSheet.hidden = !s.notesOpen;
-    renderNote();
+    if (s.notesOpen) renderNoteIfNeeded();
   }
   s.notesSheet = notesSheet;
 
@@ -2055,7 +2161,7 @@ async function openBook(bookId) {
     if (!book) return;
     const project = book.project && typeof book.project === 'object' ? book.project : {};
     const doc = project.document && typeof project.document === 'object' ? project.document : {};
-    const lines = Array.isArray(doc.lines) ? doc.lines : [];
+    const lines = filterValidDocumentLines(doc.lines);
     const chapters = Array.isArray(doc.chapters)
       ? doc.chapters.filter((c) => c && typeof c === 'object')
       : [];
@@ -2099,6 +2205,8 @@ async function openBook(bookId) {
       }
     }
 
+    const initialBookmarks = await loadBookmarks(book.id);
+
     const s = {
       book,
       manifest,
@@ -2116,14 +2224,14 @@ async function openBook(bookId) {
       notes,
       notesOpen: false,
       notesLang: '',
-      bookmarks: loadBookmarks(book.id),
+      bookmarks: initialBookmarks,
       bookmarksOpen: false,
       bookmarkSheet: null,
       bookmarkBtn: null,
       language: book.language || doc.language || '',
       lineAudioKeys: new Map(),
       audioPositions: [],
-      blobCache: new Map(),
+      blobCache: createBlobLruCache(20),
       cards: [],
       currentPos: 0,
       audioPos: null,
@@ -2307,7 +2415,18 @@ async function updateStorageInfo(el) {
   }
 }
 
+let importingPackage = false;
+
+function setImportControlsDisabled(disabled) {
+  if (!libraryRefs) return;
+  if (libraryRefs.openBtn) libraryRefs.openBtn.disabled = disabled;
+  if (libraryRefs.fileInput) libraryRefs.fileInput.disabled = disabled;
+}
+
 async function handlePackageFile(file) {
+  if (importingPackage) return;
+  importingPackage = true;
+  setImportControlsDisabled(true);
   setLibraryStatus(t('readingZip'));
   try {
     const buffer = await file.arrayBuffer();
@@ -2339,18 +2458,30 @@ async function handlePackageFile(file) {
     if (
       !project ||
       typeof project !== 'object' ||
-      !project.id ||
+      !isValidBookId(project.id) ||
       !project.document ||
-      !Array.isArray(project.document.lines)
+      !areValidDocumentLines(project.document.lines)
     ) {
       throw new Error(t('invalidFormat'));
+    }
+
+    const existing = await getBook(project.id);
+    if (existing) {
+      const existingTitle = existing.title || manifest.title || project.document.title || project.id;
+      if (!window.confirm(t('replaceConfirm', { title: existingTitle }))) {
+        setLibraryStatus('');
+        return;
+      }
     }
 
     const audioList = Array.isArray(manifest.audio) ? manifest.audio : [];
     const audioMap = new Map();
     const uniqueKeys = new Set();
     for (const item of audioList) {
-      if (item && typeof item.key === 'string' && !uniqueKeys.has(item.key)) uniqueKeys.add(item.key);
+      if (item && typeof item.key === 'string') {
+        if (!isValidAudioKey(item.key)) throw new Error(t('invalidFormat'));
+        if (!uniqueKeys.has(item.key)) uniqueKeys.add(item.key);
+      }
     }
     const total = uniqueKeys.size;
     let done = 0;
@@ -2394,20 +2525,26 @@ async function handlePackageFile(file) {
 
     setLibraryStatus(t('savingBook'));
     await saveBook(manifest, project, audioMap, notes, imageMap);
-    importBookmarksFromPackage(entries, manifest, project);
+    await importBookmarksFromPackage(entries, manifest, project);
 
-    if (!safeGetItem('avreader:persisted')) {
-      safeSetItem('avreader:persisted', '1');
-      if (navigator.storage && typeof navigator.storage.persist === 'function') {
-        navigator.storage.persist().catch(() => {});
-      }
-    }
+    void requestPersistentStorage(
+      typeof navigator !== 'undefined' ? navigator.storage : null,
+      () => safeGetItem('avreader:persisted'),
+      (val) => safeSetItem('avreader:persisted', val),
+    );
 
     const title = manifest.title || project.document.title || '';
     setLibraryStatus(t('imported', { title }));
     await refreshBookList();
   } catch (err) {
-    setLibraryStatus(t('openFailed', { error: err && err.message ? err.message : String(err) }), true);
+    if (isQuotaExceededError(err)) {
+      setLibraryStatus(t('storageFull'), true);
+    } else {
+      setLibraryStatus(t('openFailed', { error: err && err.message ? err.message : String(err) }), true);
+    }
+  } finally {
+    importingPackage = false;
+    setImportControlsDisabled(false);
   }
 }
 
@@ -2465,7 +2602,8 @@ function renderLibrary() {
   );
   root.appendChild(screen);
 
-  libraryRefs = { statusEl, storageEl, listEl };
+  libraryRefs = { statusEl, storageEl, listEl, openBtn, fileInput };
+  setImportControlsDisabled(importingPackage);
   refreshBookList();
 }
 

@@ -4,6 +4,7 @@ import * as cheerio from 'cheerio';
 import { assertSafeHtmlDepth } from '../../src/shared/htmlDepthGuard';
 import iconv from 'iconv-lite';
 import { parseAozoraXhtml } from '../../src/shared/aozoraParser';
+import { escapeHtml } from './textUtils';
 import type { AozoraDocument } from '../../src/shared/types';
 import {
   MAX_BOOK_IMAGE_BYTES,
@@ -64,14 +65,6 @@ function nameOf(el: unknown): string {
 
 function attribsOf(el: unknown): Record<string, string> {
   return (el as { attribs?: Record<string, string> }).attribs ?? {};
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 /** Google Docs exports bold as a CSS class: write it as <b>, which chapter detection understands. */

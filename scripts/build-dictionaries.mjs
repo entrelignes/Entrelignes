@@ -11,7 +11,7 @@ import {
   parseEjdictLine,
 } from './dictBuildLib.mjs';
 
-const DEFAULT_SRC = path.join(os.homedir(), 'work-local', 'dict-sources');
+const DEFAULT_SRC = process.env.DICT_SOURCES_DIR || './dict-sources';
 const DEFAULT_OUT = 'resources/dictionaries';
 
 const KAIKKI_DICTS = [
@@ -44,7 +44,7 @@ function parseArgs(argv) {
     else if (key === '--out') out = takeValue();
     else if (key === '--only') only = takeValue();
     else if (key === '--help' || key === '-h') {
-      console.log('Usage: node scripts/build-dictionaries.mjs [--src ~/work-local/dict-sources] [--out resources/dictionaries] [--only fr]');
+      console.log('Usage: node scripts/build-dictionaries.mjs [--src ./dict-sources] [--out resources/dictionaries] [--only fr] (or set DICT_SOURCES_DIR)');
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);

@@ -7,6 +7,7 @@ import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { parseAozoraPlainText, parseAozoraXhtml } from '../../src/shared/aozoraParser';
 import { normalizeLanguageTag } from '../../src/shared/bookLanguage';
+import { escapeHtml } from './textUtils';
 import type { AozoraDocument } from '../../src/shared/types';
 import {
   MAX_BOOK_IMAGE_BYTES,
@@ -562,14 +563,6 @@ function extractWebContent(html: string): ExtractedWebContent {
     language,
     contentHtml: article.content,
   };
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 interface ImageBudget {

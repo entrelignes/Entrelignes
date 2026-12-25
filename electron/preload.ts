@@ -81,7 +81,8 @@ const api: AozoraApi = {
   saveAiSettings: (req: SaveAiSettingsRequest) => ipcRenderer.invoke('ai:saveSettings', req),
   testAiKey: (provider: AiProviderId, key?: string) =>
     ipcRenderer.invoke('aiKeys:test', provider, key),
-  listAiModels: (provider: AiProviderId) => ipcRenderer.invoke('aiKeys:listModels', provider),
+  listAiModels: (provider: AiProviderId, key?: string) =>
+    ipcRenderer.invoke('aiKeys:listModels', provider, key),
   checkLocalAi: (baseUrl?: string, apiKeyOverride?: string) =>
     ipcRenderer.invoke('ai:checkLocal', baseUrl, apiKeyOverride),
   listPlamoModels: (baseUrl?: string) =>
@@ -247,7 +248,6 @@ const api: AozoraApi = {
       ipcRenderer.removeListener('app:changeTheme', handler);
     };
   },
-  checkForUpdates: () => ipcRenderer.invoke('app:checkUpdates'),
   onUpdateAvailable: (listener) => {
     const handler = (_ipcEvent: Electron.IpcRendererEvent, info: import('../src/shared/types').AppUpdateInfo) => {
       listener(info);
@@ -306,7 +306,6 @@ const api: AozoraApi = {
     };
   },
   listSystemFonts: () => ipcRenderer.invoke('app:listSystemFonts'),
-  getSudachiStatus: () => ipcRenderer.invoke('sudachi:status'),
   getMorphemeEnginesStatus: () => ipcRenderer.invoke('morpheme:status'),
   setMorphemeEngine: (engine) => ipcRenderer.invoke('morpheme:setEngine', engine),
   installMorphemeEngine: (engine) => ipcRenderer.invoke('morpheme:install', engine),
@@ -323,24 +322,10 @@ const api: AozoraApi = {
       ipcRenderer.removeListener('morpheme:progress', handler);
     };
   },
-  downloadSudachiFullDict: () => ipcRenderer.invoke('sudachi:downloadFull'),
-  cancelSudachiDownload: () => ipcRenderer.invoke('sudachi:cancelDownload'),
   lookupWord: (src: string, word: string, glossPref?: string[]) =>
     ipcRenderer.invoke('dict:lookup', src, word, glossPref),
   loadWordGlosses: (src: string, gloss: string) => ipcRenderer.invoke('dict:glosses', src, gloss),
   listWordDictionaries: () => ipcRenderer.invoke('dict:list'),
-  onSudachiProgress: (listener) => {
-    const handler = (
-      _ipcEvent: Electron.IpcRendererEvent,
-      progress: import('../src/shared/types').SudachiDownloadProgress,
-    ) => {
-      listener(progress);
-    };
-    ipcRenderer.on('sudachi:progress', handler);
-    return () => {
-      ipcRenderer.removeListener('sudachi:progress', handler);
-    };
-  },
 };
 
 contextBridge.exposeInMainWorld('aozoraApi', api);

@@ -88,6 +88,8 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({
         note: editNote.trim() ? editNote.trim() : undefined,
       });
       setEditingId(null);
+    } catch {
+      // App reports the error in its banner.
     } finally {
       setSavingId(null);
     }

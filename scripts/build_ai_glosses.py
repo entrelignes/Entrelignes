@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
 """Make a hover dictionary in another language from an existing one, with an AI model.
 
-  python3 scripts/build_ai_glosses.py fr-ja           ask the model, can be stopped and restarted
-  python3 scripts/build_ai_glosses.py fr-ja --pack    write resources/dictionaries/fr-ja.json.gz
+  python3 scripts/build_ai_glosses.py fr-ja [--store ./dict-sources/ai]   ask the model, can be stopped and restarted
+  python3 scripts/build_ai_glosses.py fr-ja --pack                        write resources/dictionaries/fr-ja.json.gz
 
 Pairs: fr-ja de-ja es-ja, fr-fr (simple definitions), ja-fr en-fr de-fr es-fr.
 Each word goes to the model with its part of speech and the senses of the dictionary it comes from
 (Wiktionary, EJDict or JMdict), so the result is a translation of those senses.
-Answers are kept in ~/work-local/dict-sources/ai/.
+Answers are kept in --store (or GLOSS_STORE / DICT_SOURCES_DIR/ai, default ./dict-sources/ai).
 """
 import concurrent.futures as cf, glob, gzip, json, os, re, sys, threading, time, urllib.request
 
 MODEL = os.environ.get('GLOSS_MODEL', 'deepseek-v4.1-flash:1214-cloud')
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 DICTS = os.path.join(ROOT, 'resources', 'dictionaries')
-STORE = os.path.expanduser('~/work-local/dict-sources/ai')
+DEFAULT_STORE = os.environ.get(
+    'GLOSS_STORE',
+    os.path.join(os.environ.get('DICT_SOURCES_DIR', './dict-sources'), 'ai'),
+)
+STORE = os.path.expanduser(
+    sys.argv[sys.argv.index('--store') + 1] if '--store' in sys.argv else DEFAULT_STORE
+)
 NAMES = {'fr': 'French', 'de': 'German', 'es': 'Spanish', 'en': 'English', 'ja': 'Japanese'}
 BATCH, WORKERS = 60, 8
 src, target = sys.argv[1].split('-')

@@ -243,4 +243,18 @@ describe('searchGutenberg', () => {
     ).rejects.toThrow(/大きすぎ/);
     expect(chunksServed).toBeLessThan(120);
   });
+
+  it('does not corrupt subsequent CSV rows when an unquoted field contains a mid-field quote', () => {
+    const csv = [
+      'Text#,Type,Issued,Title,Language,Authors,Subjects,LoCC,Bookshelves',
+      '101,Text,2000-01-01,A 12" Ruler Guide,en,"Author, First",Subjects,PR,Shelves',
+      '102,Text,2000-01-01,Second Book,fr,"Hugo, Victor",Subjects,PQ,Shelves',
+    ].join('\n');
+    const rows = parseCatalogCsv(csv);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].title).toBe('A 12" Ruler Guide');
+    expect(rows[1].id).toBe(102);
+    expect(rows[1].title).toBe('Second Book');
+    expect(rows[1].authors).toEqual(['Victor Hugo']);
+  });
 });

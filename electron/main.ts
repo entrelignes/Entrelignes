@@ -1030,10 +1030,14 @@ function registerIpcHandlers() {
     },
   );
 
-  ipcMain.handle('aiKeys:listModels', async (_event, provider: AiProviderId) => {
-    const secrets = await getResolvedAiSecrets(getUserData());
-    return listAiModels(provider, savedKeyForProvider(secrets, provider));
-  });
+  ipcMain.handle(
+    'aiKeys:listModels',
+    async (_event, provider: AiProviderId, key?: string) => {
+      const secrets = await getResolvedAiSecrets(getUserData());
+      const targetKey = key !== undefined ? key : savedKeyForProvider(secrets, provider);
+      return listAiModels(provider, targetKey);
+    },
+  );
 
   ipcMain.handle(
     'ai:checkLocal',
@@ -1070,16 +1074,26 @@ function registerIpcHandlers() {
 
   ipcMain.handle('ai:translate', async (event, req: TranslateDocumentRequest) => {
     const secrets = await getResolvedAiSecrets(getUserData());
-    return runTranslateDocument(req, secrets, (progress) => {
-      sendProgress(event.sender, 'ai:progress', progress);
-    });
+    return runTranslateDocument(
+      req,
+      secrets,
+      (progress) => {
+        sendProgress(event.sender, 'ai:progress', progress);
+      },
+      getUserData(),
+    );
   });
 
   ipcMain.handle('ai:translateMulti', async (event, req: TranslateDocumentMultiRequest) => {
     const secrets = await getResolvedAiSecrets(getUserData());
-    return runTranslateDocumentMulti(req, secrets, (progress) => {
-      sendProgress(event.sender, 'ai:progress', progress);
-    });
+    return runTranslateDocumentMulti(
+      req,
+      secrets,
+      (progress) => {
+        sendProgress(event.sender, 'ai:progress', progress);
+      },
+      getUserData(),
+    );
   });
 
   ipcMain.handle('ai:suggestReadings', async (event, doc: AozoraDocument) => {
@@ -1143,10 +1157,6 @@ function registerIpcHandlers() {
     if (/^https?:\/\//i.test(url)) {
       await shell.openExternal(url);
     }
-  });
-
-  ipcMain.handle('app:checkUpdates', async () => {
-    return checkForAppUpdate(app.getVersion());
   });
 
   ipcMain.handle('app:listSystemFonts', async () => {
@@ -1937,20 +1947,6 @@ function registerIpcHandlers() {
     };
   };
 
-  const buildMorphemeStatus = () => {
-    const base = getSudachiStatus();
-    const all = buildAllMorphemeEnginesStatus();
-    return {
-      ...base,
-      preferredEngine: all.preferredEngine,
-      activeEngine: all.activeEngine,
-    };
-  };
-
-  ipcMain.handle('sudachi:status', async () => {
-    return buildMorphemeStatus();
-  });
-
   ipcMain.handle('morpheme:status', async () => {
     return buildAllMorphemeEnginesStatus();
   });
@@ -1993,18 +1989,6 @@ function registerIpcHandlers() {
   ipcMain.handle('morpheme:cancelInstall', async () => {
     cancelSudachiDownload();
     cancelExtraMorphemeInstall();
-  });
-
-  ipcMain.handle('sudachi:downloadFull', async (event) => {
-    await downloadSudachiFullDictionary(getUserData(), (progress) => {
-      sendProgress(event.sender, 'sudachi:progress', progress);
-    });
-    clearMorphemeCache();
-    return buildMorphemeStatus();
-  });
-
-  ipcMain.handle('sudachi:cancelDownload', async () => {
-    cancelSudachiDownload();
   });
 
   ipcMain.on('app:rendererReady', () => {

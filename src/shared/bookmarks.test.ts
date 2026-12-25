@@ -157,8 +157,8 @@ describe('bookmark model', () => {
   });
 
   it('displays machine names without the local suffix', () => {
-    expect(displayMachineName('Benoits-MacBook-Pro-M4-2_local')).toBe(
-      'Benoits-MacBook-Pro-M4-2',
+    expect(displayMachineName('Test-MacBook-Pro_local')).toBe(
+      'Test-MacBook-Pro',
     );
     expect(displayMachineName('Other')).toBe('Other');
   });

@@ -447,10 +447,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
               <div className="space-y-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setStartChoice('received');
-                    onClose();
-                  }}
+                  onClick={() => setStartChoice('received')}
                   className={radioCardClass(startChoice === 'received')}
                 >
                   <div className="font-semibold text-slate-100">

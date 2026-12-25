@@ -358,7 +358,10 @@ export async function exportBookPackage(opts: {
             bookmark.bookId === project.id,
         )
         .slice(0, MAX_PACKAGE_BOOKMARKS)
-        .map(({ deleted: _deleted, ...bookmark }) => bookmark);
+        .map(({ deleted: _deleted, machine: _machine, ...bookmark }) => ({
+          ...bookmark,
+          machine: '',
+        }));
       while (bookmarkRecords.length > 0) {
         const payload = JSON.stringify(
           { version: BOOKMARKS_VERSION, bookmarks: bookmarkRecords },

@@ -24,6 +24,7 @@ import type {
   MorphemeToken,
   WorkLevelInfo,
 } from '@shared/types';
+import { lookupOwnRecord } from '@shared/exportModes';
 import { computeVocabLevel } from '@shared/vocabLevel';
 import { useI18n } from '../i18n';
 import { oneOf, usePersistedState } from '../persistedState';
@@ -437,7 +438,7 @@ export const AozoraBrowserModal: React.FC<AozoraBrowserModalProps> = ({
                 chunk.map((l) => l.displayText),
               );
               for (const line of chunk) {
-                const tokens = analyzed[line.displayText];
+                const tokens = lookupOwnRecord(analyzed, line.displayText);
                 if (tokens) tokenLists.push(tokens);
               }
             }

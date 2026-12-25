@@ -1,15 +1,46 @@
 const DB_NAME = 'avreader';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
+const BLOB_BATCH_SIZE = 40;
+const SAFE_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
 let dbPromise = null;
+
+export function isValidBookId(id) {
+  return typeof id === 'string' && SAFE_ID_RE.test(id);
+}
+
+export function isValidAudioKey(key) {
+  return typeof key === 'string' && SAFE_ID_RE.test(key);
+}
+
+export function isQuotaExceededError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+    return true;
+  }
+  if (err.code === 22 || err.code === 1014) return true;
+  return false;
+}
 
 function openDb() {
   if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
+  let pending;
+  const resetIfCurrent = () => {
+    if (dbPromise === pending) dbPromise = null;
+  };
+  pending = new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      resetIfCurrent();
       reject(new Error('IndexedDB is not available in this browser.'));
       return;
     }
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    let request;
+    try {
+      request = indexedDB.open(DB_NAME, DB_VERSION);
+    } catch (err) {
+      resetIfCurrent();
+      reject(err);
+      return;
+    }
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains('books')) {
@@ -23,11 +54,36 @@ function openDb() {
         const store = db.createObjectStore('images', { keyPath: 'id' });
         store.createIndex('bookId', 'bookId', { unique: false });
       }
+      if (!db.objectStoreNames.contains('bookmarks')) {
+        db.createObjectStore('bookmarks', { keyPath: 'bookId' });
+      }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Failed to open database.'));
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = () => {
+        resetIfCurrent();
+      };
+      db.onversionchange = () => {
+        resetIfCurrent();
+        try {
+          db.close();
+        } catch {
+          // Ignore close errors if WebKit already closed the connection.
+        }
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      resetIfCurrent();
+      reject(request.error || new Error('Failed to open database.'));
+    };
+    request.onblocked = () => {
+      resetIfCurrent();
+      reject(new Error('Database open was blocked by another tab.'));
+    };
   });
-  return dbPromise;
+  dbPromise = pending;
+  return pending;
 }
 
 function transactionDone(tx) {
@@ -72,15 +128,55 @@ function toImageBlob(value, file) {
   return new Blob([value], { type });
 }
 
+async function listKeysForBook(db, storeName, bookId) {
+  const tx = db.transaction(storeName, 'readonly');
+  const index = tx.objectStore(storeName).index('bookId');
+  const keys = await requestResult(index.getAllKeys(IDBKeyRange.only(bookId)));
+  return Array.isArray(keys) ? keys : [];
+}
+
+async function putRecordsInBatches(db, storeName, records, writtenKeys) {
+  for (let i = 0; i < records.length; i += BLOB_BATCH_SIZE) {
+    const batch = records.slice(i, i + BLOB_BATCH_SIZE);
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    for (const record of batch) {
+      store.put(record);
+    }
+    await transactionDone(tx);
+    for (const record of batch) {
+      writtenKeys.push(record.id);
+    }
+  }
+}
+
+async function deleteKeysInBatches(db, storeName, keys) {
+  for (let i = 0; i < keys.length; i += BLOB_BATCH_SIZE) {
+    const batch = keys.slice(i, i + BLOB_BATCH_SIZE);
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    for (const key of batch) {
+      store.delete(key);
+    }
+    await transactionDone(tx);
+  }
+}
+
 export async function saveBook(manifest, project, audioMap, notes, imageMap) {
+  const id = project && project.id !== undefined ? project.id : null;
+  if (!isValidBookId(id)) {
+    throw new Error('Invalid book ID.');
+  }
   const db = await openDb();
-  const id = project && project.id ? project.id : String(Date.now());
   const audioRecords = [];
   let audioBytes = 0;
   if (audioMap) {
     const iterator = audioMap instanceof Map ? audioMap.entries() : Object.entries(audioMap);
     for (const [key, value] of iterator) {
       if (value == null) continue;
+      if (!isValidAudioKey(key)) {
+        throw new Error('Invalid audio key.');
+      }
       const blob = toAudioBlob(value);
       audioBytes += blob.size;
       audioRecords.push({ id: `${id}:${key}`, bookId: id, key: String(key), blob });
@@ -128,35 +224,55 @@ export async function saveBook(manifest, project, audioMap, notes, imageMap) {
     sizeBytes,
   };
 
-  const tx = db.transaction(['books', 'audio', 'images'], 'readwrite');
-  const booksStore = tx.objectStore('books');
-  const audioStore = tx.objectStore('audio');
-  const imagesStore = tx.objectStore('images');
-  booksStore.put(book);
+  const existingBook = await getBook(id);
+  const existingAudioKeys = await listKeysForBook(db, 'audio', id);
+  const existingImageKeys = await listKeysForBook(db, 'images', id);
+  const existingAudioSet = new Set(existingAudioKeys);
+  const existingImageSet = new Set(existingImageKeys);
+  const newAudioSet = new Set(audioRecords.map((r) => r.id));
+  const newImageSet = new Set(imageRecords.map((r) => r.id));
 
-  const audioIndex = audioStore.index('bookId');
-  const existingKeysRequest = audioIndex.getAllKeys(IDBKeyRange.only(id));
-  existingKeysRequest.onsuccess = () => {
-    for (const key of existingKeysRequest.result) {
-      audioStore.delete(key);
-    }
-    for (const record of audioRecords) {
-      audioStore.put(record);
-    }
-  };
+  const writtenAudioKeys = [];
+  const writtenImageKeys = [];
 
-  const imageIndex = imagesStore.index('bookId');
-  const existingImageKeysRequest = imageIndex.getAllKeys(IDBKeyRange.only(id));
-  existingImageKeysRequest.onsuccess = () => {
-    for (const key of existingImageKeysRequest.result) {
-      imagesStore.delete(key);
+  try {
+    // Delete obsolete keys that are not in the replacement set first so re-imports free space.
+    const staleAudioKeys = existingAudioKeys.filter((key) => !newAudioSet.has(key));
+    const staleImageKeys = existingImageKeys.filter((key) => !newImageSet.has(key));
+    if (staleAudioKeys.length > 0) {
+      await deleteKeysInBatches(db, 'audio', staleAudioKeys);
     }
-    for (const record of imageRecords) {
-      imagesStore.put(record);
+    if (staleImageKeys.length > 0) {
+      await deleteKeysInBatches(db, 'images', staleImageKeys);
     }
-  };
 
-  await transactionDone(tx);
+    await putRecordsInBatches(db, 'audio', audioRecords, writtenAudioKeys);
+    await putRecordsInBatches(db, 'images', imageRecords, writtenImageKeys);
+
+    const bookTx = db.transaction('books', 'readwrite');
+    bookTx.objectStore('books').put(book);
+    await transactionDone(bookTx);
+  } catch (err) {
+    // Clean up any partial records written before failure.
+    try {
+      const cleanupDb = await openDb();
+      const audioToRemove = existingBook
+        ? writtenAudioKeys.filter((key) => !existingAudioSet.has(key))
+        : writtenAudioKeys;
+      const imagesToRemove = existingBook
+        ? writtenImageKeys.filter((key) => !existingImageSet.has(key))
+        : writtenImageKeys;
+      if (audioToRemove.length > 0) {
+        await deleteKeysInBatches(cleanupDb, 'audio', audioToRemove);
+      }
+      if (imagesToRemove.length > 0) {
+        await deleteKeysInBatches(cleanupDb, 'images', imagesToRemove);
+      }
+    } catch {
+      // Best-effort cleanup only.
+    }
+    throw err;
+  }
 }
 
 export async function listBooks() {
@@ -192,29 +308,139 @@ export async function getImageBlob(bookId, file) {
   return record && record.blob ? record.blob : null;
 }
 
+export async function getBookBookmarks(bookId) {
+  const db = await openDb();
+  if (!db.objectStoreNames.contains('bookmarks')) return null;
+  const tx = db.transaction('bookmarks', 'readonly');
+  const record = await requestResult(tx.objectStore('bookmarks').get(bookId));
+  return record && Array.isArray(record.bookmarks) ? record.bookmarks : null;
+}
+
+export async function saveBookBookmarks(bookId, bookmarks) {
+  const db = await openDb();
+  if (!db.objectStoreNames.contains('bookmarks')) return;
+  const tx = db.transaction('bookmarks', 'readwrite');
+  tx.objectStore('bookmarks').put({
+    bookId,
+    bookmarks: Array.isArray(bookmarks) ? bookmarks : [],
+  });
+  await transactionDone(tx);
+}
+
+export async function requestPersistentStorage(storage, getFlag, setFlag) {
+  if (getFlag()) return true;
+  if (!storage || typeof storage.persist !== 'function') return false;
+  try {
+    const granted = await storage.persist();
+    if (granted === true) {
+      setFlag('1');
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function deleteBook(id) {
   const db = await openDb();
-  const tx = db.transaction(['books', 'audio', 'images'], 'readwrite');
-  const booksStore = tx.objectStore('books');
-  const audioStore = tx.objectStore('audio');
-  const imagesStore = tx.objectStore('images');
-  booksStore.delete(id);
+  const audioKeys = await listKeysForBook(db, 'audio', id);
+  const imageKeys = await listKeysForBook(db, 'images', id);
 
-  const audioIndex = audioStore.index('bookId');
-  const existingKeysRequest = audioIndex.getAllKeys(IDBKeyRange.only(id));
-  existingKeysRequest.onsuccess = () => {
-    for (const key of existingKeysRequest.result) {
-      audioStore.delete(key);
-    }
+  const storesToDelete = db.objectStoreNames.contains('bookmarks')
+    ? ['books', 'bookmarks']
+    : ['books'];
+  const bookTx = db.transaction(storesToDelete, 'readwrite');
+  bookTx.objectStore('books').delete(id);
+  if (storesToDelete.includes('bookmarks')) {
+    bookTx.objectStore('bookmarks').delete(id);
+  }
+  await transactionDone(bookTx);
+
+  if (audioKeys.length > 0) {
+    await deleteKeysInBatches(db, 'audio', audioKeys);
+  }
+  if (imageKeys.length > 0) {
+    await deleteKeysInBatches(db, 'images', imageKeys);
+  }
+}
+
+export function createBlobLruCache(maxEntries = 20) {
+  const cap = Math.max(1, maxEntries);
+  const map = new Map();
+  return {
+    get size() {
+      return map.size;
+    },
+    has(key) {
+      return map.has(key);
+    },
+    get(key) {
+      if (!map.has(key)) return undefined;
+      const value = map.get(key);
+      map.delete(key);
+      map.set(key, value);
+      return value;
+    },
+    set(key, value) {
+      map.delete(key);
+      map.set(key, value);
+      while (map.size > cap) {
+        const oldest = map.keys().next().value;
+        if (oldest === undefined) break;
+        map.delete(oldest);
+      }
+    },
+    clear() {
+      map.clear();
+    },
   };
+}
 
-  const imageIndex = imagesStore.index('bookId');
-  const existingImageKeysRequest = imageIndex.getAllKeys(IDBKeyRange.only(id));
-  existingImageKeysRequest.onsuccess = () => {
-    for (const key of existingImageKeysRequest.result) {
-      imagesStore.delete(key);
+export function releaseImageCache(imageUrls, imagePromises, revokeUrl) {
+  if (imageUrls) {
+    for (const url of imageUrls.values()) {
+      try {
+        revokeUrl(url);
+      } catch {
+        // ignore
+      }
     }
-  };
+    imageUrls.clear();
+  }
+  if (imagePromises) {
+    imagePromises.clear();
+  }
+}
 
-  await transactionDone(tx);
+export function loadImageUrlCached({
+  file,
+  imageUrls,
+  imagePromises,
+  fetchBlob,
+  isActive,
+  createUrl,
+}) {
+  const cached = imageUrls.get(file);
+  if (cached) return Promise.resolve(cached);
+  let promise = imagePromises.get(file);
+  if (!promise) {
+    promise = Promise.resolve()
+      .then(() => fetchBlob())
+      .then((blob) => {
+        if (!blob || !isActive()) {
+          if (imagePromises.get(file) === promise) imagePromises.delete(file);
+          return null;
+        }
+        const url = createUrl(blob);
+        imageUrls.set(file, url);
+        return url;
+      })
+      .catch(() => {
+        if (imagePromises.get(file) === promise) imagePromises.delete(file);
+        return null;
+      });
+    imagePromises.set(file, promise);
+  }
+  return promise;
 }

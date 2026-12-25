@@ -157,6 +157,13 @@ export function glossaryFor(
     .map((e) => [e.source, e.target] as [string, string]);
 }
 
+export function entrelignesGlossaryPath(userDataDir?: string): string {
+  const baseDir =
+    userDataDir?.trim() ||
+    path.join(os.homedir(), 'Library', 'Application Support', 'entrelignes');
+  return path.join(baseDir, 'glossary.txt');
+}
+
 export function localTranslateGlossaryPath(): string {
   return path.join(
     os.homedir(),
@@ -167,13 +174,37 @@ export function localTranslateGlossaryPath(): string {
   );
 }
 
-export async function loadGlossaryFile(filePath = localTranslateGlossaryPath()): Promise<GlossaryEntry[]> {
+export async function loadGlossaryFile(filePath = entrelignesGlossaryPath()): Promise<GlossaryEntry[]> {
   try {
     const text = await fs.readFile(filePath, 'utf-8');
     return parseGlossary(text);
   } catch {
     return [];
   }
+}
+
+export async function loadGlossaryEntries(
+  userDataDir?: string,
+  legacyFilePath = localTranslateGlossaryPath(),
+): Promise<GlossaryEntry[]> {
+  const primary = await loadGlossaryFile(entrelignesGlossaryPath(userDataDir));
+  const legacy = legacyFilePath ? await loadGlossaryFile(legacyFilePath) : [];
+  if (legacy.length === 0) return primary;
+  if (primary.length === 0) return legacy;
+  const seen = new Set(
+    primary.map(
+      (e) => `${e.sourceLang.toLowerCase()}\0${e.targetLang.toLowerCase()}\0${e.source}`,
+    ),
+  );
+  const merged = [...primary];
+  for (const entry of legacy) {
+    const key = `${entry.sourceLang.toLowerCase()}\0${entry.targetLang.toLowerCase()}\0${entry.source}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(entry);
+    }
+  }
+  return merged;
 }
 
 function cleanPlamoAnswer(raw: string): string {

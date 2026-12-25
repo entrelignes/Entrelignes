@@ -1,12 +1,14 @@
-const CACHE_NAME = 'avreader-v11';
+const CACHE_NAME = 'avreader-v12';
 const APP_SHELL = [
   './',
   './index.html',
   './style.css',
+  './boot.js',
   './app.js',
   './db.js',
   './zip.js',
   './markdown.js',
+  './readerHelpers.js',
   './manifest.webmanifest',
   './icon.svg',
 ];
@@ -15,7 +17,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) => cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -37,12 +39,56 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        try {
+          const fresh = await fetch(request);
+          if (fresh && fresh.ok) {
+            await cache.put('./index.html', fresh.clone());
+          }
+          return fresh;
+        } catch (err) {
+          const fallback =
+            (await cache.match(request, { ignoreSearch: true })) ||
+            (await cache.match('./index.html'));
+          if (fallback) return fallback;
+          throw err;
+        }
+      })(),
+    );
+    return;
+  }
+
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
       const cached = await cache.match(request);
-      if (cached) return cached;
-      return fetch(request);
+      const revalidate = fetch(request)
+        .then(async (fresh) => {
+          if (fresh && fresh.ok) {
+            await cache.put(request, fresh.clone());
+          }
+          return fresh;
+        })
+        .catch((err) => {
+          if (cached) return cached;
+          throw err;
+        });
+
+      if (cached) {
+        if (typeof event.waitUntil === 'function') event.waitUntil(revalidate);
+        return cached;
+      }
+
+      try {
+        return await revalidate;
+      } catch (err) {
+        const fallback = await cache.match(request, { ignoreSearch: true });
+        if (fallback) return fallback;
+        throw err;
+      }
     })(),
   );
 });

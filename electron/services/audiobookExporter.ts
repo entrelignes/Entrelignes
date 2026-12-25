@@ -10,6 +10,7 @@ import {
 import { getEnginePreset } from '../../src/shared/ttsEngines';
 import { QWEN_MODEL_DEFAULT } from '../../src/shared/qwenModels';
 import { resolveVoiceForLanguage } from '../../src/shared/ttsVoiceMatcher';
+import { sanitizeFileName } from './textUtils';
 import type {
   ExportAudiobookRequest,
   ExportAudiobookResult,
@@ -379,19 +380,6 @@ export function buildCreditsText(params: {
     '========================================',
     '',
   ].join('\n');
-}
-
-function sanitizeFileName(name: string): string {
-  const cleaned = name
-    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
-    // 末尾のドットや空白は Windows で扱いが不安定なため落とす
-    .replace(/[. ]+$/g, '')
-    .trim();
-  // 長い作品名・著者名で出力パスが Windows の上限を超えて書き出しが
-  // 失敗しないよう、ファイル名部分に上限を設ける
-  const capped =
-    cleaned.length > 120 ? cleaned.slice(0, 120).replace(/[. ]+$/g, '') : cleaned;
-  return capped || 'audiobook';
 }
 
 const MAX_FFMPEG_STDERR_CHARS = 4096;
@@ -832,7 +820,7 @@ export async function exportAudiobook(
       message: `FFmpeg で ${req.format.toUpperCase()} を書き出しています...`,
     });
 
-    const safeBaseName = sanitizeFileName(`${doc.title}_${doc.author}`);
+    const safeBaseName = sanitizeFileName(`${doc.title}_${doc.author}`, 'audiobook');
     const audioFiles: string[] = [];
 
     const concatListPath = path.join(tempDir, 'concat.txt');
@@ -980,7 +968,7 @@ export async function exportAudiobook(
           if (chData.entries.length === 0) continue;
           const chListPath = path.join(tempDir, `chapter-${chNum}.txt`);
           await fs.writeFile(chListPath, `${chData.entries.join('\n')}\n`, 'utf-8');
-          const chFileName = `${String(chNum).padStart(2, '0')}_${sanitizeFileName(chData.title)}.mp3`;
+          const chFileName = `${String(chNum).padStart(2, '0')}_${sanitizeFileName(chData.title, 'audiobook')}.mp3`;
           const chOutputPath = path.join(chaptersDir, chFileName);
           await runFfmpeg(
             [
