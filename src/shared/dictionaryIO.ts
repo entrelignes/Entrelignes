@@ -118,7 +118,7 @@ export function exportDictionaryToJson(entries: DictionaryEntry[]): string {
 }
 
 export const GITHUB_DICTIONARY_CATEGORY_SLUG = 'ユーザー辞書共有-dictionaries';
-export const GITHUB_DICTIONARY_BROWSE_URL = `https://github.com/sukesan666/AozoraVoice/discussions/categories/${encodeURIComponent(GITHUB_DICTIONARY_CATEGORY_SLUG)}`;
+export const GITHUB_DICTIONARY_BROWSE_URL = `https://github.com/benoitcollins/Entrelignes/discussions/categories/${encodeURIComponent(GITHUB_DICTIONARY_CATEGORY_SLUG)}`;
 
 /**
  * GitHub Discussions の新規投稿画面（タイトル＆CSV本文自動入力済み）のURLを生成する。
@@ -147,7 +147,7 @@ export function buildDictionaryShareUrl(
 
   const fullBody = isJa
     ? [
-        `AozoraVoice の読み辞書（${entries.length}語）を共有します。`,
+        `Entrelignes の読み辞書（${entries.length}語）を共有します。`,
         '',
         '以下のブロックをコピーして、アプリの「辞書」タブ →「貼付」ボタンからそのまま取り込めます。',
         '',
@@ -156,7 +156,7 @@ export function buildDictionaryShareUrl(
         '```',
       ].join('\n')
     : [
-        `Sharing an AozoraVoice reading dictionary (${entries.length} entries).`,
+        `Sharing an Entrelignes reading dictionary (${entries.length} entries).`,
         '',
         'Copy the block below and click "Paste" in the Dictionary tab to import directly.',
         '',
@@ -165,7 +165,7 @@ export function buildDictionaryShareUrl(
         '```',
       ].join('\n');
 
-  const base = 'https://github.com/sukesan666/AozoraVoice/discussions/new';
+  const base = 'https://github.com/benoitcollins/Entrelignes/discussions/new';
   const params = new URLSearchParams({
     category: GITHUB_DICTIONARY_CATEGORY_SLUG,
     title,
@@ -178,8 +178,8 @@ export function buildDictionaryShareUrl(
   }
 
   const shortBody = isJa
-    ? `AozoraVoice の読み辞書（${entries.length}語）を共有します。\n\n（※ 語数が多いため、クリップボードにコピーされた CSV を下に貼り付けるか、エクスポートした CSV ファイルをドラッグ＆ドロップして添付してください）\n\n\`\`\`csv\n\n\`\`\``
-    : `Sharing an AozoraVoice reading dictionary (${entries.length} entries).\n\n(Paste the CSV from your clipboard below or attach the exported CSV file.)\n\n\`\`\`csv\n\n\`\`\``;
+    ? `Entrelignes の読み辞書（${entries.length}語）を共有します。\n\n（※ 語数が多いため、クリップボードにコピーされた CSV を下に貼り付けるか、エクスポートした CSV ファイルをドラッグ＆ドロップして添付してください）\n\n\`\`\`csv\n\n\`\`\``
+    : `Sharing an Entrelignes reading dictionary (${entries.length} entries).\n\n(Paste the CSV from your clipboard below or attach the exported CSV file.)\n\n\`\`\`csv\n\n\`\`\``;
   const fallbackParams = new URLSearchParams({
     category: GITHUB_DICTIONARY_CATEGORY_SLUG,
     title,

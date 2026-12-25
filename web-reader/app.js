@@ -726,13 +726,7 @@ function setUiLang(lang) {
   uiLang = lang;
   safeSetItem('avreader:lang', lang);
   document.documentElement.lang = lang;
-  if (session) {
-    const scrollY = window.scrollY;
-    renderReading();
-    requestAnimationFrame(() => window.scrollTo(0, scrollY));
-  } else {
-    renderLibrary();
-  }
+  renderLibrary();
 }
 
 function langSelectElement() {
