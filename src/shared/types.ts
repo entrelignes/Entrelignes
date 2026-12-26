@@ -785,6 +785,8 @@ export interface LibraryBookSummary {
   translatedLangs: string[];
   savedAt: string;
   lastLineIndex?: number;
+  /** Subfolder of the library folder the book is sorted in: "Kids/Read". */
+  shelf?: string;
 }
 
 export interface ManifestVoice {
@@ -1019,6 +1021,10 @@ export interface AozoraApi {
   /** Changes made to the open book by another Mac, combined with this one; null = none. */
   refreshLibraryBook: (project: SavedBookProject) => Promise<BookRefresh | null>;
   loadLibraryBook: (id: string) => Promise<SavedBookProject>;
+  /** Subfolders of the library folder (none when books are kept inside the app). */
+  listLibraryShelves: () => Promise<string[]>;
+  /** Moves a book into a shelf, made when it does not exist; '' = no shelf. Returns its name. */
+  moveLibraryBookToShelf: (id: string, shelf: string) => Promise<string>;
   deleteLibraryBook: (id: string) => Promise<void>;
   /** 保存済みの本の再生位置だけを更新する（閉じても続きから読めるように） */
   updateLibraryBookPosition: (id: string, lastLineIndex: number) => Promise<void>;

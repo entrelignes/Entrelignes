@@ -133,6 +133,9 @@ const api: AozoraApi = {
   refreshLibraryBook: (project: SavedBookProject) =>
     ipcRenderer.invoke('library:refresh', project),
   loadLibraryBook: (id: string) => ipcRenderer.invoke('library:load', id),
+  listLibraryShelves: () => ipcRenderer.invoke('library:shelves'),
+  moveLibraryBookToShelf: (id: string, shelf: string) =>
+    ipcRenderer.invoke('library:moveToShelf', id, shelf),
   deleteLibraryBook: (id: string) => ipcRenderer.invoke('library:delete', id),
   updateLibraryBookPosition: (id: string, lastLineIndex: number) =>
     ipcRenderer.invoke('library:updatePosition', id, lastLineIndex),

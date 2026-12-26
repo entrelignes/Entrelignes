@@ -23,6 +23,7 @@ import {
 } from '@shared/aiProviders';
 import { getLocalizedEngineName, getLocalizedVoiceLabel } from '@shared/ttsEngineLocales';
 import { resolveVoiceForLanguage } from '@shared/ttsVoiceMatcher';
+import { localAiLabel } from '../localAiLabel';
 import type {
   ActiveTranslationInfo,
   AiProviderId,
@@ -765,7 +766,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                     >
                       {configuredEngines.map((item) => (
                         <option key={item.id} value={item.id}>
-                          {engineName(item.id)}
+                          {item.id === 'local' ? localAiLabel(t, aiSettings) : engineName(item.id)}
                         </option>
                       ))}
                     </select>
@@ -847,7 +848,7 @@ export const BookSettingsModal: React.FC<BookSettingsModalProps> = ({
                   >
                     {configuredEngines.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {engineName(item.id)}
+                        {item.id === 'local' ? localAiLabel(t, aiSettings) : engineName(item.id)}
                       </option>
                     ))}
                   </select>

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make a hover dictionary in another language from an existing one, with an AI model.
 
-  python3 scripts/build_ai_glosses.py fr-ja [--store ./dict-sources/ai]   ask the model, can be stopped and restarted
+  python3 scripts/build_ai_glosses.py fr-ja [--store ./dict-sources/ai] [--more list.json]   ask the model, can be stopped and restarted
   python3 scripts/build_ai_glosses.py fr-ja --pack                        write resources/dictionaries/fr-ja.json.gz
 
 Pairs: fr-ja de-ja es-ja, fr-fr (simple definitions), ja-fr en-fr de-fr es-fr.
@@ -48,6 +48,12 @@ if src == 'ja':  # the learner dictionary of the app: [written form, reading, me
     with open(os.path.join(ROOT, 'src', 'shared', 'learnerDict.json'), encoding='utf-8') as f:
         entries = {f'{r[0]}【{r[1]}】': [['', r[2]]] for r in reversed(json.load(f)) if r[2]}
     words = list(reversed(entries))
+    # The longer list of build_ja_more.py: only the words of --more (JSON array of keys) are asked.
+    with gzip.open(os.path.join(DICTS, 'ja-en.json.gz')) as f:
+        for w, rows in json.load(f)['entries'].items():
+            entries.setdefault(w, rows)
+    if '--more' in sys.argv:
+        words += [w for w in json.load(open(sys.argv[sys.argv.index('--more') + 1])) if w in entries]
 else:
     with gzip.open(os.path.join(DICTS, f'{src}-{base}.json.gz')) as f:
         entries = json.load(f)['entries']

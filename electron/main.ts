@@ -130,6 +130,8 @@ import {
   findBookFolder,
   importAudioFromBookFolder,
   listBooksInFolder,
+  listShelvesInFolder,
+  moveBookToShelf,
   listPositionsInFolder,
   loadBookFromFolder,
   isBookChangedInFolder,
@@ -1513,6 +1515,17 @@ function registerIpcHandlers() {
 
   ipcMain.handle('library:load', async (_event, id: string) => {
     return libraryRouter.load(id);
+  });
+
+  ipcMain.handle('library:shelves', async () => {
+    const folder = await getLibraryFolder();
+    return folder ? listShelvesInFolder(folder) : [];
+  });
+
+  ipcMain.handle('library:moveToShelf', async (_event, id: unknown, shelf: unknown) => {
+    const folder = await getLibraryFolder();
+    if (!folder || typeof id !== 'string' || !id || typeof shelf !== 'string') return '';
+    return moveBookToShelf(folder, id, shelf);
   });
 
   ipcMain.handle('library:delete', async (_event, id: string) => {

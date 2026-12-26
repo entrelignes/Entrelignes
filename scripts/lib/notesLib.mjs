@@ -850,7 +850,7 @@ export function withNotesPackagePath(inputPath, exists) {
   return candidate;
 }
 
-export async function readLibraryBooks(libraryDir) {
+export async function readLibraryBooks(libraryDir, depth = 0) {
   let entries;
   try {
     entries = await fs.readdir(libraryDir, { withFileTypes: true });
@@ -862,6 +862,14 @@ export async function readLibraryBooks(libraryDir) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
     if (entry.name.includes('.sync-conflict-')) continue;
     const folder = path.join(libraryDir, entry.name);
+    const contents = await fs.readdir(folder).catch(() => []);
+    if (!contents.includes('book.json')) {
+      // a shelf: a subfolder in which books are sorted
+      if (depth < 4 && !contents.includes('manifest.json')) {
+        books.push(...(await readLibraryBooks(folder, depth + 1)));
+      }
+      continue;
+    }
     try {
       const raw = await fs.readFile(path.join(folder, 'book.json'), 'utf8');
       const parsed = JSON.parse(raw);

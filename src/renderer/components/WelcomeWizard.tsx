@@ -11,6 +11,7 @@ import type {
   SetupRecommendation,
   TtsEngineId,
 } from '@shared/types';
+import { friendlyFolder } from '@shared/shelves';
 import { providerDisplayName } from '@shared/aiProviders';
 import { QWEN_MODEL_DEFAULT, QWEN_MODEL_SMALL } from '@shared/qwenModels';
 import { UI_LOCALES, useI18n, type MessageKey } from '../i18n';
@@ -145,15 +146,13 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
   });
 
   const steps = useMemo<WizardStepId[]>(() => {
-    if (startChoice === 'online') {
-      return canChooseLibrary
-        ? ['welcome', 'start', 'keys', 'books', 'done']
-        : ['welcome', 'start', 'keys', 'done'];
-    }
-    if (startChoice === 'local') {
-      return ['welcome', 'start', 'mac', 'voices', 'translation', 'done'];
-    }
-    return ['welcome', 'start'];
+    // Where the books go is asked first, whatever the person wants to do next.
+    const first: WizardStepId[] = canChooseLibrary
+      ? ['welcome', 'books', 'start']
+      : ['welcome', 'start'];
+    if (startChoice === 'online') return [...first, 'keys', 'done'];
+    if (startChoice === 'local') return [...first, 'mac', 'voices', 'translation', 'done'];
+    return first;
   }, [startChoice, canChooseLibrary]);
   const currentStep = steps.includes(stepId) ? stepId : steps[0];
   const stepIndex = Math.max(0, steps.indexOf(currentStep));
@@ -559,7 +558,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
                 </button>
                 <span className="break-all text-[11px] text-slate-400">
                   {libraryFolder
-                    ? t('welcome.booksCurrent', { path: libraryFolder })
+                    ? t('welcome.booksCurrent', { path: friendlyFolder(libraryFolder) })
                     : t('welcome.booksInsideCurrent')}
                 </span>
               </div>
@@ -769,7 +768,7 @@ export const WelcomeWizard: React.FC<WelcomeWizardProps> = ({
                   <li>
                     {t('welcome.doneBooks', {
                       location: libraryFolder
-                        ? t('welcome.booksFolderLabel', { path: libraryFolder })
+                        ? t('welcome.booksFolderLabel', { path: friendlyFolder(libraryFolder) })
                         : t('welcome.booksInsideLabel'),
                     })}
                   </li>

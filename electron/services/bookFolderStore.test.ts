@@ -10,12 +10,15 @@ import type {
 import { createSilenceWavBuffer } from './audiobookExporter';
 import {
   buildBookFolderName,
+  cleanShelfName,
   copyBooksToFolder,
   deleteBookFromFolder,
   exportAudioForBookInFolder,
   getMachineName,
   importAudioFromBookFolder,
   listBooksInFolder,
+  listShelvesInFolder,
+  moveBookToShelf,
   listPositionsInFolder,
   loadBookFromFolder,
   saveBookToFolder,
@@ -482,5 +485,86 @@ describe('bookFolderStore', () => {
     const folder = path.join(root, buildBookFolderName(project));
     const manifest = JSON.parse(await fs.readFile(path.join(folder, 'manifest.json'), 'utf-8'));
     expect(manifest.audio).toHaveLength(1);
+  });
+});
+
+describe('shelves (subfolders of the library)', () => {
+  const book = (id: string, title = 'Folder Test') => {
+    const project = makeProject({ id });
+    project.document.title = title;
+    return project;
+  };
+
+  it('finds the books that were moved into subfolders, and lists empty subfolders', async () => {
+    const root = await makeTempDir();
+    await saveBookToFolder(root, book('book-a', 'A'), { appVersion: '1' });
+    await saveBookToFolder(root, book('book-b', 'B'), { appVersion: '1' });
+    await fs.mkdir(path.join(root, 'Kids', 'Read'), { recursive: true });
+    await fs.mkdir(path.join(root, 'Empty'));
+    await fs.rename(path.join(root, 'A — book-a'), path.join(root, 'Kids', 'Read', 'A — book-a'));
+    const list = await listBooksInFolder(root);
+    expect(list.map((b) => [b.id, b.shelf]).sort()).toEqual([
+      ['book-a', 'Kids/Read'],
+      ['book-b', undefined],
+    ]);
+    expect(await listShelvesInFolder(root)).toEqual(['Empty', 'Kids', 'Kids/Read']);
+  });
+
+  it('moves a book, then saves, remembers the place and deletes where it is', async () => {
+    const root = await makeTempDir();
+    await saveBookToFolder(root, book('book-a', 'A'), { appVersion: '1' });
+    expect(await moveBookToShelf(root, 'book-a', ' Kids: to prepare ')).toBe('Kids - to prepare');
+    const folder = path.join(root, 'Kids - to prepare', 'A — book-a');
+    await saveBookToFolder(root, book('book-a', 'A changed'), { appVersion: '1' });
+    await updatePositionInFolder(root, 'book-a', 0);
+    expect((await fs.readdir(root)).filter((name) => !name.startsWith('.'))).toEqual(['Kids - to prepare']);
+    expect(JSON.parse(await fs.readFile(path.join(folder, 'book.json'), 'utf-8')).document.title).toBe('A changed');
+    expect((await listPositionsInFolder(root, 'book-a')).length).toBe(1);
+
+    await moveBookToShelf(root, 'book-a', '');
+    expect((await listBooksInFolder(root))[0].shelf).toBeUndefined();
+    await moveBookToShelf(root, 'book-a', 'Read');
+    await deleteBookFromFolder(root, 'book-a');
+    expect(await listBooksInFolder(root)).toEqual([]);
+    expect((await fs.readdir(path.join(root, '.trash'))).length).toBe(1);
+  });
+
+  it('keeps a book found again after it was moved in the Finder while open', async () => {
+    const root = await makeTempDir();
+    await saveBookToFolder(root, book('book-a', 'A'), { appVersion: '1' });
+    await fs.mkdir(path.join(root, 'Reading'));
+    await fs.rename(path.join(root, 'A — book-a'), path.join(root, 'Reading', 'A — book-a'));
+    await saveBookToFolder(root, book('book-a', 'A'), { appVersion: '1' });
+    expect(await fs.readdir(root)).toEqual(['Reading']);
+  });
+
+  it('refuses names that would hide the book or leave the library', async () => {
+    const root = await makeTempDir();
+    await saveBookToFolder(root, book('book-a', 'A'), { appVersion: '1' });
+    expect(cleanShelfName('../../etc')).toBe('etc');
+    await expect(moveBookToShelf(root, 'book-a', '..')).rejects.toThrow();
+    await expect(moveBookToShelf(root, 'book-a', 'bookmarks')).rejects.toThrow();
+    await expect(moveBookToShelf(root, 'book-a', 'A — book-a')).rejects.toThrow();
+    expect((await listBooksInFolder(root)).length).toBe(1);
+  });
+
+  it('does not take a book that is still arriving for a shelf', async () => {
+    const root = await makeTempDir();
+    await fs.mkdir(path.join(root, 'Oz — doc-1798283802951', 'audio'), { recursive: true });
+    expect(await listShelvesInFolder(root)).toEqual([]);
+  });
+
+  it('keeps the shelves when the library is copied to another folder', async () => {
+    const root = await makeTempDir();
+    const target = await makeTempDir();
+    await saveBookToFolder(root, book('book-a', 'A'), { appVersion: '1' });
+    await moveBookToShelf(root, 'book-a', 'Kids/Read');
+    await copyBooksToFolder(target, {
+      sourceFolderRoot: root,
+      sourceLibraryDir: await makeTempDir(),
+      cacheDir: await makeTempDir(),
+      appVersion: '1',
+    });
+    expect((await listBooksInFolder(target))[0].shelf).toBe('Kids/Read');
   });
 });

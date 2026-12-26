@@ -121,28 +121,63 @@ const bookFolderCache = new Map<string, Map<string, string>>();
 interface ScannedBookFolder {
   folder: string;
   project: SavedBookProject;
+  /** Subfolder the book is in ("Kids/Read"), '' at the top of the library. */
+  shelf: string;
 }
 
-async function scanBookFolders(root: string): Promise<ScannedBookFolder[]> {
-  let entries: import('node:fs').Dirent[];
-  try {
-    entries = await fs.readdir(root, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const found: ScannedBookFolder[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || isIgnoredEntryName(entry.name)) continue;
-    const folder = path.join(root, entry.name);
+const MAX_SHELF_DEPTH = 4;
+
+/** A book whose book.json has not arrived yet (iCloud, Syncthing) is not a shelf. */
+function looksLikeBookFolder(name: string, contents: string[]): boolean {
+  return (
+    / — \S*\d{4,}\S*$/.test(name) ||
+    contents.some((item) =>
+      ['book.json', '.book.json.icloud', 'manifest.json', POSITIONS_DIR_NAME, AUDIO_DIR_NAME].includes(
+        item,
+      ),
+    )
+  );
+}
+
+/** Books of the library and the subfolders ("shelves") the person sorts them in. */
+async function scanLibrary(
+  root: string,
+): Promise<{ books: ScannedBookFolder[]; shelves: string[] }> {
+  const books: ScannedBookFolder[] = [];
+  const shelves: string[] = [];
+  const visit = async (dir: string, shelf: string, depth: number): Promise<void> => {
+    let entries: import('node:fs').Dirent[];
     try {
-      const raw = await fs.readFile(path.join(folder, 'book.json'), 'utf-8');
-      const parsed = parseBookProject(raw);
-      if (parsed) found.push({ folder, project: parsed });
+      entries = await fs.readdir(dir, { withFileTypes: true });
     } catch {
-      // 本ではないフォルダ・壊れた book.json は無視
+      return;
     }
-  }
-  return found;
+    const inside: Array<{ dir: string; shelf: string }> = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || isIgnoredEntryName(entry.name)) continue;
+      const folder = path.join(dir, entry.name);
+      const contents = await fs.readdir(folder).catch(() => null);
+      if (!contents) continue;
+      if (contents.includes('book.json')) {
+        try {
+          const raw = await fs.readFile(path.join(folder, 'book.json'), 'utf-8');
+          const parsed = parseBookProject(raw);
+          if (parsed) books.push({ folder, project: parsed, shelf });
+        } catch {
+          // 壊れた book.json は無視
+        }
+      } else if (depth < MAX_SHELF_DEPTH && !looksLikeBookFolder(entry.name, contents)) {
+        inside.push({ dir: folder, shelf: shelf ? `${shelf}/${entry.name}` : entry.name });
+      }
+    }
+    for (const sub of inside) {
+      shelves.push(sub.shelf);
+      await visit(sub.dir, sub.shelf, depth + 1);
+    }
+  };
+  await visit(root, '', 0);
+  shelves.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return { books, shelves };
 }
 
 function setRootFolderCache(root: string, entries: ScannedBookFolder[]): Map<string, string> {
@@ -185,15 +220,19 @@ export async function findBookFolder(root: string, id: string): Promise<string |
     }
     cache?.delete(safeId);
   }
-  const map = setRootFolderCache(root, await scanBookFolders(root));
+  const map = setRootFolderCache(root, (await scanLibrary(root)).books);
   return map.get(safeId) ?? null;
 }
 
-async function ensureBookFolder(root: string, project: SavedBookProject): Promise<string> {
+async function ensureBookFolder(
+  root: string,
+  project: SavedBookProject,
+  shelf = '',
+): Promise<string> {
   await fs.mkdir(root, { recursive: true });
   const existing = await findBookFolder(root, project.id);
   if (existing) return existing;
-  const folder = path.join(root, buildBookFolderName(project));
+  const folder = path.join(root, ...shelf.split('/').filter(Boolean), buildBookFolderName(project));
   await fs.mkdir(folder, { recursive: true });
   setCachedBookFolder(root, project.id, folder);
   return folder;
@@ -614,15 +653,18 @@ export async function listBooksInFolder(
   } catch {
     return [];
   }
-  const found = await scanBookFolders(folderRoot);
-  setRootFolderCache(folderRoot, found);
+  const { books: found } = await scanLibrary(folderRoot);
+  const byId = setRootFolderCache(folderRoot, found);
   const summaries: LibraryBookSummary[] = [];
-  for (const { folder, project: parsed } of found) {
+  for (const { folder, project: parsed, shelf } of found) {
+    // A second copy of the same book (duplicated in the Finder) would open the first one.
+    if (byId.get(sanitizeId(parsed.id)) !== folder) continue;
     try {
       const newest = await readNewestPosition(folder);
       const project =
         newest !== undefined ? { ...parsed, lastLineIndex: newest } : parsed;
       const summary = buildLibrarySummary(project);
+      if (shelf) summary.shelf = shelf;
       if (catalogCacheDir && (!summary.titleRomaji || !summary.authorRomaji)) {
         const looked = await lookupCatalogRomaji(catalogCacheDir, {
           title: project.document.title,
@@ -728,6 +770,58 @@ export async function listPositionsInFolder(
   }
   positions.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   return positions;
+}
+
+/** Subfolders of the library in which books are sorted, empty ones included. */
+export async function listShelvesInFolder(folderRoot: string): Promise<string[]> {
+  return (await scanLibrary(folderRoot)).shelves;
+}
+
+/** A shelf name that is safe as a folder: "Kids: read" → "Kids - read". '' = no shelf. */
+export function cleanShelfName(shelf: string): string {
+  return shelf
+    .split('/')
+    .map((part) =>
+      part
+        .replace(/\s*[\\:]\s*/g, ' - ')
+        .replace(/[\x00-\x1F]/g, '')
+        .trim()
+        .replace(/^\.+/, '')
+        .replace(/[. ]+$/, '')
+        .slice(0, 60)
+        .trim(),
+    )
+    .filter(Boolean)
+    .slice(0, MAX_SHELF_DEPTH)
+    .join('/');
+}
+
+/** Moves the folder of a book into a shelf ('' = back to the top). Nothing in the book changes. */
+export async function moveBookToShelf(
+  folderRoot: string,
+  id: string,
+  shelf: string,
+): Promise<string> {
+  const clean = cleanShelfName(shelf);
+  if (shelf.trim() && !clean) throw new Error('This name cannot be used for a folder.');
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.some((part) => isIgnoredEntryName(part) || looksLikeBookFolder(part, []))) {
+    throw new Error('This name cannot be used for a folder.');
+  }
+  return serializeFolderWrite(async () => {
+    const folder = await findBookFolder(folderRoot, id);
+    if (!folder) throw new Error('ライブラリの本が見つかりません。');
+    const parent = path.join(folderRoot, ...parts);
+    if (await fileExists(path.join(parent, 'book.json'))) {
+      throw new Error('This name cannot be used for a folder.');
+    }
+    await fs.mkdir(parent, { recursive: true });
+    if (path.resolve(parent) === path.resolve(path.dirname(folder))) return clean;
+    const target = await uniqueTrashPath(parent, path.basename(folder));
+    await fs.rename(folder, target);
+    setCachedBookFolder(folderRoot, id, target);
+    return clean;
+  });
 }
 
 export async function deleteBookFromFolder(folderRoot: string, id: string): Promise<void> {
@@ -1078,7 +1172,7 @@ export async function copyBooksToFolder(
         const sourceFolder = await findBookFolder(sourceFolderRoot, id);
         if (sourceFolder) {
           const normalized = await normalizeSavedBookProject(project, opts.catalogCacheDir);
-          const targetFolder = await ensureBookFolder(targetRoot, normalized);
+          const targetFolder = await ensureBookFolder(targetRoot, normalized, summary.shelf);
           const sourceManifest = await readManifest(sourceFolder);
           const voice =
             sourceManifest?.voice ??

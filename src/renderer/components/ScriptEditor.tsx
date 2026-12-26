@@ -60,7 +60,8 @@ import {
   dictionaryFormLabel,
   lookupLearnerPitchForToken,
   learnerGloss,
-  lookupLearnerWordForToken,
+  lookupMeaningForToken,
+  setMoreJapaneseWords,
   trimGlossSenses,
   type LearnerPitch,
 } from '@shared/learnerDict';
@@ -351,7 +352,9 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
         if (!current) return;
         const langs = list.filter((d) => d.src === bookLang).map((d) => d.gloss);
         // The English meanings of Japanese words are part of the learner dictionary.
-        setGlossLangs(bookLang === 'ja' ? ['en', ...langs] : langs);
+        setGlossLangs(
+          bookLang === 'ja' ? ['en', ...langs.filter((lang) => lang !== 'en')] : langs,
+        );
       })
       .catch(() => {});
     return () => {
@@ -371,6 +374,17 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
   const [japaneseGloss, setJapaneseGloss] = useState<
     React.ContextType<typeof JapaneseGlossContext>
   >({ lang: 'en', glosses: null });
+  const [moreWordsReady, setMoreWordsReady] = useState(false);
+  useEffect(() => {
+    if (bookLang !== 'ja' || moreWordsReady) return;
+    void window.aozoraApi
+      .loadWordGlosses('ja', 'en')
+      .then((words) => {
+        setMoreJapaneseWords(words);
+        setMoreWordsReady(true);
+      })
+      .catch(() => {});
+  }, [bookLang, moreWordsReady]);
   useEffect(() => {
     let current = true;
     if (japaneseGlossLang === 'en') {
@@ -386,7 +400,8 @@ export const ScriptEditor: React.FC<ScriptEditorProps> = ({
     return () => {
       current = false;
     };
-  }, [japaneseGlossLang]);
+    // A new value also redraws the words once the longer list is there.
+  }, [japaneseGlossLang, moreWordsReady]);
   const bookImages = document?.images ?? [];
   const hasPictures = bookImages.length > 0;
   const showPictures = displaySettings.showPictures !== false;
@@ -3827,6 +3842,11 @@ function tokenHasReading(tok: MorphemeToken): boolean {
   return tok.hasKanji && Boolean(tok.hiragana) && tok.hiragana !== tok.surface;
 }
 
+/** まわって, ずいぶん, ネクタイピン: nothing to read, but perhaps a meaning to look up. */
+function kanaWordMayHaveMeaning(tok: MorphemeToken): boolean {
+  return !tok.isSymbol && !tok.hasKanji && tok.surface.length > 1 && Boolean(tok.hiragana);
+}
+
 /**
  * 形態素ごとに本文を描く。
  * - furigana: ふりがなをつける（furiganaLevel で難しい漢字だけに絞れる）
@@ -3847,15 +3867,17 @@ const RubyTokens = React.memo<{
     <>
       {tokens.map((tok, idx) => {
         const key = `${idx}-${tok.surface}`;
-        if (!tokenHasReading(tok)) {
+        const kanaWord = !tokenHasReading(tok);
+        if (kanaWord && !(hover && hoverGloss && kanaWordMayHaveMeaning(tok) && lookupMeaningForToken(tok))) {
           return <React.Fragment key={key}>{tok.surface}</React.Fragment>;
         }
-        const showFurigana = furigana && needsFurigana(tok.surface, furiganaLevel);
+        const showFurigana =
+          !kanaWord && furigana && needsFurigana(tok.surface, furiganaLevel);
         if (hover) {
           const tip = locale === 'ja' || !tok.romaji ? tok.hiragana : `${tok.hiragana} · ${tok.romaji}`;
           let gloss: string | undefined;
           if (hoverGloss) {
-            const info = lookupLearnerWordForToken(tok);
+            const info = lookupMeaningForToken(tok);
             if (info) {
               const meaning = trimGlossSenses(
                 learnerGloss(info, japaneseGloss.lang, japaneseGloss.glosses),
@@ -3876,6 +3898,7 @@ const RubyTokens = React.memo<{
               gloss={gloss}
               pitch={pitch}
               dictForm={dictForm}
+              plain={kanaWord}
             >
               {showFurigana ? (
                 <ruby>
@@ -3912,8 +3935,10 @@ const HoverWord: React.FC<{
   gloss?: string;
   pitch?: LearnerPitch;
   dictForm?: string | null;
+  /** Word in kana: explained too, but not underlined. */
+  plain?: boolean;
   children?: React.ReactNode;
-}> = ({ surface, reading, tip, gloss, pitch, dictForm, children }) => {
+}> = ({ surface, reading, tip, gloss, pitch, dictForm, plain, children }) => {
   const { locale, t } = useI18n();
   const speakWord = React.useContext(SpeakWordContext);
   const [speaking, setSpeaking] = useState(false);
@@ -3938,7 +3963,7 @@ const HoverWord: React.FC<{
   return (
     <span
       ref={wordRef}
-      className="aozora-hover-word"
+      className={plain ? 'aozora-hover-word aozora-hover-word-plain' : 'aozora-hover-word'}
       onMouseEnter={openTip}
       onMouseLeave={scheduleClose}
     >

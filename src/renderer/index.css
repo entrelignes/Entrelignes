@@ -461,6 +461,10 @@ html[data-theme='sepia'] {
   border-bottom: 1px dotted color-mix(in srgb, var(--accent) 55%, transparent);
   cursor: help;
 }
+.aozora-hover-word-plain {
+  border-bottom: none;
+  cursor: inherit;
+}
 .aozora-hover-word:hover {
   background-color: color-mix(in srgb, var(--accent) 18%, transparent);
   border-radius: 2px;

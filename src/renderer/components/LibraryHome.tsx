@@ -4,6 +4,7 @@ import {
   BookOpen,
   Database,
   ExternalLink,
+  FolderInput,
   FolderOpen,
   Globe,
   HelpCircle,
@@ -28,6 +29,8 @@ import { oneOf, usePersistedState } from '../persistedState';
 import type { FindBookFocusRequest } from '../searchFocus';
 import { StarterBooksRow } from './StarterBooksRow';
 import { displayedAuthor } from '../authorDisplay';
+import { MoveToShelfModal } from './MoveToShelfModal';
+import { friendlyFolder, shelfTabs } from '@shared/shelves';
 
 const HOME_LANGUAGES = ['', 'en', 'fr', 'de', 'es', 'it', 'pt', 'ja'] as const;
 type HomeLanguage = (typeof HOME_LANGUAGES)[number];
@@ -62,6 +65,9 @@ interface HomeSearchResult {
 interface LibraryHomeProps {
   locale: string;
   libraryBooks: LibraryBookSummary[];
+  libraryShelves: string[];
+  onMoveToShelf: (id: string, shelf: string) => Promise<void>;
+  onRefreshLibrary: () => Promise<void> | void;
   libraryFolder: string | null;
   loadingDoc: boolean;
   showSamples: boolean;
@@ -87,6 +93,9 @@ function pickBestAozoraUrl(item: AozoraCatalogItem): string {
 export const LibraryHome: React.FC<LibraryHomeProps> = ({
   locale,
   libraryBooks,
+  libraryShelves,
+  onMoveToShelf,
+  onRefreshLibrary,
   libraryFolder,
   loadingDoc,
   showSamples,
@@ -129,6 +138,26 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
   });
   const [syncingCatalog, setSyncingCatalog] = useState(false);
   const [menuBookId, setMenuBookId] = useState<string | null>(null);
+  const [movingBook, setMovingBook] = useState<LibraryBookSummary | null>(null);
+  // null = all the books, '' = the ones on no shelf
+  const [chosenShelf, setChosenShelf] = usePersistedState<string | null>(
+    'aozora-voice:home-shelf',
+    null,
+    (value): value is string | null => value === null || typeof value === 'string',
+  );
+  const tabs = useMemo(() => shelfTabs(libraryBooks, libraryShelves), [libraryBooks, libraryShelves]);
+  const shelf = tabs.some((tab) => tab.shelf === chosenShelf) ? chosenShelf : null;
+  const shownBooks =
+    shelf === null ? libraryBooks : libraryBooks.filter((book) => (book.shelf ?? '') === shelf);
+  // Folders made or moved in the Finder appear when coming back to the window.
+  const refreshRef = useRef(onRefreshLibrary);
+  refreshRef.current = onRefreshLibrary;
+  useEffect(() => {
+    if (!libraryFolder) return;
+    const onFocus = () => void refreshRef.current();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [libraryFolder]);
   const [urlDialogOpen, setUrlDialogOpen] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
@@ -602,8 +631,35 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
         {libraryBooks.length > 0 && (
           <section className="mt-10 space-y-3">
             <h2 className="text-sm font-semibold text-slate-200">{t('home.continueReading')}</h2>
+            {tabs.length > 0 && (
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('shelves.label')}>
+                {tabs.map((tab) => (
+                  <button
+                    key={tab.shelf ?? '*'}
+                    type="button"
+                    aria-pressed={tab.shelf === shelf}
+                    onClick={() => setChosenShelf(tab.shelf)}
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                      tab.shelf === shelf
+                        ? 'border-indigo-400 bg-indigo-500/20 text-indigo-100'
+                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    {tab.shelf === null
+                      ? t('shelves.all')
+                      : tab.shelf === ''
+                        ? t('shelves.none')
+                        : tab.shelf.split('/').join(' › ')}
+                    <span className="ml-1.5 tabular-nums text-slate-500">{tab.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {shownBooks.length === 0 && (
+              <p className="py-6 text-center text-sm text-slate-500">{t('shelves.empty')}</p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
-              {libraryBooks.map((book, index) => {
+              {shownBooks.map((book, index) => {
                 const progress =
                   book.lineCount > 0
                     ? Math.max(0, Math.min(1, (book.lastLineIndex ?? 0) / book.lineCount))
@@ -633,6 +689,12 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                         <div className="mt-0.5 truncate text-xs text-slate-400">
                           {displayedAuthor(book.author, t)}
                         </div>
+                        {shelf === null && book.shelf && (
+                          <div className="mt-1 flex items-center gap-1 truncate text-[11px] text-slate-400">
+                            <FolderOpen className="h-3 w-3 shrink-0" />
+                            {book.shelf.split('/').join(' › ')}
+                          </div>
+                        )}
                         {translated.length > 0 && (
                           <div className="mt-1 text-[11px] font-medium text-indigo-300/90">
                             {(book.language || 'ja').toUpperCase()} →{' '}
@@ -677,6 +739,19 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
                           onClick={(e) => e.stopPropagation()}
                           className="absolute right-0 top-8 z-10 min-w-[120px] rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl"
                         >
+                          {libraryFolder && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuBookId(null);
+                                setMovingBook(book);
+                              }}
+                              className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-xs text-slate-200 transition hover:bg-slate-800"
+                            >
+                              <FolderInput className="h-3.5 w-3.5" />
+                              {t('shelves.move')}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -707,7 +782,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
             <FolderOpen className="h-3.5 w-3.5 shrink-0" />
             <span className="break-all">
               {t('home.libraryFolder', {
-                path: libraryFolder ?? t('libraryStorage.internal'),
+                path: libraryFolder ? friendlyFolder(libraryFolder) : t('libraryStorage.internal'),
               })}
             </span>
           </span>
@@ -812,6 +887,15 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {movingBook && (
+        <MoveToShelfModal
+          book={movingBook}
+          shelves={libraryShelves}
+          onMove={onMoveToShelf}
+          onClose={() => setMovingBook(null)}
+        />
       )}
 
       {urlDialogOpen && (

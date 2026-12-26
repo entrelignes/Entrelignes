@@ -186,7 +186,7 @@ const EN_TOPICS: HelpTopic[] = [
           'OpenAI (online, paid key): strong quality and broad language support.',
           'DeepL (online, free or paid key): fast and accurate, more literal than Gemini for literature.',
           'PLaMo on this Mac (free, private, via Ollama): no internet needed after the model is downloaded; good for privacy.',
-          'Other local server: any OpenAI-compatible server such as Ollama, LM Studio or a Google Colab tunnel.',
+          'Ollama or another AI server: any OpenAI-compatible server such as Ollama, LM Studio or a Google Colab tunnel. The app shows the name of the model and where it runs: Ollama models whose name ends in “cloud” run on Ollama’s servers, so the text leaves your Mac. Choose the server and the model in Settings → Translation & AI → API Keys & AI Settings, after picking this engine there.',
         ],
       },
       {
@@ -294,8 +294,8 @@ const EN_TOPICS: HelpTopic[] = [
       {
         heading: 'Languages',
         paragraphs: [
-          'Japanese books use a built-in learner dictionary with meanings in English or French, JLPT level (N5–N1), pitch accent and grammar glosses for particles and auxiliaries. Inflected words show their dictionary form.',
-          'Words of English books are explained in Japanese or French, words of German and Spanish books in English, Japanese or French, words of French books in English or Japanese, or by simple French definitions. The meanings follow the first translation shown, or the language you choose under Aa → Word meanings. The first dictionaries come from JMdict (Japanese→English), EJDict (English→Japanese) and Wiktionary (French, German, Spanish→English); the others were made from them by AI, so expect an occasional mistake. A word missing in one language is shown in another.',
+          'Japanese books use a built-in learner dictionary with meanings in English or French, JLPT level (N5–N1), pitch accent and grammar glosses for particles and auxiliaries. Inflected words show their dictionary form. Words written in kana are explained too, without an underline.',
+          'Words of English books are explained in Japanese or French, words of German and Spanish books in English, Japanese or French, words of French books in English or Japanese, or by simple French definitions. The meanings follow the first translation shown, or the language you choose under Aa → Word meanings. Words that the learner dictionary does not have are looked up in the full JMdict, in English when no French meaning exists. The first dictionaries come from JMdict (Japanese→English), EJDict (English→Japanese) and Wiktionary (French, German, Spanish→English); the others were made from them by AI, so expect an occasional mistake. A word missing in one language is shown in another.',
         ],
       },
       {
@@ -368,6 +368,12 @@ const EN_TOPICS: HelpTopic[] = [
         heading: 'Choosing a shared folder',
         paragraphs: [
           'In the welcome guide, or in the Your library section of this Help, choose In a folder I choose and pick a folder. Every book then lives in its own subfolder with its text, translations and prepared audio as MP3 files. You can copy existing books into the folder when you change.',
+        ],
+      },
+      {
+        heading: 'Shelves',
+        paragraphs: [
+          'When your books are in a folder of your choice, you can sort them on shelves, for example To prepare, For the children, Reading, Read. In the Library, choose … → Move to a shelf on a book and pick a shelf or type the name of a new one; the shelves then appear as buttons above the books. A shelf is an ordinary subfolder: you can also make, rename or delete subfolders and move book folders in the Finder. Other Macs that share the folder need version 1.5.2 or later; older versions do not show the books on shelves.',
         ],
       },
       {
@@ -665,7 +671,7 @@ const FR_TOPICS: HelpTopic[] = [
           'OpenAI (en ligne, clé payante) : très bonne qualité et nombreuses langues.',
           'DeepL (en ligne, clé gratuite ou payante) : rapide et précis, plus littéral que Gemini pour la littérature.',
           'PLaMo sur ce Mac (gratuit, privé, via Ollama) : aucun réseau nécessaire une fois le modèle téléchargé ; idéal pour la confidentialité.',
-          'Autre serveur local : tout serveur compatible OpenAI comme Ollama, LM Studio ou un tunnel Google Colab.',
+          'Ollama ou autre serveur IA : tout serveur compatible OpenAI comme Ollama, LM Studio ou un tunnel Google Colab. L’application affiche le nom du modèle et l’endroit où il tourne : les modèles Ollama dont le nom finit par « cloud » tournent sur les serveurs d’Ollama, et le texte quitte donc votre Mac. Le serveur et le modèle se choisissent dans les réglages de traduction et d’IA, après avoir sélectionné ce moteur.',
         ],
       },
       {
@@ -842,6 +848,12 @@ const FR_TOPICS: HelpTopic[] = [
         heading: 'Choisir un dossier partagé',
         paragraphs: [
           'Dans le guide de bienvenue ou dans la section Votre bibliothèque de cette aide, choisissez « Dans un dossier que je choisis » et sélectionnez un dossier. Chaque livre vit alors dans son propre sous-dossier avec son texte, ses traductions et son audio préparé en MP3. Vous pouvez copier les livres existants dans ce dossier lors du changement.',
+        ],
+      },
+      {
+        heading: 'Étagères',
+        paragraphs: [
+          'Quand vos livres sont dans un dossier de votre choix, vous pouvez les ranger sur des étagères, par exemple À préparer, Pour les enfants, En cours, Lus. Dans la bibliothèque, choisissez … → Ranger sur une étagère sur un livre, puis une étagère ou le nom d’une nouvelle ; les étagères apparaissent ensuite comme des boutons au-dessus des livres. Une étagère est un sous-dossier ordinaire : vous pouvez aussi créer, renommer ou supprimer des sous-dossiers et déplacer les dossiers des livres dans le Finder. Les autres Mac qui partagent le dossier ont besoin de la version 1.5.2 ou plus récente ; les versions plus anciennes n’affichent pas les livres rangés sur les étagères.',
         ],
       },
       {
@@ -1139,7 +1151,7 @@ const JA_TOPICS: HelpTopic[] = [
           'OpenAI（オンライン・有料キー）: 高品質で対応言語も多い。',
           'DeepL（オンライン・無料/有料キー）: 速く正確。文学では Gemini より直訳寄り。',
           'このMac上の PLaMo（無料・プライベート・Ollama経由）: モデルをダウンロードすればネット不要。プライバシー向き。',
-          'その他のローカルサーバー: Ollama、LM Studio、Google Colab トンネルなど OpenAI 互換サーバー。',
+          'Ollama などの AI サーバー: Ollama、LM Studio、Google Colab トンネルなど OpenAI 互換サーバー。モデル名と動く場所がアプリに表示されます。名前が「cloud」で終わる Ollama のモデルは Ollama のサーバーで動くため、テキストは Mac の外に送られます。サーバーとモデルは「設定」→「翻訳とAI」でこのエンジンを選んだあとに変更できます。',
         ],
       },
       {
@@ -1314,6 +1326,12 @@ const JA_TOPICS: HelpTopic[] = [
         heading: '共有フォルダを選ぶ',
         paragraphs: [
           'ウェルカムガイド、またはこのヘルプの「ライブラリの保存先」で「自分で選んだフォルダ」を選び、フォルダを指定します。各本は専用のサブフォルダに、本文・翻訳・準備済み音声（MP3）として保存されます。変更時に既存の本をコピーすることもできます。',
+        ],
+      },
+      {
+        heading: '本棚',
+        paragraphs: [
+          '本を自分で選んだフォルダに保存している場合は、「準備する本」「子ども用」「読書中」「読んだ本」などの棚に分けられます。ライブラリで本の「…」→「棚に移す」を選び、棚を選ぶか新しい名前を入力してください。棚は本の一覧の上にボタンとして表示されます。棚は普通のサブフォルダなので、Finder でサブフォルダの作成・名前の変更・削除や、本のフォルダの移動もできます。フォルダを共有しているほかの Mac にも 1.5.2 以降が必要です（古い版では棚の本が表示されません）。',
         ],
       },
       {

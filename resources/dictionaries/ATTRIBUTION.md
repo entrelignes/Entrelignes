@@ -15,6 +15,13 @@ Attribution-ShareAlike 4.0 International licence: https://creativecommons.org/li
 - Changes: the three sources were combined and shortened to one line for each word. The result is
   shared under CC BY-SA 4.0.
 
+## ja-en.json.gz
+
+Words that the learner dictionary does not have, from **JMdict** (file of 26 December 2026), property of the
+Electronic Dictionary Research and Development Group, used in conformance with the Group's licence.
+- https://www.edrdg.org/ and https://www.edrdg.org/edrdg/licence.html (CC BY-SA 4.0)
+- Changes: shortened to one line for each word (scripts/build_ja_more.py). Shared under CC BY-SA 4.0.
+
 ## en-ja.json.gz
 
 Derived from **EJDict** (English-Japanese dictionary), released under CC0 1.0 Universal.
@@ -32,5 +39,5 @@ extracted data of **kaikki.org** (https://kaikki.org).
 ## fr-ja, de-ja, es-ja, fr-fr, ja-fr, en-fr, de-fr, es-fr (those present)
 
 Made by an AI model (DeepSeek V4.1 Flash) with scripts/build_ai_glosses.py from the meanings of the
-dictionaries above; ja-fr comes from the Japanese learner dictionary (JMdict). Not checked by hand.
+dictionaries above; ja-fr comes from the Japanese learner dictionary and from ja-en (JMdict). Not checked by hand.
 - Licence: CC BY-SA 4.0, as the data they derive from.

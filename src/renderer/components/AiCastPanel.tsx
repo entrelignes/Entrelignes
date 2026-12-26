@@ -14,6 +14,7 @@ import {
   Wand2,
   XCircle,
 } from 'lucide-react';
+import { localAiHint, localAiLabel } from '../localAiLabel';
 import type { TtsEngineId } from '@shared/ttsEngines';
 import { getLocalizedCharacterName, getLocalizedVoiceLabel } from '@shared/ttsEngineLocales';
 import { filterVoicesForCast, isLanguageOnlyVoiceEngine } from '@shared/ttsVoiceMatcher';
@@ -476,6 +477,12 @@ export const AiCastPanel: React.FC<AiCastPanelProps> = ({
                     {t('ai.localCheck')}
                   </button>
                 </div>
+
+                <p className="text-[11px] leading-relaxed text-emerald-100/80">
+                  {localAiLabel(t, { localBaseUrl, localModel })}
+                  {' — '}
+                  {localAiHint(t, { localBaseUrl, localModel })}
+                </p>
 
                 {/* クイックプリセット */}
                 <div className="flex flex-wrap gap-1">

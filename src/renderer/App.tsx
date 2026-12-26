@@ -120,8 +120,8 @@ import { archiveReplacedTranslations, finishReplaceTranslation } from '@shared/b
 import { LONG_BOOK_LINES, splitBook } from '@shared/splitBook';
 import {
   lookupLearnerReading,
-  lookupLearnerWord,
-  lookupLearnerWordForToken,
+  lookupMeaning,
+  lookupMeaningForToken,
 } from '@shared/learnerDict';
 
 type NoticePayload =
@@ -755,6 +755,7 @@ export default function App() {
 
   // マイライブラリ & 未保存変更ガード
   const [libraryBooks, setLibraryBooks] = useState<LibraryBookSummary[]>([]);
+  const [libraryShelves, setLibraryShelves] = useState<string[]>([]);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [hasUnsavedNote, setHasUnsavedNote] = useState(false);
   const pendingNoteDraftRef = useRef<PendingNoteDraft | null>(null);
@@ -1180,6 +1181,7 @@ export default function App() {
     try {
       const list = await window.aozoraApi.listLibraryBooks();
       setLibraryBooks(list);
+      setLibraryShelves(await window.aozoraApi.listLibraryShelves());
     } catch {
       // 無視
     }
@@ -1936,6 +1938,10 @@ export default function App() {
         ]);
         setAiSettings(ai);
         setLibraryBooks(libs);
+        void window.aozoraApi
+          .listLibraryShelves()
+          .then(setLibraryShelves)
+          .catch(() => undefined);
         // 復元より後にユーザーの読み込みが始まっていたら、そちらに譲る
         if (restoreSeq !== loadSeqRef.current) return;
 
@@ -3072,10 +3078,10 @@ export default function App() {
         const sentence = extractSentenceContaining(fullText, surface);
         // 学習者辞書にあれば、意味・ピッチアクセント・JLPT レベルも一緒に持たせる
         // 出現形で外れたら、解析トークンの辞書形（走っ→走る）でも引き直す
-        let learnerInfo = lookupLearnerWord(surface, reading || undefined);
+        let learnerInfo = lookupMeaning(surface, reading || undefined);
         if (!learnerInfo && analyzedTokens) {
           for (const t of analyzedTokens) {
-            learnerInfo = lookupLearnerWordForToken(t);
+            learnerInfo = lookupMeaningForToken(t);
             if (learnerInfo) break;
           }
         }
@@ -4346,6 +4352,11 @@ export default function App() {
     setHasUnsavedChanges(false);
   }, [clearAudioCache, stopPlayback]);
 
+  const handleMoveToShelf = async (id: string, shelf: string): Promise<void> => {
+    await window.aozoraApi.moveLibraryBookToShelf(id, shelf);
+    await refreshLibrary();
+  };
+
   const handleDeleteLibraryBook = async (id: string) => {
     const target = libraryBooks.find((b) => b.id === id);
     if (
@@ -5030,6 +5041,9 @@ export default function App() {
           <LibraryHome
             locale={locale}
             libraryBooks={libraryBooks}
+            libraryShelves={libraryShelves}
+            onMoveToShelf={handleMoveToShelf}
+            onRefreshLibrary={refreshLibrary}
             libraryFolder={libraryFolder}
             loadingDoc={loadingDoc}
             showSamples={displaySettings.showSamples ?? true}
@@ -5341,6 +5355,7 @@ export default function App() {
 
       <BookWizard
         open={wizardOpen}
+        libraryFolder={libraryFolder}
         doc={document}
         aiSettings={aiSettings}
         voiceSettings={voiceSettings}

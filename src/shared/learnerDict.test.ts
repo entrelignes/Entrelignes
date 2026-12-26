@@ -4,7 +4,9 @@ import {
   lookupLearnerPitchForToken,
   lookupLearnerWord,
   lookupLearnerWordForToken,
+  lookupMeaningForToken,
   pitchHeights,
+  setMoreJapaneseWords,
 } from './learnerDict';
 
 describe('lookupLearnerWord の読みだけ照合', () => {
@@ -99,7 +101,7 @@ describe('lookupLearnerWordForToken', () => {
   });
 
   it('未知の助詞は null（一般辞書に落ちない）', () => {
-    expect(lookupLearnerWordForToken({ surface: 'ぞ', hiragana: 'ぞ', pos: '助詞' })).toBeNull();
+    expect(lookupLearnerWordForToken({ surface: 'がな', hiragana: 'がな', pos: '助詞' })).toBeNull();
   });
 });
 
@@ -109,5 +111,31 @@ describe('pitchHeights', () => {
     expect(pitchHeights('きょう', 1)).toEqual([true, false]);
     expect(pitchHeights('こころ', 3)).toEqual([false, true, true]);
     expect(pitchHeights('はし', 2)).toEqual([false, true]);
+  });
+});
+
+describe('words written in kana, and the longer list', () => {
+  it('finds a verb written in kana by its dictionary form', () => {
+    expect(lookupLearnerWordForToken({ surface: 'かつい', hiragana: 'かつい', baseForm: 'かつぐ', pos: '動詞' })?.key).toBe('担ぐ【かつぐ】');
+    expect(lookupLearnerWordForToken({ surface: 'まわっ', hiragana: 'まわっ', baseForm: 'まわる', pos: '動詞' })?.key).toContain('【まわる】');
+  });
+  it('finds a word written half in kana', () => {
+    expect(lookupLearnerWordForToken({ surface: '黄いろ', hiragana: 'きいろ', pos: '名詞' })?.key).toBe('黄色【きいろ】');
+  });
+  it('uses the longer list only for meanings, and not for a single character read otherwise', () => {
+    const bear = { surface: '白熊', hiragana: 'しろくま', pos: '名詞' };
+    expect(lookupMeaningForToken(bear)).toBeNull();
+    setMoreJapaneseWords({
+      '白熊【しろくま】': 'polar bear',
+      '切り上げる【きりあげる】': 'to cut short',
+      '入牢【にゅうろう】': 'imprisonment',
+      '居【きょ】': 'residence',
+    });
+    expect(lookupMeaningForToken(bear)?.gloss).toBe('polar bear');
+    expect(lookupLearnerWordForToken(bear)).toBeNull();
+    expect(lookupMeaningForToken({ surface: '切りあげよ', hiragana: 'きりあげよ', baseForm: '切りあげる', pos: '動詞' })?.gloss).toBe('to cut short');
+    expect(lookupMeaningForToken({ surface: '入ろう', hiragana: 'にゅうろう', pos: '動詞' })?.gloss).not.toBe('imprisonment');
+    expect(lookupMeaningForToken({ surface: '居', hiragana: 'い', pos: '名詞' })).toBeNull();
+    setMoreJapaneseWords({});
   });
 });

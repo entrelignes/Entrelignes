@@ -41,14 +41,20 @@ interface Indexes {
   bySurfaceReading: Map<string, LearnerRow>;
   bySurface: Map<string, LearnerRow>;
   byReading: Map<string, LearnerRow>;
+  /** Every row with this reading, for words written half in kana (黄いろ for 黄色). */
+  allByReading: Map<string, LearnerRow[]>;
 }
 
 let indexes: Indexes | null = null;
 
 function buildIndexes(): Indexes {
-  if (indexes) return indexes;
+  indexes ??= indexRows(DATA);
+  return indexes;
+}
+
+function indexRows(rows: LearnerRow[]): Indexes {
   // JLPT 付き → アクセント付き → 先勝ち、の優先度で並べてから最初に現れた行を採用する
-  const scored = DATA.map((row, i) => ({
+  const scored = rows.map((row, i) => ({
     row,
     i,
     score: (row[4] != null ? 2 : 0) + (row[3] != null ? 1 : 0),
@@ -56,14 +62,35 @@ function buildIndexes(): Indexes {
   const bySurfaceReading = new Map<string, LearnerRow>();
   const bySurface = new Map<string, LearnerRow>();
   const byReading = new Map<string, LearnerRow>();
+  const allByReading = new Map<string, LearnerRow[]>();
   for (const { row } of scored) {
     const key = `${row[0]}\u0001${row[1]}`;
     if (!bySurfaceReading.has(key)) bySurfaceReading.set(key, row);
     if (!bySurface.has(row[0])) bySurface.set(row[0], row);
     if (!byReading.has(row[1])) byReading.set(row[1], row);
+    const same = allByReading.get(row[1]);
+    if (same) same.push(row);
+    else allByReading.set(row[1], [row]);
   }
-  indexes = { bySurfaceReading, bySurface, byReading };
-  return indexes;
+  return { bySurfaceReading, bySurface, byReading, allByReading };
+}
+
+/**
+ * Words that the learner dictionary does not have (白熊, 山奥…). They come from a separate file,
+ * loaded when a Japanese book is open, and are only used where a meaning is shown:
+ * the level of a book is still counted with the learner dictionary alone.
+ */
+let moreIndexes: Indexes | null = null;
+
+export function setMoreJapaneseWords(glosses: Record<string, string>): void {
+  const rows: LearnerRow[] = [];
+  for (const [key, gloss] of Object.entries(glosses)) {
+    const open = key.indexOf('【');
+    if (open > 0 && key.endsWith('】')) {
+      rows.push([key.slice(0, open), key.slice(open + 1, -1), gloss, null, null]);
+    }
+  }
+  moreIndexes = rows.length > 0 ? indexRows(rows) : null;
 }
 
 function toInfo(row: LearnerRow): LearnerWordInfo {
@@ -91,7 +118,10 @@ export function lookupLearnerReading(surface: string): string | null {
  * 付くような別語への誤マッチになるため。
  */
 export function lookupLearnerWord(surface: string, reading?: string): LearnerWordInfo | null {
-  const idx = buildIndexes();
+  return lookupIn(buildIndexes(), surface, reading);
+}
+
+function lookupIn(idx: Indexes, surface: string, reading?: string): LearnerWordInfo | null {
   const surf = surface.trim();
   const hira = reading ? toHiragana(reading.trim()) : '';
   if (surf && hira) {
@@ -107,6 +137,44 @@ export function lookupLearnerWord(surface: string, reading?: string): LearnerWor
     if (hit) return toInfo(hit);
   }
   return null;
+}
+
+/** 黄いろ → 黄色, 切りあげる → 切り上げる: same reading, and the kanji written are all there. */
+function lookupMixedSpelling(
+  idx: Indexes,
+  surface: string,
+  reading: string,
+  pos = '',
+): LearnerWordInfo | null {
+  const kanji = Array.from(surface).filter((ch) => KANJI_REGEX.test(ch));
+  if (kanji.length === 0 || !reading) return null;
+  const hit = idx.allByReading
+    .get(toHiragana(reading))
+    ?.find(
+      (row) =>
+        kanji.every((ch) => row[0].includes(ch)) &&
+        // 入ろう is a form of 入る, not 入牢
+        !(/^(?:動詞|形容詞)/.test(pos) && KANJI_REGEX.test(row[0].slice(-1))),
+    );
+  return hit ? toInfo(hit) : null;
+}
+
+/** Reading of the dictionary form when the analyser gives none: きりあげよ → きりあげる. */
+function dictionaryFormReading(token: LearnerTokenRef): string {
+  if (token.baseReading) return token.baseReading.trim();
+  const base = token.baseForm?.trim() ?? '';
+  const surface = token.surface.trim();
+  const hira = toHiragana(token.hiragana?.trim() ?? '');
+  if (!base) return hira;
+  if (!KANJI_REGEX.test(base)) return base;
+  let same = 0;
+  while (same < base.length && same < surface.length && base[same] === surface[same]) same += 1;
+  const ending = toHiragana(surface.slice(same));
+  const baseEnding = base.slice(same);
+  if (same === 0 || !hira || KANJI_REGEX.test(ending + baseEnding) || !hira.endsWith(ending)) {
+    return '';
+  }
+  return hira.slice(0, hira.length - ending.length) + baseEnding;
 }
 
 export interface LearnerTokenRef {
@@ -164,6 +232,53 @@ export const GRAMMAR_GLOSSES: Record<string, string> = {
   そうだ: 'looks like; I hear',
   べし: 'should; must (classical)',
   まい: 'will not; probably not',
+  ながら: 'while; although',
+  たり: 'doing things like…; now…, now…',
+  だり: 'doing things like…; now…, now…',
+  でも: 'even; or something; even if',
+  だって: 'even; too',
+  という: 'called; that (quotation)',
+  として: 'as; in the role of',
+  じゃ: 'contraction of では: then; is (not)',
+  ちゃ: 'contraction of ては: if; doing',
+  では: 'in; then; is (not)',
+  な: 'don’t (prohibition); isn’t it',
+  なあ: 'isn’t it; I wish (feeling)',
+  ねえ: 'isn’t it; you know',
+  さ: 'you know (casual emphasis)',
+  ぜ: 'I tell you (masculine emphasis)',
+  ぞ: 'I tell you (strong emphasis)',
+  わ: 'emphasis, feeling',
+  かしら: 'I wonder',
+  し: 'and what’s more; and so',
+  くらい: 'about; to the extent of',
+  ぐらい: 'about; to the extent of',
+  ほど: 'about; as much as; the more',
+  とも: 'of course; even if; both',
+  なんか: 'things like; such as',
+  なんて: 'such a thing as',
+  なんぞ: 'things like; such as',
+  なぞ: 'things like; such as',
+  こそ: 'precisely; indeed (emphasis)',
+  さえ: 'even; if only',
+  すら: 'even',
+  とか: 'and such; or something',
+  やら: 'and such; I wonder',
+  なり: 'or; as soon as',
+  つつ: 'while; although',
+  きり: 'only; since',
+  のみ: 'only',
+  ずつ: 'each; at a time',
+  にて: 'at; in; by',
+  かも: 'maybe',
+  かい: 'question (familiar)',
+  だの: 'and such; and so on',
+  っけ: 'was it…? (trying to remember)',
+  け: 'was it…? (trying to remember)',
+  について: 'about; concerning',
+  といった: 'such as',
+  たって: 'even if',
+  んだ: 'it is that… (short for の: explains, stresses)',
 };
 
 const GRAMMAR_KEY = '助詞:';
@@ -217,6 +332,53 @@ const GRAMMAR_GLOSSES_BY_LANG: Record<string, Record<string, string>> = {
     そうだ: 'a l’air ; on dit que',
     べし: 'devoir (classique)',
     まい: 'ne… pas (futur) ; sans doute pas',
+    ながら: 'tout en ; bien que',
+    たり: 'faire tantôt… tantôt… ; des choses comme',
+    だり: 'faire tantôt… tantôt… ; des choses comme',
+    でも: 'même ; ou quelque chose ; même si',
+    だって: 'même ; aussi',
+    という: 'appelé ; que (citation)',
+    として: 'en tant que',
+    じゃ: 'contraction de では : alors ; (ce n’)est (pas)',
+    ちゃ: 'contraction de ては : si ; en faisant',
+    では: 'dans ; alors ; (ce n’)est (pas)',
+    な: 'ne… pas (interdiction) ; hein',
+    なあ: 'n’est-ce pas ; si seulement (émotion)',
+    ねえ: 'n’est-ce pas ; tu sais',
+    さ: 'tu sais (insistance familière)',
+    ぜ: 'je te dis (insistance, masculin)',
+    ぞ: 'je te dis (insistance forte)',
+    わ: 'insistance, émotion',
+    かしら: 'je me demande',
+    し: 'et en plus ; et donc',
+    くらい: 'environ ; au point de',
+    ぐらい: 'environ ; au point de',
+    ほど: 'environ ; autant que ; plus',
+    とも: 'bien sûr ; même si ; ensemble',
+    なんか: 'des choses comme ; du genre',
+    なんて: 'une chose comme',
+    なんぞ: 'des choses comme ; du genre',
+    なぞ: 'des choses comme ; du genre',
+    こそ: 'justement ; bien (insistance)',
+    さえ: 'même ; si seulement',
+    すら: 'même',
+    とか: 'et ainsi de suite ; ou quelque chose',
+    やら: 'et ainsi de suite ; je me demande',
+    なり: 'ou bien ; dès que',
+    つつ: 'tout en ; bien que',
+    きり: 'seulement ; depuis',
+    のみ: 'seulement',
+    ずつ: 'chacun ; à la fois',
+    にて: 'à ; dans ; par',
+    かも: 'peut-être',
+    かい: 'question (familier)',
+    だの: 'et ainsi de suite',
+    っけ: 'c’était… déjà ? (on cherche à se souvenir)',
+    け: 'c’était… déjà ? (on cherche à se souvenir)',
+    について: 'au sujet de',
+    といった: 'tels que',
+    たって: 'même si',
+    んだ: 'c’est que… (abrégé de の : explique, insiste)',
   },
 };
 
@@ -244,12 +406,52 @@ export function lookupLearnerWordForToken(token: LearnerTokenRef): LearnerWordIn
       ? { gloss: GRAMMAR_GLOSSES[word], key: `${GRAMMAR_KEY}${word}`, pitch: null, jlpt: null }
       : null;
   }
+  // Some analysers call these a noun and verbs.
+  const grammar =
+    token.surface === 'ん'
+      ? 'んだ'
+      : ['れる', 'られる', 'せる', 'させる'].find((w) => w === token.baseForm);
+  if (grammar) {
+    return { gloss: GRAMMAR_GLOSSES[grammar], key: `${GRAMMAR_KEY}${grammar}`, pitch: null, jlpt: null };
+  }
+  return lookupTokenIn(buildIndexes(), token);
+}
+
+function lookupTokenIn(idx: Indexes, token: LearnerTokenRef): LearnerWordInfo | null {
+  const surface = token.surface.trim();
   const base = token.baseForm?.trim() ?? '';
-  if (base && base !== token.surface.trim()) {
-    const fromBase = lookupLearnerWord(base, token.baseReading || undefined);
+  const reading = dictionaryFormReading(token);
+  if (base && base !== surface) {
+    const fromBase = lookupIn(idx, base, reading || undefined);
     if (fromBase) return fromBase;
   }
-  return lookupLearnerWord(token.surface, token.hiragana || undefined);
+  return (
+    lookupIn(idx, surface, token.hiragana || undefined) ??
+    lookupMixedSpelling(idx, base || surface, reading, token.pos)
+  );
+}
+
+/** For showing a meaning: the learner dictionary first, then the longer list when it is loaded. */
+export function lookupMeaningForToken(token: LearnerTokenRef): LearnerWordInfo | null {
+  const known = lookupLearnerWordForToken(token);
+  if (known || !moreIndexes || /^助(?:詞|動詞)/.test(token.pos ?? '')) return known;
+  const surface = token.surface.trim();
+  const found = lookupTokenIn(moreIndexes, token);
+  // The long list has a word for nearly every single character: only trust the right reading.
+  if (found && surface.length === 1) {
+    const reading = toHiragana(token.hiragana ?? '');
+    const same = KANJI_REGEX.test(surface) && found.key.endsWith(`【${reading}】`);
+    return same || token.baseForm?.startsWith(surface) && KANJI_REGEX.test(surface) ? found : null;
+  }
+  return found;
+}
+
+/** The same for a word typed or selected by hand. */
+export function lookupMeaning(surface: string, reading?: string): LearnerWordInfo | null {
+  return (
+    lookupLearnerWord(surface, reading) ??
+    (moreIndexes ? lookupIn(moreIndexes, surface, reading) : null)
+  );
 }
 
 /**

@@ -68,6 +68,26 @@ type NewUiKey = Extract<
   | 'bookSettings.keepAudioTitle'
   | 'bookSettings.close'
   | 'bookSettings.engineLocal'
+  | 'shelves.label'
+  | 'shelves.all'
+  | 'shelves.none'
+  | 'shelves.empty'
+  | 'shelves.move'
+  | 'shelves.moveTitle'
+  | 'shelves.here'
+  | 'shelves.new'
+  | 'shelves.create'
+  | 'shelves.failed'
+  | 'shelves.hint'
+  | 'wizard.keptIn'
+  | 'wizard.keptInside'
+  | 'localAi.cloud'
+  | 'localAi.mac'
+  | 'localAi.other'
+  | 'localAi.hint.cloud'
+  | 'localAi.hint.mac'
+  | 'localAi.hint.other'
+  | 'localAi.change'
 >;
 
 export const NEW_UI_MESSAGES_EN: Record<NewUiKey, string> = {
@@ -88,7 +108,7 @@ export const NEW_UI_MESSAGES_EN: Record<NewUiKey, string> = {
   'wizard.engine.gemini.hint': 'Gemini: online, needs a key',
   'wizard.engine.openai.hint': 'OpenAI: online, needs a key',
   'wizard.engine.deepl.hint': 'DeepL: online, needs a key',
-  'wizard.engine.local.hint': 'Local: free, uses your own AI server',
+  'wizard.engine.local.hint': 'Uses your own AI server',
   'wizard.engine.plamo.hint': 'PLaMo: free, on this Mac, needs Ollama',
   'wizard.readAloud': 'Read the book aloud?',
   'wizard.audioEngine': 'Voice engine',
@@ -141,7 +161,27 @@ export const NEW_UI_MESSAGES_EN: Record<NewUiKey, string> = {
   'bookSettings.keepAudioTitle':
     'Keep the current audio as an older narrator you can switch back to?',
   'bookSettings.close': 'Close',
-  'bookSettings.engineLocal': 'Local AI',
+  'bookSettings.engineLocal': 'Ollama or another AI server',
+  'shelves.label': 'Shelves',
+  'shelves.all': 'All books',
+  'shelves.none': 'Not on a shelf',
+  'shelves.empty': 'No book on this shelf yet. Use … → Move to a shelf on a book.',
+  'shelves.move': 'Move to a shelf…',
+  'shelves.moveTitle': 'Move “{title}” to a shelf',
+  'shelves.here': 'here now',
+  'shelves.new': 'Name of a new shelf',
+  'shelves.create': 'Create and move',
+  'shelves.failed': 'The book could not be moved there. Try another name.',
+  'shelves.hint': 'A shelf is a subfolder of your library folder. To rename or remove one, use the Finder. Other Macs that share this folder need Entrelignes 1.5.2 or later to see the books on shelves.',
+  'wizard.keptIn': 'The book is kept here: {path}. You can put it on a shelf later from the Library.',
+  'wizard.keptInside': 'The book is kept inside the app. To keep your books in a folder of your choice, use Change at the bottom of the Library.',
+  'localAi.cloud': '{model} (online, through Ollama)',
+  'localAi.mac': '{model} (on this Mac)',
+  'localAi.other': '{model} (another server)',
+  'localAi.hint.cloud': 'The text is sent to Ollama’s servers, with your Ollama account.',
+  'localAi.hint.mac': 'Free; nothing leaves this Mac.',
+  'localAi.hint.other': 'The text is sent to the server you chose in Settings → Translation & AI.',
+  'localAi.change': 'Change the model in Settings → Translation & AI.',
 };
 
 export const NEW_UI_MESSAGES_FR: Record<NewUiKey, string> = {
@@ -162,7 +202,7 @@ export const NEW_UI_MESSAGES_FR: Record<NewUiKey, string> = {
   'wizard.engine.gemini.hint': 'Gemini : en ligne, clé requise',
   'wizard.engine.openai.hint': 'OpenAI : en ligne, clé requise',
   'wizard.engine.deepl.hint': 'DeepL : en ligne, clé requise',
-  'wizard.engine.local.hint': 'Local : gratuit, utilise votre propre serveur IA',
+  'wizard.engine.local.hint': 'Utilise votre propre serveur IA',
   'wizard.engine.plamo.hint': 'PLaMo : gratuit, sur ce Mac, nécessite Ollama',
   'wizard.readAloud': 'Lire le livre à voix haute ?',
   'wizard.audioEngine': 'Moteur de voix',
@@ -216,5 +256,25 @@ export const NEW_UI_MESSAGES_FR: Record<NewUiKey, string> = {
   'bookSettings.keepAudioTitle':
     'Conserver l’audio actuel comme ancien narrateur réutilisable ?',
   'bookSettings.close': 'Fermer',
-  'bookSettings.engineLocal': 'IA locale',
+  'bookSettings.engineLocal': 'Ollama ou autre serveur IA',
+  'shelves.label': 'Étagères',
+  'shelves.all': 'Tous les livres',
+  'shelves.none': 'Sans étagère',
+  'shelves.empty': 'Aucun livre sur cette étagère. Utilisez … → Ranger sur une étagère sur un livre.',
+  'shelves.move': 'Ranger sur une étagère…',
+  'shelves.moveTitle': 'Ranger « {title} » sur une étagère',
+  'shelves.here': 'ici actuellement',
+  'shelves.new': 'Nom d’une nouvelle étagère',
+  'shelves.create': 'Créer et ranger',
+  'shelves.failed': 'Le livre n’a pas pu être rangé là. Essayez un autre nom.',
+  'shelves.hint': 'Une étagère est un sous-dossier du dossier de la bibliothèque. Pour la renommer ou la supprimer, utilisez le Finder. Les autres Mac qui partagent ce dossier ont besoin d’Entrelignes 1.5.2 ou plus récent pour voir les livres rangés sur les étagères.',
+  'wizard.keptIn': 'Le livre est rangé ici : {path}. Vous pourrez le mettre sur une étagère depuis la bibliothèque.',
+  'wizard.keptInside': 'Le livre est rangé dans l’application. Pour garder vos livres dans un dossier de votre choix, utilisez Changer en bas de la bibliothèque.',
+  'localAi.cloud': '{model} (en ligne, par Ollama)',
+  'localAi.mac': '{model} (sur ce Mac)',
+  'localAi.other': '{model} (autre serveur)',
+  'localAi.hint.cloud': 'Le texte est envoyé aux serveurs d’Ollama, avec votre compte Ollama.',
+  'localAi.hint.mac': 'Gratuit ; rien ne quitte ce Mac.',
+  'localAi.hint.other': 'Le texte est envoyé au serveur choisi dans Paramètres → Traduction et IA.',
+  'localAi.change': 'Le modèle se change dans Paramètres → Traduction et IA.',
 };

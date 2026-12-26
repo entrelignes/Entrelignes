@@ -11,6 +11,8 @@ import {
 } from '@shared/aiProviders';
 import { getLocalizedEngineName, getLocalizedVoiceLabel } from '@shared/ttsEngineLocales';
 import { resolveVoiceForLanguage } from '@shared/ttsVoiceMatcher';
+import { friendlyFolder } from '@shared/shelves';
+import { localAiHint, localAiLabel } from '../localAiLabel';
 import type {
   AiProviderId,
   AiSettingsPublic,
@@ -40,6 +42,7 @@ export interface BookWizardPlan {
 
 interface BookWizardProps {
   open: boolean;
+  libraryFolder: string | null;
   doc: AozoraDocument | null;
   aiSettings: AiSettingsPublic;
   voiceSettings: TtsVoiceSettings;
@@ -54,6 +57,7 @@ const BOOK_LANGUAGE_CHOICES = ['en', 'fr', 'de', 'es', 'it', 'ja'] as const;
 
 export const BookWizard: React.FC<BookWizardProps> = ({
   open,
+  libraryFolder,
   doc,
   aiSettings,
   voiceSettings,
@@ -197,7 +201,7 @@ export const BookWizard: React.FC<BookWizardProps> = ({
   );
   const selectedEngineOption =
     configuredEngines.find((item) => item.id === engine) ?? configuredEngines[0];
-  const engineLabel = engine === 'local' ? t('bookSettings.engineLocal') : providerDisplayName(engine);
+  const engineLabel = engine === 'local' ? localAiLabel(t, aiSettings) : providerDisplayName(engine);
   const voiceLabel =
     voices.find((v) => v.id === audioVoiceId)?.label || audioVoiceId || '—';
   const selectedVoice = voices.find((v) => v.id === audioVoiceId);
@@ -485,13 +489,15 @@ export const BookWizard: React.FC<BookWizardProps> = ({
                 >
                   {configuredEngines.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.id === 'local' ? t('bookSettings.engineLocal') : item.label}
+                      {item.id === 'local' ? localAiLabel(t, aiSettings) : item.label}
                     </option>
                   ))}
                 </select>
                 {selectedEngineOption && (
                   <span className="block text-[11px] text-slate-400">
-                    {t(selectedEngineOption.hintKey)}
+                    {selectedEngineOption.id === 'local'
+                      ? `${localAiHint(t, aiSettings)} ${t('localAi.change')}`
+                      : t(selectedEngineOption.hintKey)}
                     {isSuggestion && targetLangs.length > 0 && (
                       <span className="block">{t('wizard.engineSuggested')}</span>
                     )}
@@ -612,6 +618,11 @@ export const BookWizard: React.FC<BookWizardProps> = ({
               </div>
               <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-sm leading-relaxed text-slate-200">
                 {summary}
+              </p>
+              <p className="break-words text-[11px] leading-relaxed text-slate-400">
+                {libraryFolder
+                  ? t('wizard.keptIn', { path: friendlyFolder(libraryFolder) })
+                  : t('wizard.keptInside')}
               </p>
               {keepsTranslated && (
                 <p className="text-[11px] leading-relaxed text-slate-300">
